@@ -45,11 +45,15 @@ jobs:
 
       - name: Benchmark random feed at 1k, 10k, and 100k rows
         run: |
-          python scripts/benchmark_random_feed.py             --scales 1000 10000 100000             --seen-ratios 0.50 0.90 0.99             --samples 100             --confirm-disposable-db | tee feed-benchmark.json
+          python scripts/benchmark_random_feed.py \
+            --scales 1000 10000 100000 \
+            --seen-ratios 0.50 0.90 0.99 \
+            --samples 100 \
+            --confirm-disposable-db | tee feed-benchmark.log
 
       - name: Upload benchmark report
         uses: actions/upload-artifact@v4
         with:
           name: random-feed-postgres-benchmark
-          path: feed-benchmark.json
+          path: feed-benchmark.log
           if-no-files-found: error
