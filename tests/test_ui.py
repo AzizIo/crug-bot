@@ -248,3 +248,76 @@ def test_premium_emoji_middleware_strips_icons_from_callback_toasts():
         return "sent"
 
     assert asyncio.run(premium_emoji_middleware(request, bot, method)) == "sent"
+
+
+def test_publish_navigation_clears_waiting_state_before_admin_command():
+    import asyncio
+    from datetime import datetime, timezone
+
+    from aiogram.types import Chat, Message, User
+
+    from app.handlers.states import PublishCircle
+    from app.middleware import PublishNavigationMiddleware
+
+    class State:
+        current = PublishCircle.waiting_for_video.state
+
+        async def get_state(self):
+            return self.current
+
+        async def clear(self):
+            self.current = None
+
+    state = State()
+    message = Message(
+        message_id=1,
+        date=datetime.now(timezone.utc),
+        chat=Chat(id=1, type="private"),
+        from_user=User(id=1, is_bot=False, first_name="User"),
+        text="/admin",
+    )
+
+    async def handler(event, data):
+        assert data["state"].current is None
+        return "handled"
+
+    result = asyncio.run(
+        PublishNavigationMiddleware()(handler, message, {"state": state})
+    )
+    assert result == "handled"
+
+
+def test_publish_navigation_does_not_cancel_for_regular_text():
+    import asyncio
+    from datetime import datetime, timezone
+
+    from aiogram.types import Chat, Message, User
+
+    from app.handlers.states import PublishCircle
+    from app.middleware import PublishNavigationMiddleware
+
+    class State:
+        current = PublishCircle.waiting_for_video.state
+
+        async def get_state(self):
+            return self.current
+
+        async def clear(self):
+            self.current = None
+
+    state = State()
+    message = Message(
+        message_id=1,
+        date=datetime.now(timezone.utc),
+        chat=Chat(id=1, type="private"),
+        from_user=User(id=1, is_bot=False, first_name="User"),
+        text="Это не видеокружок",
+    )
+
+    async def handler(event, data):
+        return data["state"].current
+
+    result = asyncio.run(
+        PublishNavigationMiddleware()(handler, message, {"state": state})
+    )
+    assert result == PublishCircle.waiting_for_video.state

@@ -2,11 +2,13 @@ import asyncio
 
 from app.bot import bot, dp
 from app.handlers import admin_router, feed_router, premium_router, publish_router, start_router
-from app.middleware import BlockedUserMiddleware
+from app.middleware import BlockedUserMiddleware, PublishNavigationMiddleware
 
 
 def setup_routers():
     dp.include_routers(start_router, feed_router, publish_router, premium_router, admin_router)
+    dp.message.outer_middleware(PublishNavigationMiddleware())
+    dp.callback_query.outer_middleware(PublishNavigationMiddleware())
     dp.message.middleware(BlockedUserMiddleware())
     dp.callback_query.middleware(BlockedUserMiddleware())
 
