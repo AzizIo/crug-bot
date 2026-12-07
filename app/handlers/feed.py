@@ -198,6 +198,7 @@ async def _record_unique_view(session, user: User, circle: VideoCircle) -> bool:
             views=VideoCircle.views + 1,
             earnings=VideoCircle.earnings + (0 if user.id == circle.author_id else 1),
         )
+        .execution_options(synchronize_session=False)
     )
     circle.views += 1
     if user.id == circle.author_id:
