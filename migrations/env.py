@@ -4,18 +4,22 @@ import sys
 from logging.config import fileConfig
 
 from alembic import context
+from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+from app.database_config import get_database_url
 from app.models import Base
 
 config = context.config
 if config.config_file_name:
     fileConfig(config.config_file_name)
 
-url = os.getenv("DATABASE_URL")
+url = get_database_url()
 if url:
-    config.set_main_option("sqlalchemy.url", url)
+    if isinstance(url, URL):
+        url = url.render_as_string(hide_password=False)
+    config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
 
 target_metadata = Base.metadata
 
