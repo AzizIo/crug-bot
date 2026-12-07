@@ -1,5 +1,3 @@
-from html import escape
-
 from aiogram import F, Router, types
 from aiogram.enums import ButtonStyle
 from aiogram.exceptions import TelegramBadRequest
@@ -13,7 +11,7 @@ from app.models.rating import Rating
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.models.viewrecord import ViewRecord
-from app.utils.ui import format_number, progress_bar
+from app.utils.ui import format_number
 
 router = Router(name="feed")
 
@@ -211,16 +209,6 @@ async def _send_circle_card(
     state: FSMContext,
     rating: int = 0,
 ) -> None:
-    author_text = (
-        f"@{escape(circle.author.username)}"
-        if circle.author and circle.author.username
-        else "Автор Circle Nova"
-    )
-    mode_label = {
-        "popular": "ПОПУЛЯРНОЕ",
-        "favorites": "ИЗБРАННОЕ",
-    }.get(mode, "НОВИНКИ")
-    details = _feed_details(circle, index, total, mode_label, author_text)
     video_note = await message.answer_video_note(
         video_note=circle.file_id,
         reply_markup=feed_keyboard(
@@ -233,32 +221,11 @@ async def _send_circle_card(
             rating=rating,
         ),
     )
-    details_message = await message.answer(
-        details,
-        reply_parameters=types.ReplyParameters(message_id=video_note.message_id),
-        disable_notification=True,
-    )
     await state.update_data(
         feed_video_message_id=video_note.message_id,
-        feed_details_message_id=details_message.message_id,
+        feed_details_message_id=None,
         feed_index=index,
         feed_mode=mode,
-    )
-
-
-def _feed_details(
-    circle: VideoCircle,
-    index: int,
-    total: int,
-    mode_label: str,
-    author_text: str,
-) -> str:
-    return (
-        f"<b>{mode_label}</b>\n"
-        f"{progress_bar(index + 1, total)}  <b>{index + 1}/{total}</b>\n"
-        f"━━━━━━━━━━━━━━━━━━\n"
-        f"👤 {author_text}\n"
-        f"👁 {format_number(circle.views)}  ·  ❤️ {format_number(circle.likes)}"
     )
 
 

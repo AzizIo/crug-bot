@@ -67,21 +67,49 @@ def test_feed_keyboard_preserves_mode_within_telegram_limit():
     assert all(len(callback.encode("utf-8")) <= 64 for callback in callbacks)
 
 
-def test_circle_card_details_hide_description_and_category():
-    from app.handlers.feed import _feed_details
-    from app.models.videocircle import VideoCircle
+def test_feed_card_sends_only_video_note_and_inline_controls():
+    import asyncio
+    from types import SimpleNamespace
 
-    circle = VideoCircle(
+    from app.handlers.feed import _send_circle_card
+
+    sent = []
+    state_data = {}
+
+    class Message:
+        async def answer_video_note(self, **kwargs):
+            sent.append(("video_note", kwargs))
+            return SimpleNamespace(message_id=123)
+
+        async def answer(self, *args, **kwargs):
+            raise AssertionError("Feed cards should not send a separate details message")
+
+    class State:
+        async def update_data(self, **kwargs):
+            state_data.update(kwargs)
+
+    circle = SimpleNamespace(
         id=1,
-        description="Подпись, которую нельзя показывать",
-        category="Спорт",
-        views=12,
-        likes=3,
+        file_id="file-id",
+        likes=0,
+        dislikes=0,
     )
-    details = _feed_details(circle, 0, 1, "НОВИНКИ", "Автор Circle Nova")
-    assert "Подпись, которую нельзя показывать" not in details
-    assert "Спорт" not in details
-    assert "Автор Circle Nova" in details
+    asyncio.run(
+        _send_circle_card(
+            Message(),
+            circle,
+            index=0,
+            total=1,
+            favorite=False,
+            mode="new",
+            state=State(),
+        )
+    )
+
+    assert len(sent) == 1
+    assert sent[0][0] == "video_note"
+    assert state_data["feed_video_message_id"] == 123
+    assert state_data["feed_details_message_id"] is None
 
 
 def test_admin_circle_details_hide_description_and_category():
