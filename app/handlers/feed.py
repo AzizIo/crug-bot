@@ -628,10 +628,10 @@ async def _render_feed(
                     Rating.videocircle_id == circle.id,
                 )
             )
+            if is_revisiting:
+                balance_after = user.balance
+                charge_note = "Этот кружок уже был открыт в текущей ленте — повторного списания нет."
             if not paywalled:
-                if is_revisiting:
-                    balance_after = user.balance
-                    charge_note = "Этот кружок уже был открыт в текущей ленте — повторного списания нет."
                 await _record_unique_view(session, user, circle)
 
             if reuse_circle_id is None or navigation_action is None:
@@ -916,7 +916,7 @@ async def clear_feed_messages(
 
 @router.callback_query(F.data.startswith("rate:"))
 async def rate(callback: types.CallbackQuery, state: FSMContext):
-    _, value, circle_id, _index = callback.data.split(":")
+    _, value, circle_id, index_text = callback.data.split(":")
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         circle = await session.scalar(select(VideoCircle).where(
@@ -946,13 +946,19 @@ async def rate(callback: types.CallbackQuery, state: FSMContext):
                 circle.dislikes += 1
         await session.commit()
 
-    await _refresh_card_keyboard(callback, state, circle, rating=new_value)
+    await _refresh_card_keyboard(
+        callback,
+        state,
+        circle,
+        rating=new_value,
+        index=int(index_text),
+    )
     await callback.answer("Оценка сохранена")
 
 
 @router.callback_query(F.data.startswith("favorite:"))
 async def favorite(callback: types.CallbackQuery, state: FSMContext):
-    _, circle_id, _index = callback.data.split(":")
+    _, circle_id, index_text = callback.data.split(":")
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         if not user:
@@ -988,6 +994,7 @@ async def favorite(callback: types.CallbackQuery, state: FSMContext):
             circle,
             favorite=is_favorite,
             rating=current_rating or 0,
+            index=int(index_text),
         )
     await callback.answer(text)
 
@@ -999,6 +1006,7 @@ async def _refresh_card_keyboard(
     *,
     favorite: bool | None = None,
     rating: int | None = None,
+    index: int | None = None,
 ) -> None:
     data = await state.get_data()
     if favorite is None:
@@ -1030,7 +1038,7 @@ async def _refresh_card_keyboard(
     await callback.message.edit_reply_markup(
         reply_markup=feed_keyboard(
             circle.id,
-            int(data.get("feed_index", 0)),
+            index if index is not None else int(data.get("feed_index", 0)),
             favorite,
             str(data.get("feed_mode", "new")),
             likes=circle.likes,
