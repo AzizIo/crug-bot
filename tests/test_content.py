@@ -98,11 +98,18 @@ class FeedRenderSession:
         self.user = user
         self.circle = circle
         self.statements = []
+        self.transactions = []
 
     async def __aenter__(self):
         return self
 
     async def __aexit__(self, *_args):
+        return None
+
+    def add(self, item):
+        self.transactions.append(item)
+
+    async def flush(self):
         return None
 
     async def scalar(self, statement):
@@ -125,7 +132,7 @@ class FeedRenderSession:
 
 class NavigationDatabase:
     def __init__(self, circles):
-        self.viewer = SimpleNamespace(id=12, telegram_id=123, is_premium=False)
+        self.viewer = SimpleNamespace(id=12, telegram_id=123, is_premium=False, balance=100)
         self.author = SimpleNamespace(id=90, balance=0, xp=0, level=1)
         self.circles = circles
         self.viewed = set()
@@ -156,6 +163,9 @@ class NavigationSession:
         ))
         if entity is User:
             if "users.telegram_id" in query:
+                return self.database.viewer
+            user_id = re.search(r"users\\.id = (\\d+)", query)
+            if user_id and int(user_id.group(1)) == self.database.viewer.id:
                 return self.database.viewer
             return self.database.author
         if entity is VideoCircle:
@@ -213,6 +223,13 @@ class NavigationSession:
                     scalar_one_or_none=lambda: self.database.view_insert_count
                 )
         return SimpleNamespace(scalar_one_or_none=lambda: None)
+
+    def add(self, item):
+        self.database.transactions = getattr(self.database, "transactions", [])
+        self.database.transactions.append(item)
+
+    async def flush(self):
+        return None
 
     async def commit(self):
         if self.locked:
@@ -1021,6 +1038,8 @@ def test_paid_preview_displays_escaped_metadata_and_never_sends_video():
             index=2,
             mode="new",
             state=state,
+            balance=100,
+            charge_amount=1,
         )
     )
 
@@ -1078,7 +1097,7 @@ def test_render_feed_hides_paid_video_without_access_and_shows_it_with_access(mo
     )
     assert rendered
     assert message.video_notes[0]["video_note"] == circle.file_id
-    assert not message.texts
+    assert any("Списано за просмотр" in text and "Осталось" in text for text, _ in message.texts)
     assert any("INSERT INTO view_records" in sql for sql in feed_render_session.statements)
 
 
@@ -1274,7 +1293,7 @@ def test_purchase_callback_charges_through_service_then_renders_video(monkeypatc
     assert purchase_calls == [circle.id]
     assert session.committed
     assert callback.message.video_notes[0]["video_note"] == circle.file_id
-    assert callback.message.deleted == [(789, 456)]
+    assert callback.message.deleted == []  # The preview stays in the chat after unlocking.
     assert callback.answer_text == "Доступ открыт"
     assert state.data["feed_paywall_circle_id"] is None
 

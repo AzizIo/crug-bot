@@ -699,8 +699,8 @@ async def _send_paid_preview(
     index: int,
     mode: str,
     state: FSMContext,
-    balance: int,
-    charge_amount: int,
+    balance: int = 0,
+    charge_amount: int = 0,
     charge_note: str | None = None,
 ) -> None:
     title = escape(circle.title or f"Кружок #{circle.id}")
