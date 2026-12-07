@@ -1,3 +1,4 @@
+import os
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import case, or_, select, update
@@ -18,6 +19,10 @@ STAR_PACKS: dict[str, tuple[int, int]] = {
     "large": (1_000, 12_000),
 }
 PLATFORM_COMMISSION_PERCENT = 20
+
+MAX_BALANCE = 2**63 - 1
+MIN_BALANCE = -(2**63)
+DEFAULT_FEED_VIEW_COST_CC = 1
 
 
 def _utc(value: datetime) -> datetime:
@@ -74,9 +79,14 @@ async def change_balance(
                 raise ValueError("Ключ идемпотентности уже использован для другой операции")
             return existing
 
+    if amount < MIN_BALANCE or amount > MAX_BALANCE:
+        raise ValueError("Сумма выходит за пределы хранения Circles Coin")
+
     new_balance = user.balance + amount
     if new_balance < 0 and not allow_negative:
         raise ValueError("Недостаточно Circles Coin")
+    if new_balance < MIN_BALANCE or new_balance > MAX_BALANCE:
+        raise ValueError("Баланс выходит за пределы хранения Circles Coin")
 
     user.balance = new_balance
     transaction = Transaction(
@@ -89,6 +99,36 @@ async def change_balance(
     session.add(transaction)
     await session.flush()
     return transaction
+
+
+def configured_feed_view_cost() -> int:
+    raw_value = os.getenv("FEED_VIEW_COST_CC", str(DEFAULT_FEED_VIEW_COST_CC)).strip()
+    try:
+        value = int(raw_value)
+    except ValueError:
+        return DEFAULT_FEED_VIEW_COST_CC
+    if value < 0 or value > MAX_BALANCE:
+        return DEFAULT_FEED_VIEW_COST_CC
+    return value
+
+
+async def charge_feed_view(
+    session: AsyncSession,
+    user: User,
+    videocircle_id: int,
+    feed_session_id: str,
+) -> tuple[int, int]:
+    cost = configured_feed_view_cost()
+    if cost:
+        await change_balance(
+            session,
+            user,
+            -cost,
+            "feed_view",
+            f"Просмотр кружка #{videocircle_id}",
+            idempotency_key=f"feed-view:{user.id}:{feed_session_id}:{videocircle_id}",
+        )
+    return cost, user.balance
 
 
 async def claim_stars_payment(

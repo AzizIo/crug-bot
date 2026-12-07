@@ -46,7 +46,7 @@ from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.models.videocircle_purchase import VideoCirclePurchase
-from app.services.economy import change_balance
+from app.services.economy import MAX_BALANCE, change_balance
 from app.services.users import get_or_create_user
 from app.services.sponsors import invalidate_sponsor_cache
 
@@ -265,8 +265,10 @@ def _parse_balance_amount(value: str) -> int | None:
     amount_text = value.strip()
     if not amount_text.isdecimal():
         return None
+    if len(amount_text) > 19:
+        return None
     amount = int(amount_text)
-    return amount if 1 <= amount <= 1_000_000 else None
+    return amount if 1 <= amount <= MAX_BALANCE else None
 
 
 def _admin_bulk_add_keyboard() -> InlineKeyboardMarkup:
@@ -831,7 +833,7 @@ async def _begin_admin_balance_change(
     action = "начислить" if direction == "add" else "списать"
     await callback.message.edit_text(
         f"Введите целую положительную сумму CC, которую нужно {action} пользователю "
-        f"<code>{target.telegram_id}</code> (от 1 до 1 000 000).\n"
+        f"<code>{target.telegram_id}</code> (от 1 до 9 223 372 036 854 775 807).\n"
         "Операция будет записана в историю баланса.",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(
@@ -965,7 +967,7 @@ async def receive_admin_balance_amount(message: Message, state: FSMContext) -> N
         return
     amount = _parse_balance_amount(message.text or "")
     if amount is None:
-        await message.answer("Введите целое число от 1 до 1 000 000.")
+        await message.answer("Введите целое число от 1 до 9 223 372 036 854 775 807.")
         return
     data = await state.get_data()
     if not isinstance(data.get("target_user_id"), int) or data.get("direction") not in {"add", "remove"}:
@@ -1035,6 +1037,13 @@ async def receive_admin_balance_reason(message: Message, state: FSMContext) -> N
         if "Недостаточно" in str(exc):
             await message.answer(
                 "Недостаточно средств на балансе. Введите меньшую сумму или /cancel."
+            )
+            await state.set_state(AdminBalanceChange.waiting_for_amount)
+            return
+        if "Баланс выходит за пределы хранения" in str(exc):
+            await message.answer(
+                "После операции баланс превысит технический предел Circles Coin. "
+                "Введите меньшую сумму или /cancel."
             )
             await state.set_state(AdminBalanceChange.waiting_for_amount)
             return
