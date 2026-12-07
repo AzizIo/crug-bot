@@ -14,9 +14,8 @@ from app.utils.ui import premium_button
 router = Router(name="premium")
 
 
-@router.callback_query(F.data == "premium")
-async def premium_menu(callback: types.CallbackQuery):
-    await callback.message.edit_text(
+def _premium_text() -> str:
+    return (
         "<b>💎 CIRCLE NOVA PREMIUM</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
         "<b>Без лимита</b> — вся коллекция кружков\n"
@@ -24,25 +23,41 @@ async def premium_menu(callback: types.CallbackQuery):
         "<b>💠 Diamond</b> — особый профильный статус\n"
         "<b>🚀 Priority</b> — ускоренная публикация\n\n"
         "<i>Поддержите Circle Nova и откройте больше возможностей.</i>\n\n"
-        "Выберите тариф 👇",
-        reply_markup=types.InlineKeyboardMarkup(inline_keyboard=[
-            [
-                types.InlineKeyboardButton(
-                    text="💎  1 месяц · 500 ⭐",
-                    callback_data="buy_premium:month",
-                    style=ButtonStyle.PRIMARY,
-                )
-            ],
-            [
-                premium_button(
-                    "💎  1 год · 4000 ⭐  ·  ВЫГОДНЕЕ",
-                    "buy_premium:year",
-                )
-            ],
-            [types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")],
-        ]),
+        "Выберите тариф 👇"
+    )
+
+
+def _premium_keyboard() -> types.InlineKeyboardMarkup:
+    return types.InlineKeyboardMarkup(inline_keyboard=[
+        [
+            types.InlineKeyboardButton(
+                text="💎  1 месяц · 500 ⭐",
+                callback_data="buy_premium:month",
+                style=ButtonStyle.PRIMARY,
+            )
+        ],
+        [
+            premium_button(
+                "💎  1 год · 4000 ⭐  ·  ВЫГОДНЕЕ",
+                "buy_premium:year",
+            )
+        ],
+        [types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")],
+    ])
+
+
+@router.callback_query(F.data == "premium")
+async def premium_menu(callback: types.CallbackQuery):
+    await callback.message.edit_text(
+        _premium_text(),
+        reply_markup=_premium_keyboard(),
     )
     await callback.answer()
+
+
+@router.message(F.text.in_({"💎 Premium", "💎 Premium активен", "Premium", "Premium активен"}))
+async def premium_from_keyboard(message: types.Message):
+    await message.answer(_premium_text(), reply_markup=_premium_keyboard())
 
 
 @router.callback_query(F.data.startswith("buy_premium:"))

@@ -14,16 +14,17 @@ def test_progress_bar():
     assert progress_bar(4, 4, 4) == "▓▓▓▓"
 
 
-def test_main_menu_has_premium_button():
+def test_main_menu_has_premium_button(monkeypatch):
+    monkeypatch.delenv("PREMIUM_EMOJI_ID", raising=False)
     keyboard = main_menu(is_premium=True)
-    buttons = [button for row in keyboard.inline_keyboard for button in row]
+    buttons = [button for row in keyboard.keyboard for button in row]
     labels = [button.text for button in buttons]
-    assert "👀  Смотреть кружки" in labels
-    assert "💎  Premium активен" in labels
-    premium = next(button for button in buttons if button.callback_data == "premium")
+    assert "👀 Смотреть кружки" in labels
+    assert "💎 Premium активен" in labels
+    premium = next(button for button in buttons if button.text == "💎 Premium активен")
     assert premium.style == ButtonStyle.SUCCESS
     assert premium.icon_custom_emoji_id is None
-    assert len(keyboard.inline_keyboard) == 4
+    assert len(keyboard.keyboard) == 4
 
 
 def test_more_menu_exposes_secondary_actions():
@@ -43,3 +44,10 @@ def test_premium_button_uses_configured_emoji(monkeypatch):
     button = premium_button("Premium", "premium")
     assert button.icon_custom_emoji_id == "valid-emoji-id"
     assert button.style == ButtonStyle.SUCCESS
+    keyboard_button = next(
+        button
+        for row in main_menu().keyboard
+        for button in row
+        if button.text == "Premium"
+    )
+    assert keyboard_button.icon_custom_emoji_id == "valid-emoji-id"

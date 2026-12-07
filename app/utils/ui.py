@@ -1,7 +1,12 @@
 import os
 
 from aiogram.enums import ButtonStyle
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    ReplyKeyboardMarkup,
+)
 
 
 LOGO = "🎬"
@@ -43,22 +48,35 @@ def progress_bar(current: int, total: int, length: int = 8) -> str:
     return "▓" * filled + "░" * (length - filled)
 
 
-def main_menu(is_premium: bool = False) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="👀  Смотреть кружки", callback_data="feed:new", style=ButtonStyle.PRIMARY)],
-        [
-            InlineKeyboardButton(text="👤  Профиль", callback_data="profile"),
-            premium_button("💎  Premium" if not is_premium else "💎  Premium активен", "premium"),
+def main_menu(is_premium: bool = False) -> ReplyKeyboardMarkup:
+    emoji_id = os.getenv("PREMIUM_EMOJI_ID", "").strip()
+    premium_label = "Premium активен" if is_premium else "Premium"
+    if not emoji_id:
+        premium_label = f"💎 {premium_label}"
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text="👀 Смотреть кружки", style=ButtonStyle.PRIMARY)],
+            [
+                KeyboardButton(text="👤 Профиль", style=ButtonStyle.PRIMARY),
+                KeyboardButton(
+                    text=premium_label,
+                    style=ButtonStyle.SUCCESS,
+                    icon_custom_emoji_id=emoji_id or None,
+                ),
+            ],
+            [
+                KeyboardButton(text="⭐ Избранное"),
+                KeyboardButton(text="➕ Публикация", style=ButtonStyle.SUCCESS),
+            ],
+            [
+                KeyboardButton(text="🎁 Бонус", style=ButtonStyle.SUCCESS),
+                KeyboardButton(text="☰ Ещё"),
+            ],
         ],
-        [
-            InlineKeyboardButton(text="⭐  Избранное", callback_data="favorites"),
-            InlineKeyboardButton(text="➕  Публикация", callback_data="publish:start", style=ButtonStyle.SUCCESS),
-        ],
-        [
-            InlineKeyboardButton(text="🎁  Бонус", callback_data="daily", style=ButtonStyle.SUCCESS),
-            InlineKeyboardButton(text="•••  Ещё", callback_data="more"),
-        ],
-    ])
+        resize_keyboard=True,
+        is_persistent=True,
+        input_field_placeholder="Выберите раздел",
+    )
 
 
 def more_menu() -> InlineKeyboardMarkup:

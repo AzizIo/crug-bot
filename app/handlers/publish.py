@@ -11,17 +11,24 @@ from sqlalchemy import select
 
 router = Router(name="publish")
 
+PUBLISH_PROMPT = (
+    "<b>➕ СОЗДАТЬ КРУЖОК</b>\n"
+    "━━━━━━━━━━━━━━━━━━\n\n"
+    "Отправьте видеокружок прямо в этот чат. Длительность Telegram-кружка не должна превышать 60 секунд."
+)
+
 
 @router.callback_query(F.data == "publish:start")
 async def publish_start(callback: types.CallbackQuery, state: FSMContext):
     await state.set_state(PublishCircle.waiting_for_video)
-    await callback.message.edit_text(
-        "<b>➕ СОЗДАТЬ КРУЖОК</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
-        "Отправьте видеокружок прямо в этот чат. Длительность Telegram-кружка не должна превышать 60 секунд.",
-        reply_markup=back_menu(),
-    )
+    await callback.message.edit_text(PUBLISH_PROMPT, reply_markup=back_menu())
     await callback.answer()
+
+
+@router.message(F.text == "➕ Публикация")
+async def publish_from_keyboard(message: types.Message, state: FSMContext):
+    await state.set_state(PublishCircle.waiting_for_video)
+    await message.answer(PUBLISH_PROMPT)
 
 
 @router.message(PublishCircle.waiting_for_video, F.video_note)

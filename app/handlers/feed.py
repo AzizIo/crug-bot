@@ -119,12 +119,32 @@ async def show_feed(callback: types.CallbackQuery):
         index += 1
         mode = "new"
 
+    shown = await _render_feed(callback.message, callback.from_user.id, mode, index, delete_current=True)
+    if not shown:
+        await callback.answer("Пока нет опубликованных кружков", show_alert=True)
+        return
+    await callback.answer()
+
+
+@router.message(F.text == "👀 Смотреть кружки")
+async def show_feed_from_keyboard(message: types.Message):
+    shown = await _render_feed(message, message.from_user.id, "new", 0)
+    if not shown:
+        await message.answer("Пока нет опубликованных кружков. Загляните позже.")
+
+
+async def _render_feed(
+    message: types.Message,
+    telegram_id: int,
+    mode: str,
+    index: int,
+    delete_current: bool = False,
+) -> bool:
     async with AsyncSessionLocal() as session:
-        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
         circles = await _get_feed(session, mode)
         if not circles:
-            await callback.answer("Пока нет опубликованных кружков", show_alert=True)
-            return
+            return False
         if index >= len(circles):
             index = 0
         circle = circles[index]
@@ -161,10 +181,11 @@ async def show_feed(callback: types.CallbackQuery):
             favorite = None
         await session.commit()
 
-    try:
-        await callback.message.delete()
-    except Exception:
-        pass
+    if delete_current:
+        try:
+            await message.delete()
+        except Exception:
+            pass
 
     author_text = f"@{escape(circle.author.username)}" if circle.author and circle.author.username else "Автор Circle Nova"
     icon = CATEGORY_ICONS.get(circle.category, "🎲")
@@ -177,12 +198,12 @@ async def show_feed(callback: types.CallbackQuery):
         f"👤 {author_text}\n"
         f"🏷 {circle.category}  ·  👁 {format_number(circle.views)}  ·  ❤️ {format_number(circle.likes)}"
     )
-    await callback.message.answer_video_note(
+    await message.answer_video_note(
         video_note=circle.file_id,
         caption=caption,
         reply_markup=feed_keyboard(circle.id, index, bool(favorite)),
     )
-    await callback.answer()
+    return True
 
 
 @router.callback_query(F.data.startswith("rate:"))
@@ -237,10 +258,27 @@ async def favorite(callback: types.CallbackQuery):
 
 @router.callback_query(F.data == "favorites")
 async def favorites(callback: types.CallbackQuery):
+    keyboard = await _favorites_keyboard(callback.from_user.id)
+    if keyboard is None:
+        await callback.answer("Избранное пока пусто", show_alert=True)
+        return
+    await callback.message.edit_text("⭐ <b>Избранное</b>", reply_markup=keyboard)
+    await callback.answer()
+
+
+@router.message(F.text == "⭐ Избранное")
+async def favorites_from_keyboard(message: types.Message):
+    keyboard = await _favorites_keyboard(message.from_user.id)
+    if keyboard is None:
+        await message.answer("⭐ Избранное пока пусто")
+        return
+    await message.answer("⭐ <b>Избранное</b>", reply_markup=keyboard)
+
+
+async def _favorites_keyboard(telegram_id: int) -> types.InlineKeyboardMarkup | None:
     async with AsyncSessionLocal() as session:
-        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
         if not user:
-            await callback.answer("Сначала откройте /start", show_alert=True)
             return
         circles = list((await session.scalars(
             select(VideoCircle)
@@ -250,15 +288,12 @@ async def favorites(callback: types.CallbackQuery):
         )).all())
 
     if not circles:
-        await callback.answer("Избранное пока пусто", show_alert=True)
         return
 
-    keyboard = types.InlineKeyboardMarkup(inline_keyboard=[
+    return types.InlineKeyboardMarkup(inline_keyboard=[
         [types.InlineKeyboardButton(text=f"{CATEGORY_ICONS.get(c.category, '🎲')}  {c.category}  ·  ❤️ {format_number(c.likes)}", callback_data=f"favorite_open:{c.id}")]
         for c in circles[:20]
     ] + [[types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")]])
-    await callback.message.edit_text("⭐ <b>Избранное</b>", reply_markup=keyboard)
-    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("favorite_open:"))

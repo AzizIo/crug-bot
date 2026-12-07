@@ -43,7 +43,12 @@ async def open_menu(callback: types.CallbackQuery):
         from sqlalchemy import select
         from app.models.user import User
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
-    await callback.message.edit_text(WELCOME, reply_markup=main_menu(bool(user and user.is_premium)))
+    await callback.message.delete()
+    await callback.bot.send_message(
+        callback.from_user.id,
+        WELCOME,
+        reply_markup=main_menu(bool(user and user.is_premium)),
+    )
     await callback.answer()
 
 
@@ -58,16 +63,24 @@ async def open_more(callback: types.CallbackQuery):
     await callback.answer()
 
 
-@router.callback_query(F.data == "profile")
-async def profile(callback: types.CallbackQuery):
+@router.message(F.text == "☰ Ещё")
+async def open_more_from_keyboard(message: types.Message):
+    await message.answer(
+        "<b>✨ ЕЩЁ В CIRCLE NOVA</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "Подборки, категории и приглашения — выберите нужный раздел:",
+        reply_markup=more_menu(),
+    )
+
+
+async def _profile_text(telegram_id: int) -> str | None:
     async with AsyncSessionLocal() as session:
         from sqlalchemy import select, func
         from app.models.user import User
         from app.models.videocircle import VideoCircle
-        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
         if not user:
-            await callback.answer("Сначала откройте /start", show_alert=True)
-            return
+            return None
         published = await session.scalar(select(func.count()).select_from(VideoCircle).where(VideoCircle.author_id == user.id))
         views = await session.scalar(select(func.coalesce(func.sum(VideoCircle.views), 0)).where(VideoCircle.author_id == user.id))
 
@@ -88,35 +101,73 @@ async def profile(callback: types.CallbackQuery):
         f"👁 Просмотров  <b>{format_number(views or 0)}</b>\n"
         f"🔥 Серия  <b>{user.daily_streak} дн.</b>"
     )
+
+    return text
+
+
+@router.callback_query(F.data == "profile")
+async def profile(callback: types.CallbackQuery):
+    text = await _profile_text(callback.from_user.id)
+    if text is None:
+        await callback.answer("Сначала откройте /start", show_alert=True)
+        return
     await callback.message.edit_text(text, reply_markup=back_menu())
     await callback.answer()
 
 
-@router.callback_query(F.data == "daily")
-async def claim_daily(callback: types.CallbackQuery):
+@router.message(F.text == "👤 Профиль")
+async def profile_from_keyboard(message: types.Message):
+    text = await _profile_text(message.from_user.id)
+    if text is None:
+        await message.answer("Сначала откройте /start")
+        return
+    await message.answer(text)
+
+
+async def _claim_daily(telegram_id: int) -> tuple[int, int]:
     async with AsyncSessionLocal() as session:
         from sqlalchemy import select
         from app.models.user import User
-        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
         if not user:
-            await callback.answer("Сначала откройте /start", show_alert=True)
-            return
-        try:
-            reward, streak = await daily_reward(session, user)
-            await session.commit()
-        except ValueError as exc:
-            await callback.answer(str(exc), show_alert=True)
-            return
+            raise LookupError("Сначала откройте /start")
+        reward, streak = await daily_reward(session, user)
+        await session.commit()
+        return reward, streak
 
-    await callback.message.edit_text(
+
+def _daily_text(reward: int, streak: int) -> str:
+    return (
         f"<b>🎁 ЕЖЕДНЕВНЫЙ БОНУС</b>\n"
         f"━━━━━━━━━━━━━━━━━━\n\n"
         f"<b>+{reward}</b> Circles Coin получено\n"
         f"🔥 Серия: <b>{streak} дн.</b>\n\n"
-        f"<i>Возвращайтесь завтра — награда станет больше.</i>",
+        f"<i>Возвращайтесь завтра — награда станет больше.</i>"
+    )
+
+
+@router.callback_query(F.data == "daily")
+async def claim_daily(callback: types.CallbackQuery):
+    try:
+        reward, streak = await _claim_daily(callback.from_user.id)
+    except (ValueError, LookupError) as exc:
+        await callback.answer(str(exc), show_alert=True)
+        return
+    await callback.message.edit_text(
+        _daily_text(reward, streak),
         reply_markup=back_menu(),
     )
     await callback.answer()
+
+
+@router.message(F.text == "🎁 Бонус")
+async def claim_daily_from_keyboard(message: types.Message):
+    try:
+        reward, streak = await _claim_daily(message.from_user.id)
+    except (ValueError, LookupError) as exc:
+        await message.answer(str(exc))
+        return
+    await message.answer(_daily_text(reward, streak))
 
 
 @router.callback_query(F.data == "referral")
