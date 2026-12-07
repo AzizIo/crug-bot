@@ -45,20 +45,30 @@ def progress_bar(current: int, total: int, length: int = 8) -> str:
 
 def main_menu(is_premium: bool = False) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="▶  Смотреть ленту", callback_data="feed:new", style=ButtonStyle.PRIMARY)],
+        [InlineKeyboardButton(text="👀  Смотреть кружки", callback_data="feed:new", style=ButtonStyle.PRIMARY)],
         [
-            InlineKeyboardButton(text="🔥  Популярное", callback_data="feed:popular", style=ButtonStyle.PRIMARY),
-            InlineKeyboardButton(text="🆕  Новинки", callback_data="feed:new", style=ButtonStyle.PRIMARY),
+            InlineKeyboardButton(text="👤  Профиль", callback_data="profile"),
+            premium_button("💎  Premium" if not is_premium else "💎  Premium активен", "premium"),
         ],
-        [InlineKeyboardButton(text="🏷  Категории", callback_data="categories", style=ButtonStyle.PRIMARY)],
-        [InlineKeyboardButton(text="➕  Опубликовать кружок", callback_data="publish:start", style=ButtonStyle.SUCCESS)],
         [
             InlineKeyboardButton(text="⭐  Избранное", callback_data="favorites"),
-            InlineKeyboardButton(text="👤  Профиль", callback_data="profile"),
+            InlineKeyboardButton(text="➕  Публикация", callback_data="publish:start", style=ButtonStyle.SUCCESS),
         ],
-        [InlineKeyboardButton(text="🎁  Ежедневный бонус", callback_data="daily", style=ButtonStyle.SUCCESS)],
-        [premium_button("💎 PREMIUM АКТИВЕН" if is_premium else "💎 Стать Premium", "premium")],
+        [
+            InlineKeyboardButton(text="🎁  Бонус", callback_data="daily", style=ButtonStyle.SUCCESS),
+            InlineKeyboardButton(text="•••  Ещё", callback_data="more"),
+        ],
+    ])
+
+
+def more_menu() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="🔥  Популярное", callback_data="feed:popular", style=ButtonStyle.PRIMARY),
+            InlineKeyboardButton(text="🏷  Категории", callback_data="categories", style=ButtonStyle.PRIMARY),
+        ],
         [InlineKeyboardButton(text="🔗  Пригласить друга", callback_data="referral")],
+        [InlineKeyboardButton(text="⌂  Главное меню", callback_data="menu")],
     ])
 
 

@@ -6,7 +6,7 @@ from aiogram.filters import CommandStart
 from app.db import AsyncSessionLocal
 from app.services.users import get_or_create_user
 from app.services.economy import daily_reward
-from app.utils.ui import LOGO, NAME, back_menu, main_menu
+from app.utils.ui import LOGO, NAME, back_menu, main_menu, more_menu
 
 router = Router(name="start")
 
@@ -44,6 +44,17 @@ async def open_menu(callback: types.CallbackQuery):
         from app.models.user import User
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
     await callback.message.edit_text(WELCOME, reply_markup=main_menu(bool(user and user.is_premium)))
+    await callback.answer()
+
+
+@router.callback_query(F.data == "more")
+async def open_more(callback: types.CallbackQuery):
+    await callback.message.edit_text(
+        "<b>✨ ЕЩЁ В CIRCLE NOVA</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "Подборки, категории и приглашения — выберите нужный раздел:",
+        reply_markup=more_menu(),
+    )
     await callback.answer()
 
 

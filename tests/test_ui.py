@@ -18,11 +18,24 @@ def test_main_menu_has_premium_button():
     keyboard = main_menu(is_premium=True)
     buttons = [button for row in keyboard.inline_keyboard for button in row]
     labels = [button.text for button in buttons]
-    assert "▶  Смотреть ленту" in labels
-    assert "💎 PREMIUM АКТИВЕН" in labels
+    assert "👀  Смотреть кружки" in labels
+    assert "💎  Premium активен" in labels
     premium = next(button for button in buttons if button.callback_data == "premium")
     assert premium.style == ButtonStyle.SUCCESS
     assert premium.icon_custom_emoji_id is None
+    assert len(keyboard.inline_keyboard) == 4
+
+
+def test_more_menu_exposes_secondary_actions():
+    from app.utils.ui import more_menu
+
+    keyboard = more_menu()
+    callbacks = [
+        button.callback_data
+        for row in keyboard.inline_keyboard
+        for button in row
+    ]
+    assert {"feed:popular", "categories", "referral", "menu"} <= set(callbacks)
 
 
 def test_premium_button_uses_configured_emoji(monkeypatch):
