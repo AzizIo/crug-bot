@@ -192,7 +192,8 @@ async def benchmark(database_url: str, args) -> None:
                     plan_document = explain_result.scalar_one()
                     if isinstance(plan_document, str):
                         plan_document = json.loads(plan_document)
-                    plan = plan_document[0]["Plan"]
+                    explain_summary = plan_document[0]
+                    plan = explain_summary["Plan"]
                     ordered = sorted(latencies_ms)
 
                     def percentile(values, percentile_value):
@@ -208,7 +209,7 @@ async def benchmark(database_url: str, args) -> None:
                         "p50_ms": percentile(ordered, 0.50),
                         "p95_ms": percentile(ordered, 0.95),
                         "max_ms": round(max(ordered), 3),
-                        "explain_execution_ms": plan.get("Execution Time"),
+                        "explain_execution_ms": explain_summary.get("Execution Time"),
                         "plan": _plan_nodes(plan.get("Plan", plan)),
                     }
                     reports.append(report)
