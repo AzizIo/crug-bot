@@ -1,6 +1,6 @@
 """Expand currency storage to BIGINT for large admin adjustments.
 
-Revision ID: 0008_currency_bigint_and_feed_views
+Revision ID: 0008_currency_bigint_feed
 Revises: 0007_feed_random_key
 Create Date: 2026-12-08
 """
@@ -8,7 +8,7 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision = "0008_currency_bigint_and_feed_views"
+revision = "0008_currency_bigint_feed"
 down_revision = "0007_feed_random_key"
 branch_labels = None
 depends_on = None
