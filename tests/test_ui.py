@@ -323,6 +323,53 @@ def test_publish_navigation_does_not_cancel_for_regular_text():
     assert result == PublishCircle.waiting_for_video.state
 
 
+def test_navigation_clears_custom_publish_and_admin_user_fsm_states():
+    import asyncio
+    from datetime import datetime, timezone
+
+    from aiogram.types import Chat, Message, User
+
+    from app.handlers.states import (
+        AdminBalanceChange,
+        AdminUserSearch,
+        PublishCustomPrice,
+    )
+    from app.middleware import PublishNavigationMiddleware
+
+    class State:
+        def __init__(self, current):
+            self.current = current
+
+        async def get_state(self):
+            return self.current
+
+        async def clear(self):
+            self.current = None
+
+    cases = [
+        (PublishCustomPrice.waiting_for_price.state, "👀 Смотреть кружки"),
+        (AdminUserSearch.waiting_for_query.state, "/admin"),
+        (AdminBalanceChange.waiting_for_reason.state, "/cancel"),
+    ]
+    for active_state, text in cases:
+        state = State(active_state)
+        message = Message(
+            message_id=1,
+            date=datetime.now(timezone.utc),
+            chat=Chat(id=1, type="private"),
+            from_user=User(id=1, is_bot=False, first_name="User"),
+            text=text,
+        )
+
+        async def handler(event, data):
+            return await data["state"].get_state()
+
+        result = asyncio.run(
+            PublishNavigationMiddleware()(handler, message, {"state": state})
+        )
+        assert result is None
+
+
 def test_admin_panel_has_circle_import_and_delete_actions():
     from app.handlers.admin import (
         _admin_delete_queue_keyboard,

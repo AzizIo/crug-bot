@@ -9,10 +9,15 @@ from sqlalchemy import select
 
 from app.db import AsyncSessionLocal
 from app.handlers.states import (
+    AdminBalanceChange,
     AdminBulkAddCircles,
     AdminCampaign,
+    AdminCircleDeleteConfirmation,
+    AdminCircleRejectReason,
     AdminSponsor,
+    AdminUserSearch,
     PublishCircle,
+    PublishCustomPrice,
 )
 from app.models.user import User
 from app.services.sponsors import (
@@ -57,6 +62,9 @@ class PublishNavigationMiddleware(BaseMiddleware):
             active_state == PublishCircle.waiting_for_video.state
             and self._is_navigation(event)
         ) or (
+            active_state == PublishCustomPrice.waiting_for_price.state
+            and self._is_navigation(event)
+        ) or (
             active_state == AdminBulkAddCircles.waiting_for_video.state
             and self._is_admin_navigation(event)
         ) or (
@@ -66,6 +74,11 @@ class PublishNavigationMiddleware(BaseMiddleware):
                 AdminCampaign.waiting_for_button_url.state,
                 AdminCampaign.confirming.state,
                 AdminSponsor.waiting_for_channel.state,
+                AdminUserSearch.waiting_for_query.state,
+                AdminBalanceChange.waiting_for_amount.state,
+                AdminBalanceChange.waiting_for_reason.state,
+                AdminCircleRejectReason.waiting_for_reason.state,
+                AdminCircleDeleteConfirmation.waiting_for_confirmation.state,
             }
             and self._is_admin_flow_navigation(event, active_state)
         )
@@ -104,10 +117,24 @@ class PublishNavigationMiddleware(BaseMiddleware):
             )
         if isinstance(event, CallbackQuery):
             data = event.data or ""
+            if (
+                active_state
+                in {
+                    AdminCircleRejectReason.waiting_for_reason.state,
+                    AdminCircleDeleteConfirmation.waiting_for_confirmation.state,
+                }
+                and data.startswith("admin:preview:")
+            ):
+                return False
             if active_state.startswith("AdminCampaign:") and data in {
                 "admin:campaign_send",
                 "admin:campaign_cancel",
             }:
+                return False
+            if (
+                active_state == AdminCircleDeleteConfirmation.waiting_for_confirmation.state
+                and data.startswith("admin:preview:delete_confirm:")
+            ):
                 return False
             return data.startswith("admin:")
         return False

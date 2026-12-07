@@ -9,8 +9,11 @@ from .rating import Rating
 from .viewrecord import ViewRecord
 from .payment import Payment
 from .sponsor import SponsorChannel
+from .videocircle_purchase import VideoCirclePurchase
+from .admin_action_log import AdminActionLog
 
 __all__ = [
     "Base", "User", "VideoCircle", "Transaction", "PremiumSubscription",
     "Favorite", "Complaint", "Rating", "ViewRecord", "Payment", "SponsorChannel",
+    "VideoCirclePurchase", "AdminActionLog",
 ]

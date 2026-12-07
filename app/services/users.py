@@ -1,3 +1,6 @@
+import os
+from datetime import datetime, timezone
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from aiogram.types import User as TelegramUser
@@ -5,11 +8,27 @@ from aiogram.types import User as TelegramUser
 from app.models.user import User
 
 
-async def get_or_create_user(session: AsyncSession, telegram_user: TelegramUser, referrer_id: int | None = None) -> User:
+def configured_reward(name: str, default: int) -> int:
+    raw_value = os.getenv(name)
+    if raw_value is None:
+        return default
+    try:
+        amount = int(raw_value)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a non-negative integer") from exc
+    if not 0 <= amount <= 1_000_000:
+        raise ValueError(f"{name} must be between 0 and 1000000")
+    return amount
+
+
+async def get_or_create_user(
+    session: AsyncSession,
+    telegram_user: TelegramUser,
+    referrer_id: int | None = None,
+) -> User:
     user = await session.scalar(select(User).where(User.telegram_id == telegram_user.id))
     if user:
         changed = False
-        from datetime import datetime, timezone
         if user.is_premium and user.premium_until:
             until = user.premium_until
             if until.tzinfo is None:
@@ -30,7 +49,7 @@ async def get_or_create_user(session: AsyncSession, telegram_user: TelegramUser,
         return user
 
     referrer = None
-    if referrer_id:
+    if referrer_id and referrer_id != telegram_user.id:
         referrer = await session.scalar(select(User).where(User.telegram_id == referrer_id))
 
     user = User(
@@ -42,8 +61,37 @@ async def get_or_create_user(session: AsyncSession, telegram_user: TelegramUser,
     session.add(user)
     await session.flush()
 
+    from app.services.economy import change_balance
+
+    start_bonus = configured_reward("START_BONUS_CC", 100)
+    if start_bonus:
+        await change_balance(
+            session,
+            user,
+            start_bonus,
+            "welcome",
+            "Стартовый бонус Circle Nova",
+            idempotency_key=f"welcome:{user.id}",
+        )
     if referrer:
-        from app.services.economy import change_balance
-        await change_balance(session, referrer, 25, "referral", "Бонус за приглашенного друга")
-        await change_balance(session, user, 10, "welcome", "Стартовый реферальный бонус")
+        referral_bonus = configured_reward("REFERRAL_BONUS_CC", 25)
+        referral_welcome_bonus = configured_reward("REFERRAL_WELCOME_BONUS_CC", 10)
+        if referral_bonus:
+            await change_balance(
+                session,
+                referrer,
+                referral_bonus,
+                "referral",
+                "Бонус за приглашенного друга",
+                idempotency_key=f"referral:{user.id}",
+            )
+        if referral_welcome_bonus:
+            await change_balance(
+                session,
+                user,
+                referral_welcome_bonus,
+                "referral_welcome",
+                "Бонус за регистрацию по приглашению",
+                idempotency_key=f"referral-welcome:{user.id}",
+            )
     return user

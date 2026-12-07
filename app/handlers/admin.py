@@ -27,11 +27,26 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import selectinload
 
 from app.db import AsyncSessionLocal
-from app.handlers.states import AdminBulkAddCircles, AdminCampaign, AdminSponsor
+from app.handlers.admin_preview import (
+    handle_preview_callback,
+    router as admin_preview_router,
+)
+from app.handlers.states import (
+    AdminBalanceChange,
+    AdminBulkAddCircles,
+    AdminCampaign,
+    AdminSponsor,
+    AdminUserSearch,
+)
 from app.models.complaint import Complaint
+from app.models.admin_action_log import AdminActionLog
+from app.models.payment import Payment
 from app.models.sponsor import SponsorChannel
+from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.videocircle import VideoCircle
+from app.models.videocircle_purchase import VideoCirclePurchase
+from app.services.economy import change_balance
 from app.services.users import get_or_create_user
 from app.services.sponsors import invalidate_sponsor_cache
 
@@ -57,8 +72,10 @@ def _admin_keyboard() -> InlineKeyboardMarkup:
             InlineKeyboardButton(text="🗑 Удалить кружки", callback_data="admin:delete_circles", style=ButtonStyle.DANGER),
         ],
         [InlineKeyboardButton(text="🎬 Модерация", callback_data="admin:moderation", style=ButtonStyle.PRIMARY)],
+        [InlineKeyboardButton(text="👁 Предпросмотр кружков", callback_data="admin:preview:filters", style=ButtonStyle.PRIMARY)],
         [InlineKeyboardButton(text="⚠️ Жалобы", callback_data="admin:complaints", style=ButtonStyle.DANGER)],
         [InlineKeyboardButton(text="📊 Аналитика", callback_data="admin:stats", style=ButtonStyle.PRIMARY)],
+        [InlineKeyboardButton(text="🧾 Журнал баланса", callback_data="admin:audit", style=ButtonStyle.PRIMARY)],
     ])
 
 
@@ -131,13 +148,125 @@ def _admin_user_keyboard(users: list[User]) -> InlineKeyboardMarkup:
         style = ButtonStyle.SUCCESS if user.is_blocked else ButtonStyle.DANGER
         rows.append([
             InlineKeyboardButton(
-                text=f"{label} · {user.telegram_id}",
+                text=f"👤 {user.telegram_id}",
+                callback_data=f"admin:user:{user.id}",
+                style=ButtonStyle.PRIMARY,
+            ),
+            InlineKeyboardButton(
+                text=label,
                 callback_data=f"admin:toggle_block:{user.id}",
                 style=style,
             )
         ])
+    rows.append([InlineKeyboardButton(text="🔎 Найти пользователя", callback_data="admin:user_search")])
     rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _admin_user_profile_keyboard(user: User) -> InlineKeyboardMarkup:
+    block_label = "🔓 Разблокировать" if user.is_blocked else "🔒 Заблокировать"
+    block_style = ButtonStyle.SUCCESS if user.is_blocked else ButtonStyle.DANGER
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(
+                text="➕ Начислить",
+                callback_data=f"admin:balance_add:{user.id}",
+                style=ButtonStyle.SUCCESS,
+            ),
+            InlineKeyboardButton(
+                text="➖ Списать",
+                callback_data=f"admin:balance_remove:{user.id}",
+                style=ButtonStyle.DANGER,
+            ),
+        ],
+        [InlineKeyboardButton(
+            text=block_label,
+            callback_data=f"admin:toggle_block:{user.id}",
+            style=block_style,
+        )],
+        [InlineKeyboardButton(
+            text="⭐ Возврат Stars",
+            callback_data=f"admin:payments:{user.id}",
+            style=ButtonStyle.PRIMARY,
+        )],
+        [InlineKeyboardButton(text="⬅️ К пользователям", callback_data="admin:users")],
+    ])
+
+
+def _admin_search_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⬅️ К пользователям", callback_data="admin:users")],
+    ])
+
+
+def _admin_search_results_keyboard(users: list[User]) -> InlineKeyboardMarkup:
+    rows = [
+        [InlineKeyboardButton(
+            text=(
+                f"👤 {user.telegram_id} · @{user.username[:24]}"
+                if user.username
+                else f"👤 {user.telegram_id}"
+            ),
+            callback_data=f"admin:user:{user.id}",
+            style=ButtonStyle.PRIMARY,
+        )]
+        for user in users
+    ]
+    rows.extend([
+        [InlineKeyboardButton(text="🔎 Искать снова", callback_data="admin:user_search")],
+        [InlineKeyboardButton(text="⬅️ К пользователям", callback_data="admin:users")],
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _admin_payment_list_keyboard(payments: list[Payment], user_id: int) -> InlineKeyboardMarkup:
+    rows = [
+        [InlineKeyboardButton(
+            text=f"{payment.stars} ⭐ · {payment.kind} · #{payment.id}",
+            callback_data=f"admin:refund_payment:{user_id}:{payment.id}",
+            style=ButtonStyle.PRIMARY,
+        )]
+        for payment in payments
+    ]
+    rows.append([InlineKeyboardButton(text="⬅️ К профилю", callback_data=f"admin:user:{user_id}")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _admin_refund_confirmation_keyboard(user_id: int, payment_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text="✅ Подтвердить возврат",
+            callback_data=f"admin:refund_confirm:{user_id}:{payment_id}",
+            style=ButtonStyle.DANGER,
+        )],
+        [InlineKeyboardButton(
+            text="⬅️ К платежам",
+            callback_data=f"admin:payments:{user_id}",
+        )],
+    ])
+
+
+def _parse_admin_user_query(query: str) -> tuple[str, int | str] | None:
+    value = query.strip()
+    if not value or len(value) > 64:
+        return None
+    if value.isdecimal():
+        telegram_id = int(value)
+        if 0 < telegram_id <= 9_223_372_036_854_775_807:
+            return "telegram_id", telegram_id
+        return None
+    username = value[1:] if value.startswith("@") else value
+    if not username or username.startswith("@") or any(char.isspace() for char in username):
+        return None
+    return "username", username.lower()
+
+
+def _parse_balance_amount(value: str) -> int | None:
+    amount_text = value.strip()
+    if not amount_text.isdecimal():
+        return None
+    amount = int(amount_text)
+    return amount if 1 <= amount <= 1_000_000 else None
 
 
 def _admin_bulk_add_keyboard() -> InlineKeyboardMarkup:
@@ -233,6 +362,9 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         return
 
     data = callback.data
+    if data.startswith("admin:preview:"):
+        await handle_preview_callback(callback, state)
+        return
     if data == "admin:add_circles":
         await state.set_state(AdminBulkAddCircles.waiting_for_video)
         await callback.message.edit_text(
@@ -316,9 +448,52 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         await state.clear()
         await _show_admin_users(callback)
         return
+    if data == "admin:user_search":
+        await state.set_data({})
+        await state.set_state(AdminUserSearch.waiting_for_query)
+        await callback.message.edit_text(
+            "<b>Поиск пользователя</b>\n\n"
+            "Отправьте Telegram ID или username (можно с @).",
+            reply_markup=_admin_search_keyboard(),
+        )
+        await callback.answer()
+        return
+    if data.startswith("admin:user:"):
+        await state.clear()
+        await _show_admin_user_profile(callback, data.rsplit(":", 1)[1])
+        return
+    if data.startswith("admin:payments:"):
+        await state.clear()
+        await _show_admin_user_payments(callback, data.rsplit(":", 1)[1])
+        return
+    if data.startswith("admin:refund_payment:"):
+        await state.clear()
+        parts = data.split(":")
+        if len(parts) != 4:
+            await callback.answer("Некорректный платёж", show_alert=True)
+            return
+        await _show_admin_refund_confirmation(callback, parts[2], parts[3])
+        return
+    if data.startswith("admin:refund_confirm:"):
+        await state.clear()
+        parts = data.split(":")
+        if len(parts) != 4:
+            await callback.answer("Некорректный платёж", show_alert=True)
+            return
+        await _confirm_admin_payment_refund(callback, parts[2], parts[3])
+        return
     if data.startswith("admin:toggle_block:"):
         await state.clear()
         await _toggle_admin_user_block(callback, data.rsplit(":", 1)[1])
+        return
+    if data.startswith("admin:balance_add:") or data.startswith("admin:balance_remove:"):
+        target_user_id = data.rsplit(":", 1)[1]
+        direction = "add" if data.startswith("admin:balance_add:") else "remove"
+        await _begin_admin_balance_change(callback, state, target_user_id, direction)
+        return
+    if data == "admin:audit":
+        await state.clear()
+        await _show_admin_balance_audit(callback)
         return
     await state.clear()
     if data == "admin:moderation":
@@ -396,6 +571,312 @@ async def _show_admin_users(
         await callback.answer()
 
 
+async def _show_admin_user_profile(
+    callback: CallbackQuery,
+    user_id_text: str,
+    *,
+    answer_callback: bool = True,
+) -> None:
+    if not user_id_text.isdigit():
+        await callback.answer("Некорректный пользователь", show_alert=True)
+        return
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(select(User).where(User.id == int(user_id_text)))
+        if not user:
+            await callback.answer("Пользователь не найден", show_alert=True)
+            return
+        circle_count = await session.scalar(
+            select(func.count(VideoCircle.id)).where(VideoCircle.author_id == user.id)
+        )
+        published_count = await session.scalar(
+            select(func.count(VideoCircle.id)).where(
+                VideoCircle.author_id == user.id,
+                VideoCircle.status == "approved",
+                VideoCircle.is_moderated.is_(True),
+            )
+        )
+        pending_count = await session.scalar(
+            select(func.count(VideoCircle.id)).where(
+                VideoCircle.author_id == user.id,
+                VideoCircle.status == "pending",
+            )
+        )
+        purchase_count = await session.scalar(
+            select(func.count(VideoCirclePurchase.id)).where(
+                VideoCirclePurchase.buyer_id == user.id
+            )
+        )
+        referral_count = await session.scalar(
+            select(func.count(User.id)).where(User.referrer_id == user.id)
+        )
+        transaction_count = await session.scalar(
+            select(func.count(Transaction.id)).where(Transaction.user_id == user.id)
+        )
+        history = list((await session.scalars(
+            select(Transaction)
+            .where(Transaction.user_id == user.id)
+            .order_by(Transaction.created_at.desc(), Transaction.id.desc())
+            .limit(10)
+        )).all())
+
+        full_name = escape(user.full_name or "—")
+        username = f"@{escape(user.username)}" if user.username else "—"
+        premium_status = "активен" if user.is_premium else "нет"
+        created_at = user.created_at.strftime("%d.%m.%Y %H:%M") if user.created_at else "—"
+        history_lines = []
+        for transaction in history:
+            amount = f"+{transaction.amount}" if transaction.amount > 0 else str(transaction.amount)
+            raw_description = transaction.description or transaction.type
+            description = escape(raw_description[:80])
+            if len(raw_description) > 80:
+                description += "…"
+            created = transaction.created_at.strftime("%d.%m.%Y %H:%M")
+            history_lines.append(
+                f"• {created} · <b>{amount}</b> · {description}"
+            )
+
+        text = (
+            "<b>👤 Профиль пользователя</b>\n\n"
+            f"Имя: {full_name}\n"
+            f"Username: {username}\n"
+            f"Telegram ID: <code>{user.telegram_id}</code>\n"
+            f"Внутренний ID: <code>{user.id}</code>\n"
+            f"Баланс: <b>{user.balance} CC</b>\n"
+            f"Уровень / XP: <b>{user.level}</b> / {user.xp}\n"
+            f"Premium: {premium_status}\n"
+            f"Статус: {'заблокирован' if user.is_blocked else 'активен'}\n"
+            f"Роль: {escape(user.role)}\n"
+            f"Регистрация: {created_at}\n\n"
+            "<b>Статистика</b>\n"
+            f"Кружков: {circle_count or 0} (опубликовано {published_count or 0}, "
+            f"на модерации {pending_count or 0})\n"
+            f"Покупок кружков: {purchase_count or 0}\n"
+            f"Приглашено пользователей: {referral_count or 0}\n"
+            f"Операций баланса: {transaction_count or 0}\n\n"
+            "<b>Последние операции баланса</b>\n"
+            + ("\n".join(history_lines) if history_lines else "История пока пуста.")
+        )
+        profile_markup = _admin_user_profile_keyboard(user)
+
+    await callback.message.edit_text(text, reply_markup=profile_markup)
+    if answer_callback:
+        await callback.answer()
+
+
+async def _show_admin_user_payments(
+    callback: CallbackQuery,
+    user_id_text: str,
+) -> None:
+    if not user_id_text.isdigit():
+        await callback.answer("Некорректный пользователь", show_alert=True)
+        return
+    user_id = int(user_id_text)
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(select(User).where(User.id == user_id))
+        if not user:
+            await callback.answer("Пользователь не найден", show_alert=True)
+            return
+        payments = list((await session.scalars(
+            select(Payment)
+            .where(
+                Payment.user_id == user_id,
+                Payment.status == "completed",
+                Payment.refunded_at.is_(None),
+                Payment.kind.in_(("currency_pack", "premium")),
+            )
+            .order_by(Payment.created_at.desc(), Payment.id.desc())
+            .limit(20)
+        )).all())
+
+    text = (
+        f"<b>⭐ Платежи пользователя <code>{user.telegram_id}</code></b>\n\n"
+        "Выберите завершённый платёж для просмотра подтверждения возврата."
+        if payments
+        else f"У пользователя <code>{user.telegram_id}</code> нет доступных завершённых платежей."
+    )
+    await callback.message.edit_text(
+        text,
+        reply_markup=_admin_payment_list_keyboard(payments, user_id),
+    )
+    await callback.answer()
+
+
+async def _show_admin_refund_confirmation(
+    callback: CallbackQuery,
+    user_id_text: str,
+    payment_id_text: str,
+) -> None:
+    if not user_id_text.isdigit() or not payment_id_text.isdigit():
+        await callback.answer("Некорректный платёж", show_alert=True)
+        return
+    user_id = int(user_id_text)
+    payment_id = int(payment_id_text)
+    async with AsyncSessionLocal() as session:
+        payment = await session.scalar(
+            select(Payment).where(
+                Payment.id == payment_id,
+                Payment.user_id == user_id,
+                Payment.status == "completed",
+                Payment.refunded_at.is_(None),
+                Payment.kind.in_(("currency_pack", "premium")),
+            )
+        )
+        user = await session.scalar(select(User).where(User.id == user_id)) if payment else None
+    if not payment or not user or payment.user_id != user.id:
+        await callback.answer("Завершённый платёж не найден для этого пользователя", show_alert=True)
+        return
+
+    created = payment.created_at.strftime("%d.%m.%Y %H:%M") if payment.created_at else "—"
+    await callback.message.edit_text(
+        "<b>Подтверждение возврата Stars</b>\n\n"
+        f"Пользователь: <code>{user.telegram_id}</code>\n"
+        f"Платёж: <code>#{payment.id}</code> · {escape(payment.kind)}\n"
+        f"Сумма: <b>{payment.stars} ⭐</b>\n"
+        f"Дата: {created}\n\n"
+        "Возврат будет отправлен в Telegram и отражён в балансе/подписке. "
+        "Продолжить?",
+        reply_markup=_admin_refund_confirmation_keyboard(user.id, payment.id),
+    )
+    await callback.answer()
+
+
+async def _confirm_admin_payment_refund(
+    callback: CallbackQuery,
+    user_id_text: str,
+    payment_id_text: str,
+) -> None:
+    if callback.from_user.id not in _admin_ids():
+        await callback.answer("Нет доступа", show_alert=True)
+        return
+    if not user_id_text.isdigit() or not payment_id_text.isdigit():
+        await callback.answer("Некорректный платёж", show_alert=True)
+        return
+    user_id = int(user_id_text)
+    payment_id = int(payment_id_text)
+    try:
+        async with AsyncSessionLocal() as session:
+            payment = await session.scalar(select(Payment).where(Payment.id == payment_id))
+            if not payment or payment.user_id != user_id:
+                await callback.answer("Платёж не принадлежит выбранному пользователю", show_alert=True)
+                return
+            user = await session.scalar(select(User).where(User.id == user_id))
+            if not user or user.id != payment.user_id:
+                await callback.answer("Владелец платежа не найден", show_alert=True)
+                return
+            if (
+                payment.status != "completed"
+                or payment.refunded_at is not None
+                or payment.kind not in {"currency_pack", "premium"}
+            ):
+                await callback.answer("Платёж уже возвращён или не подлежит возврату", show_alert=True)
+                return
+
+            from app.handlers.premium import refund_telegram_payment
+
+            refunded = await refund_telegram_payment(
+                callback.bot,
+                session,
+                user,
+                payment.telegram_charge_id,
+            )
+    except (TelegramAPIError, ValueError, RuntimeError) as exc:
+        logger.warning(
+            "Admin Stars refund failed actor=%s user=%s payment=%s: %s",
+            callback.from_user.id,
+            user_id,
+            payment_id,
+            exc,
+        )
+        await callback.answer("Возврат не выполнен. Проверьте статус платежа.", show_alert=True)
+        return
+
+    if not refunded:
+        await callback.answer("Платёж уже был возвращён", show_alert=True)
+        return
+
+    logger.info(
+        "admin_audit stars_refund actor=%s user=%s payment=%s",
+        callback.from_user.id,
+        user.telegram_id,
+        payment_id,
+    )
+    await callback.answer("Возврат Stars выполнен")
+    await callback.message.edit_text(
+        f"✅ Возврат {payment.stars} ⭐ для пользователя "
+        f"<code>{user.telegram_id}</code> завершён.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="К профилю", callback_data=f"admin:user:{user.id}")
+        ]]),
+    )
+
+
+async def _begin_admin_balance_change(
+    callback: CallbackQuery,
+    state: FSMContext,
+    user_id_text: str,
+    direction: str,
+) -> None:
+    if not user_id_text.isdigit() or direction not in {"add", "remove"}:
+        await callback.answer("Некорректная операция", show_alert=True)
+        return
+    user_id = int(user_id_text)
+    async with AsyncSessionLocal() as session:
+        target = await session.scalar(select(User).where(User.id == user_id))
+    if not target:
+        await callback.answer("Пользователь не найден", show_alert=True)
+        return
+
+    await state.set_data({"target_user_id": user_id, "direction": direction})
+    await state.set_state(AdminBalanceChange.waiting_for_amount)
+    action = "начислить" if direction == "add" else "списать"
+    await callback.message.edit_text(
+        f"Введите целую положительную сумму CC, которую нужно {action} пользователю "
+        f"<code>{target.telegram_id}</code> (от 1 до 1 000 000).\n"
+        "Операция будет записана в историю баланса.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(
+                text="Отмена",
+                callback_data=f"admin:user:{target.id}",
+            )
+        ]]),
+    )
+    await callback.answer()
+
+
+async def _show_admin_balance_audit(callback: CallbackQuery) -> None:
+    async with AsyncSessionLocal() as session:
+        rows = list((await session.execute(
+            select(Transaction, User)
+            .join(User, User.id == Transaction.user_id)
+            .where(Transaction.type == "admin_adjustment")
+            .order_by(Transaction.created_at.desc(), Transaction.id.desc())
+            .limit(20)
+        )).all())
+    if not rows:
+        text = "<b>🧾 Журнал изменений баланса</b>\n\nАдминистративных операций пока нет."
+    else:
+        lines = []
+        for transaction, user in rows:
+            created = transaction.created_at.strftime("%d.%m.%Y %H:%M")
+            amount = f"+{transaction.amount}" if transaction.amount > 0 else str(transaction.amount)
+            raw_reason = transaction.description or "Причина не указана"
+            reason = escape(raw_reason[:120])
+            if len(raw_reason) > 120:
+                reason += "…"
+            lines.append(
+                f"• {created} · пользователь <code>{user.telegram_id}</code> · "
+                f"<b>{amount} CC</b>\n  {reason}"
+            )
+        text = "<b>🧾 Последние изменения баланса</b>\n\n" + "\n".join(lines)
+    await callback.message.edit_text(
+        text,
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")
+        ]]),
+    )
+    await callback.answer()
+
+
 async def _toggle_admin_user_block(callback: CallbackQuery, user_id_text: str) -> None:
     if not user_id_text.isdigit():
         await callback.answer("Некорректный пользователь", show_alert=True)
@@ -409,10 +890,175 @@ async def _toggle_admin_user_block(callback: CallbackQuery, user_id_text: str) -
         await session.commit()
         telegram_id = target.telegram_id
         blocked = target.is_blocked
+    logger.info(
+        "admin_audit user_block actor=%s target=%s blocked=%s",
+        callback.from_user.id,
+        telegram_id,
+        blocked,
+    )
     await callback.answer(
         f"Пользователь {telegram_id} {'заблокирован' if blocked else 'разблокирован'}"
     )
     await _show_admin_users(callback, answer_callback=False)
+
+
+async def _ensure_admin_message(message: Message, state: FSMContext) -> bool:
+    if message.from_user.id in _admin_ids():
+        return True
+    await state.clear()
+    await message.answer("⛔ Доступ запрещён.")
+    return False
+
+
+async def _cancel_admin_flow_if_requested(message: Message, state: FSMContext) -> bool:
+    if (message.text or "").strip() not in {"/admin", "/cancel"}:
+        return False
+    await state.clear()
+    if message.text and message.text.strip() == "/admin":
+        await admin(message)
+    else:
+        await message.answer("Операция отменена.", reply_markup=_admin_keyboard())
+    return True
+
+
+@router.message(AdminUserSearch.waiting_for_query, F.text)
+async def receive_admin_user_search(message: Message, state: FSMContext) -> None:
+    if not await _ensure_admin_message(message, state):
+        return
+    if await _cancel_admin_flow_if_requested(message, state):
+        return
+    parsed = _parse_admin_user_query(message.text or "")
+    if parsed is None:
+        await message.answer(
+            "Введите корректный Telegram ID или username (до 64 символов).",
+            reply_markup=_admin_search_keyboard(),
+        )
+        return
+    kind, query = parsed
+    condition = (
+        User.telegram_id == query
+        if kind == "telegram_id"
+        else func.lower(User.username) == query
+    )
+    async with AsyncSessionLocal() as session:
+        users = list((await session.scalars(
+            select(User).where(condition).order_by(User.id).limit(10)
+        )).all())
+    await state.clear()
+    if not users:
+        await message.answer(
+            "Пользователь не найден.",
+            reply_markup=_admin_search_results_keyboard([]),
+        )
+        return
+    await message.answer(
+        f"Найдено пользователей: {len(users)}. Выберите профиль:",
+        reply_markup=_admin_search_results_keyboard(users),
+    )
+
+
+@router.message(AdminBalanceChange.waiting_for_amount, F.text)
+async def receive_admin_balance_amount(message: Message, state: FSMContext) -> None:
+    if not await _ensure_admin_message(message, state):
+        return
+    if await _cancel_admin_flow_if_requested(message, state):
+        return
+    amount = _parse_balance_amount(message.text or "")
+    if amount is None:
+        await message.answer("Введите целое число от 1 до 1 000 000.")
+        return
+    data = await state.get_data()
+    if not isinstance(data.get("target_user_id"), int) or data.get("direction") not in {"add", "remove"}:
+        await state.clear()
+        await message.answer("Операция устарела. Откройте профиль пользователя заново.")
+        return
+    await state.update_data(amount=amount)
+    await state.set_state(AdminBalanceChange.waiting_for_reason)
+    await message.answer(
+        "Укажите обязательную причину изменения баланса (до 200 символов). "
+        "Причина попадёт в историю пользователя и журнал администратора."
+    )
+
+
+@router.message(AdminBalanceChange.waiting_for_reason, F.text)
+async def receive_admin_balance_reason(message: Message, state: FSMContext) -> None:
+    if not await _ensure_admin_message(message, state):
+        return
+    if await _cancel_admin_flow_if_requested(message, state):
+        return
+    reason = (message.text or "").strip()
+    if not reason:
+        await message.answer("Причина обязательна. Опишите основание операции.")
+        return
+    if len(reason) > 200:
+        await message.answer("Причина слишком длинная. Максимум — 200 символов.")
+        return
+
+    data = await state.get_data()
+    user_id = data.get("target_user_id")
+    amount = data.get("amount")
+    direction = data.get("direction")
+    if (
+        not isinstance(user_id, int)
+        or not isinstance(amount, int)
+        or direction not in {"add", "remove"}
+    ):
+        await state.clear()
+        await message.answer("Операция устарела. Откройте профиль пользователя заново.")
+        return
+
+    signed_amount = amount if direction == "add" else -amount
+    description = f"Администратор {message.from_user.id}; причина: {reason}"
+    try:
+        async with AsyncSessionLocal() as session:
+            target = await session.scalar(select(User).where(User.id == user_id))
+            if not target:
+                await state.clear()
+                await message.answer("Пользователь не найден. Операция отменена.")
+                return
+            transaction = await change_balance(
+                session,
+                target,
+                signed_amount,
+                "admin_adjustment",
+                description,
+                idempotency_key=(
+                    f"admin-adjustment:{message.from_user.id}:"
+                    f"{message.chat.id}:{message.message_id}"
+                ),
+            )
+            await session.commit()
+            telegram_id = target.telegram_id
+            new_balance = target.balance
+            transaction_id = transaction.id
+    except ValueError as exc:
+        if "Недостаточно" in str(exc):
+            await message.answer(
+                "Недостаточно средств на балансе. Введите меньшую сумму или /cancel."
+            )
+            await state.set_state(AdminBalanceChange.waiting_for_amount)
+            return
+        raise
+
+    await state.clear()
+    logger.info(
+        "admin_audit balance_change actor=%s target=%s amount=%s transaction=%s reason=%r",
+        message.from_user.id,
+        telegram_id,
+        signed_amount,
+        transaction_id,
+        reason,
+    )
+    await message.answer(
+        f"Изменение записано в журнал. Баланс пользователя <code>{telegram_id}</code>: "
+        f"<b>{new_balance} CC</b>.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(
+                text="Открыть профиль",
+                callback_data=f"admin:user:{user_id}",
+            )
+        ]]),
+    )
 
 
 @router.message(AdminCampaign.waiting_for_content, F.text)
@@ -985,12 +1631,18 @@ async def _moderate_pending_circle(
             select(VideoCircle)
             .options(selectinload(VideoCircle.author))
             .where(VideoCircle.id == int(circle_id_text))
+            .with_for_update()
         )
         if not circle or circle.status != "pending" or circle.is_moderated:
             await callback.answer("Кружок уже обработан или не найден", show_alert=True)
             return
         circle.status = "approved" if approve else "rejected"
         circle.is_moderated = True
+        session.add(AdminActionLog(
+            admin_telegram_id=callback.from_user.id,
+            action="approve" if approve else "reject",
+            videocircle_id=circle.id,
+        ))
         if not approve:
             await session.execute(
                 update(Complaint)
@@ -1025,11 +1677,18 @@ async def _remove_reported_circle(callback: CallbackQuery, circle_id_text: str) 
             select(VideoCircle)
             .options(selectinload(VideoCircle.author))
             .where(VideoCircle.id == int(circle_id_text))
+            .with_for_update()
         )
         if not circle or circle.status != "approved" or not circle.is_moderated:
             await callback.answer("Кружок уже обработан или не найден", show_alert=True)
             return
         circle.status = "rejected"
+        circle.is_moderated = True
+        session.add(AdminActionLog(
+            admin_telegram_id=callback.from_user.id,
+            action="remove_reported",
+            videocircle_id=circle.id,
+        ))
         await session.execute(
             update(Complaint)
             .where(Complaint.videocircle_id == circle.id, Complaint.status == "open")
@@ -1081,3 +1740,6 @@ async def _notify_author(callback: CallbackQuery, author: User | None, text: str
         await callback.bot.send_message(author.telegram_id, text)
     except TelegramForbiddenError:
         logger.info("Could not notify author %s: bot is blocked", author.telegram_id)
+
+
+router.include_router(admin_preview_router)

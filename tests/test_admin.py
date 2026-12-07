@@ -1,0 +1,269 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from app.handlers import admin
+from app.handlers.states import AdminBalanceChange
+from app.models.payment import Payment
+from app.models.user import User
+
+
+class FakeState:
+    def __init__(self, data):
+        self.data = data
+        self.state = AdminBalanceChange.waiting_for_reason
+
+    async def get_data(self):
+        return self.data
+
+    async def clear(self):
+        self.data = {}
+
+    async def set_state(self, state):
+        self.state = state
+
+
+class FakeSession:
+    def __init__(self, user, payment=None):
+        self.user = user
+        self.payment = payment
+        self.committed = False
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_args):
+        return None
+
+    async def scalar(self, statement):
+        model = statement.column_descriptions[0]["entity"]
+        if model is Payment:
+            return self.payment
+        if model is User:
+            return self.user
+        return None
+
+    async def commit(self):
+        self.committed = True
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("12345", ("telegram_id", 12345)),
+        ("@Nova_User", ("username", "nova_user")),
+        ("Nova_User", ("username", "nova_user")),
+        ("", None),
+        ("0", None),
+        ("999999999999999999999999", None),
+        ("two words", None),
+    ],
+)
+def test_parse_admin_user_query(query, expected):
+    assert admin._parse_admin_user_query(query) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("1", 1),
+        (" 250 ", 250),
+        ("0", None),
+        ("1000001", None),
+        ("-1", None),
+        ("1.5", None),
+    ],
+)
+def test_parse_balance_amount(value, expected):
+    assert admin._parse_balance_amount(value) == expected
+
+
+@pytest.mark.asyncio
+async def test_admin_balance_change_uses_reasoned_ledger_entry(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "42")
+    target = User(id=9, telegram_id=9009, balance=100)
+    session = FakeSession(target)
+    monkeypatch.setattr(admin, "AsyncSessionLocal", lambda: session)
+    calls = []
+
+    async def apply_balance_change(
+        db_session, user, amount, kind, description, **kwargs
+    ):
+        calls.append((db_session, user, amount, kind, description, kwargs))
+        user.balance += amount
+        return SimpleNamespace(id=77)
+
+    monkeypatch.setattr(admin, "change_balance", apply_balance_change)
+    message = SimpleNamespace(
+        from_user=SimpleNamespace(id=42),
+        chat=SimpleNamespace(id=1),
+        message_id=1,
+        text="Manual refund correction",
+        answer=AsyncMock(),
+    )
+    state = FakeState({
+        "target_user_id": 9,
+        "amount": 50,
+        "direction": "remove",
+    })
+
+    await admin.receive_admin_balance_reason(message, state)
+
+    assert calls == [(
+        session,
+        target,
+        -50,
+        "admin_adjustment",
+        "Администратор 42; причина: Manual refund correction",
+        {
+            "idempotency_key": "admin-adjustment:42:1:1",
+        },
+    )]
+    assert target.balance == 50
+    assert session.committed
+    assert state.data == {}
+    message.answer.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_admin_balance_change_requires_nonempty_reason(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "42")
+    message = SimpleNamespace(
+        from_user=SimpleNamespace(id=42),
+        text="   ",
+        answer=AsyncMock(),
+    )
+    state = FakeState({
+        "target_user_id": 9,
+        "amount": 50,
+        "direction": "add",
+    })
+    monkeypatch.setattr(
+        admin,
+        "change_balance",
+        AsyncMock(side_effect=AssertionError("balance must not change")),
+    )
+
+    await admin.receive_admin_balance_reason(message, state)
+
+    assert state.state == AdminBalanceChange.waiting_for_reason
+    assert state.data["target_user_id"] == 9
+    message.answer.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_admin_stars_refund_rechecks_admin_and_calls_helper_for_owned_payment(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "42")
+    target = User(id=9, telegram_id=9009, balance=100)
+    payment = Payment(
+        id=11,
+        user_id=9,
+        telegram_charge_id="charge-11",
+        stars=100,
+        kind="currency_pack",
+        payload="coins:small",
+        status="completed",
+    )
+    session = FakeSession(target, payment)
+    monkeypatch.setattr(admin, "AsyncSessionLocal", lambda: session)
+    helper = AsyncMock(return_value=True)
+    monkeypatch.setattr("app.handlers.premium.refund_telegram_payment", helper)
+    bot = SimpleNamespace()
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=42),
+        bot=bot,
+        answer=AsyncMock(),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+    )
+
+    await admin._confirm_admin_payment_refund(callback, "9", "11")
+
+    helper.assert_awaited_once_with(bot, session, target, "charge-11")
+    callback.message.edit_text.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_admin_stars_refund_rejects_payment_owned_by_another_user(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "42")
+    target = User(id=9, telegram_id=9009, balance=100)
+    payment = Payment(
+        id=11,
+        user_id=88,
+        telegram_charge_id="charge-11",
+        stars=100,
+        kind="premium",
+        payload="premium:month",
+        status="completed",
+    )
+    session = FakeSession(target, payment)
+    monkeypatch.setattr(admin, "AsyncSessionLocal", lambda: session)
+    helper = AsyncMock(return_value=True)
+    monkeypatch.setattr("app.handlers.premium.refund_telegram_payment", helper)
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=42),
+        bot=SimpleNamespace(),
+        answer=AsyncMock(),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+    )
+
+    await admin._confirm_admin_payment_refund(callback, "9", "11")
+
+    helper.assert_not_awaited()
+    callback.answer.assert_awaited_once()
+    callback.message.edit_text.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_admin_stars_refund_rejects_non_admin_without_lookup(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "42")
+    session_factory = lambda: pytest.fail("Unauthorized callback must not open a session")
+    monkeypatch.setattr(admin, "AsyncSessionLocal", session_factory)
+    helper = AsyncMock(return_value=True)
+    monkeypatch.setattr("app.handlers.premium.refund_telegram_payment", helper)
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=99),
+        bot=SimpleNamespace(),
+        answer=AsyncMock(),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+    )
+
+    await admin._confirm_admin_payment_refund(callback, "9", "11")
+
+    helper.assert_not_awaited()
+    callback.answer.assert_awaited_once()
+    callback.message.edit_text.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_stars_refund_helper_refreshes_locked_payment_before_api_call():
+    from app.handlers.premium import refund_telegram_payment
+
+    target = User(id=9, telegram_id=9009, balance=100)
+    payment = Payment(
+        id=11,
+        user_id=9,
+        telegram_charge_id="charge-11",
+        stars=100,
+        kind="currency_pack",
+        payload="coins:small",
+        status="refunded",
+    )
+
+    class CapturingSession(FakeSession):
+        payment_lock_statement = None
+
+        async def scalar(self, statement):
+            if statement.column_descriptions[0]["entity"] is Payment:
+                self.payment_lock_statement = statement
+            return await super().scalar(statement)
+
+    session = CapturingSession(target, payment)
+    bot = SimpleNamespace(refund_star_payment=AsyncMock())
+
+    assert not await refund_telegram_payment(bot, session, target, "charge-11")
+    assert bot.refund_star_payment.await_count == 0
+    assert session.payment_lock_statement is not None
+    assert session.payment_lock_statement.get_execution_options().get(
+        "populate_existing"
+    ) is True

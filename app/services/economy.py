@@ -1,9 +1,50 @@
-from datetime import datetime, timezone
-from sqlalchemy import select
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import case, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.user import User
+from app.models.payment import Payment
+from app.models.premium import PremiumSubscription
 from app.models.transaction import Transaction
+from app.models.user import User
+from app.models.videocircle import VideoCircle
+from app.models.videocircle_purchase import VideoCirclePurchase
+
+
+# Prices are in Telegram Stars; values are the Circles Coin credited to the buyer.
+STAR_PACKS: dict[str, tuple[int, int]] = {
+    "small": (100, 1_000),
+    "medium": (500, 5_500),
+    "large": (1_000, 12_000),
+}
+PLATFORM_COMMISSION_PERCENT = 20
+
+
+def _utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+def premium_is_active(user: User, now: datetime | None = None) -> bool:
+    if not user.is_premium:
+        return False
+    if user.premium_until is None:
+        return True
+
+    now = now or datetime.now(timezone.utc)
+    if _utc(user.premium_until) <= _utc(now):
+        user.is_premium = False
+        return False
+    return True
+
+
+async def _lock_user(session: AsyncSession, user: User) -> User:
+    locked_user = await session.scalar(
+        select(User)
+        .where(User.id == user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return locked_user or user
 
 
 async def change_balance(
@@ -13,16 +54,28 @@ async def change_balance(
     kind: str,
     description: str,
     idempotency_key: str | None = None,
+    *,
+    allow_negative: bool = False,
 ) -> Transaction:
+    if not isinstance(amount, int) or isinstance(amount, bool):
+        raise ValueError("Сумма должна быть целым числом")
+
+    user = await _lock_user(session, user)
     if idempotency_key:
         existing = await session.scalar(
             select(Transaction).where(Transaction.idempotency_key == idempotency_key)
         )
         if existing:
+            if (
+                existing.user_id != user.id
+                or existing.amount != amount
+                or existing.type != kind
+            ):
+                raise ValueError("Ключ идемпотентности уже использован для другой операции")
             return existing
 
     new_balance = user.balance + amount
-    if new_balance < 0:
+    if new_balance < 0 and not allow_negative:
         raise ValueError("Недостаточно Circles Coin")
 
     user.balance = new_balance
@@ -38,24 +91,333 @@ async def change_balance(
     return transaction
 
 
+async def claim_stars_payment(
+    session: AsyncSession,
+    user: User,
+    charge_id: str,
+    stars: int,
+    kind: str,
+    payload: str,
+) -> tuple[Payment, bool]:
+    if not charge_id or len(charge_id) > 128:
+        raise ValueError("Некорректный идентификатор платежа")
+    if stars <= 0:
+        raise ValueError("Некорректная сумма платежа")
+
+    user = await _lock_user(session, user)
+    existing = await session.scalar(
+        select(Payment).where(Payment.telegram_charge_id == charge_id)
+    )
+    if existing:
+        if (
+            existing.user_id != user.id
+            or existing.stars != stars
+            or existing.kind != kind
+            or existing.payload != payload
+        ):
+            raise ValueError("Идентификатор платежа уже связан с другой покупкой")
+        return existing, False
+
+    payment = Payment(
+        user_id=user.id,
+        telegram_charge_id=charge_id,
+        stars=stars,
+        kind=kind,
+        payload=payload,
+        status="completed",
+    )
+    session.add(payment)
+    await session.flush()
+    return payment, True
+
+
+async def apply_stars_pack_payment(
+    session: AsyncSession,
+    user: User,
+    charge_id: str,
+    pack_id: str,
+    stars: int,
+) -> tuple[Payment, bool]:
+    pack = STAR_PACKS.get(pack_id)
+    if pack is None or stars != pack[0]:
+        raise ValueError("Неизвестный или некорректный пакет Circles Coin")
+
+    payment, created = await claim_stars_payment(
+        session, user, charge_id, stars, "currency_pack", f"coins:{pack_id}"
+    )
+    if not created:
+        return payment, False
+
+    await change_balance(
+        session,
+        user,
+        pack[1],
+        "stars_pack",
+        f"Покупка {pack[1]} Circles Coin за Telegram Stars",
+        idempotency_key=f"stars-pack:{charge_id}",
+    )
+    return payment, True
+
+
+async def activate_premium_purchase(
+    session: AsyncSession,
+    user: User,
+    charge_id: str,
+    period: str,
+    stars: int,
+    now: datetime | None = None,
+) -> tuple[Payment, datetime, bool]:
+    prices = {"month": (500, 30), "year": (4_000, 365)}
+    plan = prices.get(period)
+    if plan is None or stars != plan[0]:
+        raise ValueError("Неизвестный или некорректный тариф Premium")
+
+    user = await _lock_user(session, user)
+    payload = f"premium:{period}"
+    payment, created = await claim_stars_payment(
+        session, user, charge_id, stars, "premium", payload
+    )
+    if not created:
+        return payment, _utc(user.premium_until) if user.premium_until else datetime.now(timezone.utc), False
+
+    now = _utc(now or datetime.now(timezone.utc))
+    current_expiry = _utc(user.premium_until) if user.premium_until else None
+    base = current_expiry if current_expiry and current_expiry > now else now
+    expires = base + timedelta(days=plan[1])
+    user.is_premium = True
+    user.premium_until = expires
+    session.add(
+        PremiumSubscription(
+            user_id=user.id,
+            payment_id=payment.id,
+            started_at=base,
+            expires_at=expires,
+        )
+    )
+    await session.flush()
+    return payment, expires, True
+
+
+async def purchase_videocircle(
+    session: AsyncSession,
+    buyer: User,
+    videocircle_id: int,
+    *,
+    commission_percent: int = PLATFORM_COMMISSION_PERCENT,
+) -> tuple[VideoCirclePurchase, bool]:
+    if not 0 <= commission_percent <= 100:
+        raise ValueError("Некорректная комиссия")
+
+    circle = await session.scalar(
+        select(VideoCircle)
+        .where(VideoCircle.id == videocircle_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if not circle or not circle.is_paid or circle.price <= 0:
+        raise ValueError("Платный кружок не найден")
+
+    existing = await session.scalar(
+        select(VideoCirclePurchase).where(
+            VideoCirclePurchase.buyer_id == buyer.id,
+            VideoCirclePurchase.videocircle_id == circle.id,
+        )
+    )
+    if existing:
+        return existing, False
+
+    if circle.status != "approved" or not circle.is_moderated:
+        raise ValueError("Кружок ещё не опубликован")
+    if buyer.id == circle.author_id:
+        raise ValueError("Нельзя купить собственный кружок")
+
+    locked_users: dict[int, User] = {}
+    for user_id in sorted({buyer.id, circle.author_id}):
+        locked_user = await session.scalar(
+            select(User)
+            .where(User.id == user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if locked_user:
+            locked_users[user_id] = locked_user
+    buyer = locked_users.get(buyer.id, buyer)
+    author = locked_users.get(circle.author_id)
+    if not author:
+        raise ValueError("Автор кружка не найден")
+
+    if premium_is_active(buyer):
+        raise ValueError("Premium уже открывает доступ к этому кружку")
+    if buyer.balance < circle.price:
+        raise ValueError("Недостаточно Circles Coin")
+
+    commission = circle.price * commission_percent // 100
+    author_amount = circle.price - commission
+    purchase = VideoCirclePurchase(
+        buyer_id=buyer.id,
+        author_id=author.id,
+        videocircle_id=circle.id,
+        amount=circle.price,
+        creator_amount=author_amount,
+        commission_amount=commission,
+    )
+    session.add(purchase)
+    await session.flush()
+
+    purchase_key = f"circle-purchase:{circle.id}:{buyer.id}"
+    await change_balance(
+        session,
+        buyer,
+        -circle.price,
+        "circle_purchase",
+        f"Покупка платного кружка #{circle.id}",
+        idempotency_key=f"{purchase_key}:buyer",
+    )
+    await change_balance(
+        session,
+        author,
+        author_amount,
+        "circle_sale",
+        f"Продажа кружка #{circle.id}",
+        idempotency_key=f"{purchase_key}:author",
+    )
+    circle.earnings += author_amount
+    await session.flush()
+    return purchase, True
+
+
+async def has_videocircle_access(
+    session: AsyncSession,
+    user: User,
+    videocircle_id: int,
+) -> bool:
+    circle = await session.scalar(
+        select(VideoCircle).where(VideoCircle.id == videocircle_id)
+    )
+    if not circle:
+        return False
+    if not circle.is_paid or user.id == circle.author_id or premium_is_active(user):
+        return True
+    return bool(
+        await session.scalar(
+            select(VideoCirclePurchase).where(
+                VideoCirclePurchase.buyer_id == user.id,
+                VideoCirclePurchase.videocircle_id == circle.id,
+            )
+        )
+    )
+
+
+async def refund_payment(
+    session: AsyncSession,
+    user: User,
+    charge_id: str,
+    now: datetime | None = None,
+) -> bool:
+    user = await _lock_user(session, user)
+    payment = await session.scalar(
+        select(Payment)
+        .where(Payment.telegram_charge_id == charge_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if not payment or payment.user_id != user.id:
+        raise ValueError("Платёж не найден")
+    if payment.refunded_at is not None or payment.status == "refunded":
+        return False
+    if payment.status != "completed":
+        raise ValueError("Платёж нельзя вернуть в текущем статусе")
+
+    now = _utc(now or datetime.now(timezone.utc))
+    if payment.kind == "currency_pack" and payment.payload:
+        pack_id = payment.payload.removeprefix("coins:")
+        pack = STAR_PACKS.get(pack_id)
+        if pack is None or payment.payload != f"coins:{pack_id}":
+            raise ValueError("Неизвестный пакет для возврата")
+        await change_balance(
+            session,
+            user,
+            -pack[1],
+            "stars_pack_refund",
+            f"Возврат покупки {pack[1]} Circles Coin",
+            idempotency_key=f"stars-pack-refund:{charge_id}",
+            allow_negative=True,
+        )
+    elif payment.kind == "premium":
+        subscription = await session.scalar(
+            select(PremiumSubscription).where(PremiumSubscription.payment_id == payment.id)
+        )
+        if subscription:
+            subscription.refunded_at = now
+            refunded_duration = _utc(subscription.expires_at) - _utc(subscription.started_at)
+            subscriptions = await session.scalars(
+                select(PremiumSubscription).where(
+                    PremiumSubscription.user_id == user.id,
+                    PremiumSubscription.refunded_at.is_(None),
+                )
+            )
+            for later_subscription in subscriptions.all():
+                if _utc(later_subscription.started_at) >= _utc(subscription.expires_at):
+                    later_subscription.started_at = _utc(later_subscription.started_at) - refunded_duration
+                    later_subscription.expires_at = _utc(later_subscription.expires_at) - refunded_duration
+
+        subscriptions = await session.scalars(
+            select(PremiumSubscription).where(
+                PremiumSubscription.user_id == user.id,
+                PremiumSubscription.refunded_at.is_(None),
+            )
+        )
+        expiries = [
+            _utc(item.expires_at)
+            for item in subscriptions.all()
+            if _utc(item.expires_at) > now
+        ]
+        user.premium_until = max(expiries) if expiries else None
+        user.is_premium = bool(expiries)
+    else:
+        raise ValueError("Этот тип платежа нельзя вернуть")
+
+    payment.status = "refunded"
+    payment.refunded_at = now
+    await session.flush()
+    return True
+
+
 async def daily_reward(session: AsyncSession, user: User) -> tuple[int, int]:
     now = datetime.now(timezone.utc)
-    last = user.last_daily_at
-    if last:
-        if last.tzinfo is None:
-            last = last.replace(tzinfo=timezone.utc)
-        if (now - last).total_seconds() < 86400:
-            raise ValueError("Ежедневная награда уже получена")
-        if (now - last).total_seconds() < 172800:
-            user.daily_streak += 1
-        else:
-            user.daily_streak = 1
-    else:
-        user.daily_streak = 1
+    result = await session.execute(
+        update(User)
+        .where(
+            User.id == user.id,
+            or_(
+                User.last_daily_at.is_(None),
+                User.last_daily_at <= now - timedelta(hours=24),
+            ),
+        )
+        .values(
+            daily_streak=case(
+                (User.last_daily_at > now - timedelta(hours=48), User.daily_streak + 1),
+                else_=1,
+            ),
+            last_daily_at=now,
+        )
+        .returning(User.daily_streak, User.is_premium, User.premium_until)
+    )
+    claimed = result.one_or_none()
+    if claimed is None:
+        raise ValueError("Ежедневная награда уже получена")
 
-    reward = min(50 + user.daily_streak * 5, 100)
-    if user.is_premium:
-        reward *= 2
+    user.daily_streak, user.is_premium, user.premium_until = claimed
     user.last_daily_at = now
-    await change_balance(session, user, reward, "daily", f"Ежедневный бонус · серия {user.daily_streak}")
+    reward = min(50 + user.daily_streak * 5, 100)
+    if premium_is_active(user):
+        reward *= 2
+    await change_balance(
+        session,
+        user,
+        reward,
+        "daily",
+        f"Ежедневный бонус · серия {user.daily_streak}",
+        idempotency_key=f"daily:{user.id}:{now.date().isoformat()}",
+    )
     return reward, user.daily_streak

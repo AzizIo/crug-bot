@@ -6,7 +6,7 @@ from aiogram.fsm.context import FSMContext
 from sqlalchemy import select
 
 from app.db import AsyncSessionLocal
-from app.services.users import get_or_create_user
+from app.services.users import configured_reward, get_or_create_user
 from app.services.economy import daily_reward
 from app.services.sponsors import (
     SponsorCheckUnavailable,
@@ -28,15 +28,23 @@ WELCOME = (
 )
 
 
+def _parse_referrer_id(parameter: str | None) -> int | None:
+    if not parameter or not parameter.startswith("ref_"):
+        return None
+    value = parameter.removeprefix("ref_")
+    if not 1 <= len(value) <= 19 or not value.isascii() or not value.isdecimal():
+        return None
+    referrer_id = int(value)
+    if not 0 < referrer_id <= 9_223_372_036_854_775_807:
+        return None
+    return referrer_id
+
+
 @router.message(CommandStart())
 async def cmd_start(message: types.Message, state: FSMContext):
     await _clear_feed(message, state)
-    referrer_id = None
-    if message.text and " " in message.text:
-        try:
-            referrer_id = int(message.text.split(maxsplit=1)[1].removeprefix("ref_"))
-        except (ValueError, IndexError):
-            pass
+    parts = message.text.split(maxsplit=1) if message.text else []
+    referrer_id = _parse_referrer_id(parts[1] if len(parts) > 1 else None)
 
     async with AsyncSessionLocal() as session:
         user = await get_or_create_user(session, message.from_user, referrer_id)
@@ -251,11 +259,14 @@ async def _clear_feed(
 async def referral(callback: types.CallbackQuery):
     bot_username = (await callback.bot.get_me()).username
     link = f"https://t.me/{bot_username}?start=ref_{callback.from_user.id}"
+    inviter_reward = configured_reward("REFERRAL_BONUS_CC", 25)
+    friend_reward = configured_reward("REFERRAL_WELCOME_BONUS_CC", 10)
+    start_bonus = configured_reward("START_BONUS_CC", 100)
     await callback.message.edit_text(
         "<b>🔗 ПРИГЛАСИ ДРУГА</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
-        "<b>Ваш бонус:</b> 25 CC за друга\n"
-        "<b>Бонус друга:</b> 10 CC при входе\n\n"
+        f"<b>Ваш бонус:</b> {inviter_reward} CC за друга\n"
+        f"<b>Бонус друга:</b> {start_bonus + friend_reward} CC при входе\n\n"
         "Поделитесь персональной ссылкой:\n"
         f"<code>{link}</code>\n\n"
         "<i>Один раз за каждого нового пользователя.</i>",

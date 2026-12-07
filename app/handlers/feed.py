@@ -1,11 +1,16 @@
+from html import escape
+import random
+
 from aiogram import F, Router, types
 from aiogram.enums import ButtonStyle
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
-from sqlalchemy import select, update
-from sqlalchemy.orm import selectinload
+from aiogram.fsm.state import State, StatesGroup
+from sqlalchemy import exists, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.db import AsyncSessionLocal
+from app.handlers.publish import CONTENT_CATEGORIES
 from app.models.favorite import Favorite
 from app.models.rating import Rating
 from app.models.user import User
@@ -14,6 +19,15 @@ from app.models.viewrecord import ViewRecord
 from app.utils.ui import format_number
 
 router = Router(name="feed")
+
+POPULAR_BOOST_CHANCE = 0.10
+FRESH_BOOST_CHANCE = 0.15
+POPULAR_POOL_SIZE = 32
+FRESH_POOL_SIZE = 24
+
+
+class FeedSearch(StatesGroup):
+    waiting_for_query = State()
 
 
 def feed_keyboard(
@@ -50,6 +64,14 @@ def feed_keyboard(
             ),
         ],
         [
+            types.InlineKeyboardButton(text="🆕 Новые", callback_data="feed:new"),
+            types.InlineKeyboardButton(text="🔥 Популярные", callback_data="feed:popular"),
+        ],
+        [
+            types.InlineKeyboardButton(text="📂 Категории", callback_data="feed:categories"),
+            types.InlineKeyboardButton(text="🔎 Поиск", callback_data="feed:search"),
+        ],
+        [
             types.InlineKeyboardButton(
                 text="◀️",
                 callback_data=f"feed:prev:{index}:{mode}",
@@ -65,42 +87,315 @@ def feed_keyboard(
     ])
 
 
+def _feed_exhausted_keyboard(mode: str) -> types.InlineKeyboardMarkup:
+    return types.InlineKeyboardMarkup(inline_keyboard=[
+        [types.InlineKeyboardButton(
+            text="🔄 Обновить ленту",
+            callback_data=f"feed:refresh:{mode}",
+            style=ButtonStyle.PRIMARY,
+        )],
+        [
+            types.InlineKeyboardButton(text="🆕 Новые", callback_data="feed:new"),
+            types.InlineKeyboardButton(text="🔥 Популярные", callback_data="feed:popular"),
+        ],
+        [types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")],
+    ])
+
+
+def _feed_mode_is_valid(mode: str) -> bool:
+    if mode in {"new", "popular", "favorites", "search"}:
+        return True
+    prefix = "category_"
+    return mode.startswith(prefix) and mode[len(prefix) :] in CONTENT_CATEGORIES
+
+
+def _feed_browse_keyboard() -> types.InlineKeyboardMarkup:
+    return types.InlineKeyboardMarkup(inline_keyboard=[
+        [
+            types.InlineKeyboardButton(text="📂 Категории", callback_data="feed:categories"),
+            types.InlineKeyboardButton(text="🔎 Поиск", callback_data="feed:search"),
+        ],
+        [
+            types.InlineKeyboardButton(text="🆕 Новые", callback_data="feed:new"),
+            types.InlineKeyboardButton(text="🔥 Популярные", callback_data="feed:popular"),
+        ],
+        [types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")],
+    ])
+
+
+def _paid_preview_keyboard(circle_id: int, index: int, mode: str) -> types.InlineKeyboardMarkup:
+    return types.InlineKeyboardMarkup(inline_keyboard=[
+        [types.InlineKeyboardButton(
+            text="🪙 Купить за Circles Coin",
+            callback_data=f"purchase:{circle_id}",
+            style=ButtonStyle.SUCCESS,
+        )],
+        [types.InlineKeyboardButton(
+            text="⚠️ Жалоба",
+            callback_data=f"complain:{circle_id}:{index}",
+            style=ButtonStyle.DANGER,
+        )],
+        [
+            types.InlineKeyboardButton(
+                text="◀️",
+                callback_data=f"feed:prev:{index}:{mode}",
+                style=ButtonStyle.PRIMARY,
+            ),
+            types.InlineKeyboardButton(
+                text="Следующий ▶️",
+                callback_data=f"feed:next:{index}:{mode}",
+                style=ButtonStyle.PRIMARY,
+            ),
+        ],
+        [
+            types.InlineKeyboardButton(text="📂 Категории", callback_data="feed:categories"),
+            types.InlineKeyboardButton(text="🔎 Поиск", callback_data="feed:search"),
+        ],
+        [types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")],
+    ])
+
+
+def _feed_category_keyboard() -> types.InlineKeyboardMarkup:
+    items = list(CONTENT_CATEGORIES.items())
+    rows = [
+        [
+            types.InlineKeyboardButton(
+                text=items[index][1],
+                callback_data=f"feed:category:{items[index][0]}",
+            )
+            for index in range(offset, min(offset + 2, len(items)))
+        ]
+        for offset in range(0, len(items), 2)
+    ]
+    rows.append([types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")])
+    return types.InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _escape_like_term(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+async def _record_unique_view(session, user: User, circle: VideoCircle) -> bool:
+    result = await session.execute(
+        pg_insert(ViewRecord)
+        .values(
+            user_id=user.id,
+            videocircle_id=circle.id,
+            source="feed",
+        )
+        .on_conflict_do_nothing(
+            index_elements=[ViewRecord.user_id, ViewRecord.videocircle_id]
+        )
+        .returning(ViewRecord.id)
+    )
+    if result.scalar_one_or_none() is None:
+        return False
+
+    await session.execute(
+        update(VideoCircle)
+        .where(VideoCircle.id == circle.id)
+        .values(
+            views=VideoCircle.views + 1,
+            earnings=VideoCircle.earnings + (0 if user.id == circle.author_id else 1),
+        )
+    )
+    circle.views += 1
+    if user.id == circle.author_id:
+        return True
+
+    author = await session.scalar(select(User).where(User.id == circle.author_id))
+    if author:
+        from app.services.economy import change_balance
+
+        await change_balance(
+            session,
+            author,
+            1,
+            "view_reward",
+            f"Награда за уникальный просмотр кружка #{circle.id}",
+            idempotency_key=f"view:{circle.id}:{user.id}",
+        )
+        author.xp += 1
+        if author.xp >= author.level * 100:
+            author.level += 1
+    return True
+
+
 async def _get_feed(
     session,
     mode: str,
     user_id: int | None = None,
-):
-    query = (
-        select(VideoCircle)
-        .options(selectinload(VideoCircle.author))
-        .where(VideoCircle.status == "approved", VideoCircle.is_moderated.is_(True))
-    )
-    if mode == "popular":
-        query = query.order_by(VideoCircle.views.desc(), VideoCircle.likes.desc())
-    elif mode == "favorites" and user_id is not None:
+    index: int = 0,
+    search_query: str | None = None,
+    *,
+    exclude_ids: list[int] | None = None,
+    allow_seen: bool = False,
+    circle_id: int | None = None,
+) -> tuple[VideoCircle | None, int, int]:
+    filters = [
+        VideoCircle.status == "approved",
+        VideoCircle.is_moderated.is_(True),
+        ~exists().where(
+            User.id == VideoCircle.author_id,
+            User.is_blocked.is_(True),
+        ),
+    ]
+    if user_id is not None:
+        filters.append(VideoCircle.author_id != user_id)
+        if not allow_seen and circle_id is None:
+            filters.append(
+                ~exists().where(
+                    ViewRecord.user_id == user_id,
+                    ViewRecord.videocircle_id == VideoCircle.id,
+                )
+            )
+    if exclude_ids and circle_id is None:
+        filters.append(VideoCircle.id.not_in(exclude_ids))
+
+    if mode.startswith("category_"):
+        slug = mode.removeprefix("category_")
+        category = CONTENT_CATEGORIES.get(slug)
+        if category is None:
+            return None, 0, 0
+        filters.append(VideoCircle.category == category)
+    if mode == "search":
+        term = _escape_like_term((search_query or "").strip())
+        if not term:
+            return None, 0, 0
+        pattern = f"%{term}%"
+        filters.append(or_(
+            VideoCircle.title.ilike(pattern, escape="\\"),
+            VideoCircle.description.ilike(pattern, escape="\\"),
+        ))
+
+    if mode == "favorites":
+        if user_id is None:
+            return None, 0, 0
         query = (
-            query.join(Favorite, Favorite.videocircle_id == VideoCircle.id)
-            .where(Favorite.user_id == user_id)
+            select(VideoCircle)
+            .join(Favorite, Favorite.videocircle_id == VideoCircle.id)
+            .where(*filters, Favorite.user_id == user_id)
             .order_by(Favorite.created_at.desc(), Favorite.id.desc())
         )
+        if circle_id is not None:
+            query = query.where(VideoCircle.id == circle_id)
     else:
-        query = query.order_by(VideoCircle.created_at.desc(), VideoCircle.id.desc())
-    query = query.limit(100)
-    return list((await session.scalars(query)).all())
+        if circle_id is not None:
+            query = select(VideoCircle).where(*filters, VideoCircle.id == circle_id)
+        elif mode == "popular":
+            ordering = (
+                VideoCircle.views.desc(),
+                VideoCircle.likes.desc(),
+                VideoCircle.id.desc(),
+            )
+        elif mode == "new":
+            circle = await _random_feed_candidate(session, filters)
+            return circle, 1 if circle else 0, index
+        else:
+            ordering = (VideoCircle.created_at.desc(), VideoCircle.id.desc())
+        if circle_id is None:
+            query = select(VideoCircle).where(*filters).order_by(*ordering)
+
+    circle = await session.scalar(query.limit(1))
+    return circle, 1 if circle else 0, index
+
+
+async def _random_feed_candidate(session, filters: list) -> VideoCircle | None:
+    chance = random.random()
+    if chance < POPULAR_BOOST_CHANCE:
+        candidates = list((await session.scalars(
+            select(VideoCircle)
+            .where(*filters)
+            .order_by(
+                VideoCircle.views.desc(),
+                VideoCircle.likes.desc(),
+                VideoCircle.id.desc(),
+            )
+            .limit(POPULAR_POOL_SIZE)
+        )).all())
+        if candidates:
+            weights = [
+                min(3.0, 1.0 + circle.likes * 0.01 + circle.views * 0.001)
+                for circle in candidates
+            ]
+            return random.choices(candidates, weights=weights, k=1)[0]
+    elif chance < POPULAR_BOOST_CHANCE + FRESH_BOOST_CHANCE:
+        candidates = list((await session.scalars(
+            select(VideoCircle)
+            .where(*filters)
+            .order_by(VideoCircle.created_at.desc(), VideoCircle.id.desc())
+            .limit(FRESH_POOL_SIZE)
+        )).all())
+        if candidates:
+            return random.choice(candidates)
+
+    pivot = random.random()
+    candidate = await session.scalar(
+        select(VideoCircle)
+        .where(*filters, VideoCircle.random_key >= pivot)
+        .order_by(VideoCircle.random_key, VideoCircle.id)
+        .limit(1)
+    )
+    if candidate:
+        return candidate
+    return await session.scalar(
+        select(VideoCircle)
+        .where(*filters, VideoCircle.random_key < pivot)
+        .order_by(VideoCircle.random_key, VideoCircle.id)
+        .limit(1)
+    )
 
 
 @router.callback_query(F.data.startswith("feed:"))
 async def show_feed(callback: types.CallbackQuery, state: FSMContext):
     parts = callback.data.split(":")
     action = parts[1] if len(parts) > 1 else "new"
+    navigation_action = None
+    reset_session = True
+    allow_seen = False
     if action in {"next", "prev"}:
         index = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
         requested_mode = parts[3] if len(parts) > 3 else "new"
-        mode = requested_mode if requested_mode in {"new", "popular", "favorites"} else "new"
-        index += 1 if action == "next" else -1
+        mode = requested_mode if _feed_mode_is_valid(requested_mode) else "new"
+        navigation_action = action
+        reset_session = False
+    elif action == "categories":
+        picker = await callback.message.answer(
+            "📂 <b>Выберите категорию</b>",
+            reply_markup=_feed_category_keyboard(),
+        )
+        await state.update_data(feed_prompt_message_id=picker.message_id)
+        await callback.answer()
+        return
+    elif action == "category" and len(parts) > 2 and parts[2] in CONTENT_CATEGORIES:
+        mode = f"category_{parts[2]}"
+        index = 0
+    elif action == "refresh":
+        requested_mode = parts[2] if len(parts) > 2 else "new"
+        mode = requested_mode if _feed_mode_is_valid(requested_mode) else "new"
+        index = 0
+        allow_seen = True
+    elif action == "search":
+        await state.set_state(FeedSearch.waiting_for_query)
+        await state.update_data(search_query=None)
+        prompt = await callback.message.answer(
+            "🔎 Отправьте название или описание для поиска.",
+            reply_markup=types.InlineKeyboardMarkup(inline_keyboard=[
+                [types.InlineKeyboardButton(text="Отмена", callback_data="feed:new")]
+            ]),
+        )
+        await state.update_data(feed_prompt_message_id=prompt.message_id)
+        await callback.answer()
+        return
     else:
         mode = action if action in {"new", "popular"} else "new"
         index = 0
+    if (
+        mode != "search"
+        and await state.get_state() == FeedSearch.waiting_for_query.state
+    ):
+        await state.set_state(None)
+        await state.update_data(search_query=None)
 
     shown = await _render_feed(
         callback.message,
@@ -109,18 +404,76 @@ async def show_feed(callback: types.CallbackQuery, state: FSMContext):
         index,
         state=state,
         delete_current=True,
+        navigation_action=navigation_action,
+        reset_session=reset_session,
+        allow_seen=allow_seen,
     )
     if not shown:
-        await callback.answer("Пока нет опубликованных кружков", show_alert=True)
+        state_after_attempt = await state.get_data()
+        if navigation_action and (
+            state_after_attempt.get("feed_mode") != mode
+            or state_after_attempt.get("feed_cursor") != index
+        ):
+            text = "Лента обновилась. Нажмите следующий кружок ещё раз."
+        elif navigation_action == "prev":
+            text = "Вы уже на первом кружке этой ленты."
+        elif navigation_action == "next":
+            text = "Все доступные кружки в этой ленте просмотрены."
+        else:
+            text = "Пока нет доступных опубликованных кружков."
+        await callback.message.answer(text, reply_markup=_feed_exhausted_keyboard(mode))
+        await callback.answer()
         return
     await callback.answer()
 
 
+@router.message(FeedSearch.waiting_for_query, F.text)
+async def search_feed(message: types.Message, state: FSMContext):
+    query = (message.text or "").strip()
+    if not query:
+        await message.answer("Введите название или описание для поиска.")
+        return
+    if len(query) > 128:
+        await message.answer("Поисковый запрос должен быть не длиннее 128 символов.")
+        return
+
+    await state.update_data(search_query=query)
+    await state.set_state(None)
+    shown = await _render_feed(
+        message,
+        message.from_user.id,
+        "search",
+        0,
+        state=state,
+        delete_current=True,
+        reset_session=True,
+    )
+    if not shown:
+        await clear_feed_messages(message, state, delete_current=True)
+        await message.answer(
+            "По этому запросу опубликованных кружков не найдено.",
+            reply_markup=_feed_browse_keyboard(),
+        )
+
+
 @router.message(F.text.in_({"👀 Смотреть кружки", "Смотреть кружки"}))
 async def show_feed_from_keyboard(message: types.Message, state: FSMContext):
-    shown = await _render_feed(message, message.from_user.id, "new", 0, state=state)
+    if await state.get_state() == FeedSearch.waiting_for_query.state:
+        await state.set_state(None)
+        await state.update_data(search_query=None)
+    shown = await _render_feed(
+        message,
+        message.from_user.id,
+        "new",
+        0,
+        state=state,
+        reset_session=True,
+    )
     if not shown:
-        await message.answer("Пока нет опубликованных кружков. Загляните позже.")
+        await message.answer(
+            "Пока нет опубликованных кружков. Загляните позже.",
+            reply_markup=_feed_browse_keyboard(),
+        )
 
 
 async def _render_feed(
@@ -131,46 +484,87 @@ async def _render_feed(
     *,
     state: FSMContext,
     delete_current: bool = False,
+    navigation_action: str | None = None,
+    reset_session: bool = False,
+    allow_seen: bool = False,
+    requested_circle_id: int | None = None,
 ) -> bool:
+    paywalled = False
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
-        circles = await _get_feed(
+        if user:
+            await session.execute(
+                select(func.pg_advisory_xact_lock(184227, user.id))
+            )
+        state_data = await state.get_data()
+        stored_mode = state_data.get("feed_mode")
+        if reset_session or stored_mode != mode:
+            sequence: list[int] = []
+            cursor = -1
+            session_allows_seen = allow_seen
+        else:
+            raw_sequence = state_data.get("feed_sequence", [])
+            sequence = (
+                [item for item in raw_sequence if isinstance(item, int) and item > 0]
+                if isinstance(raw_sequence, list)
+                else []
+            )
+            stored_cursor = state_data.get("feed_cursor", -1)
+            cursor = (
+                stored_cursor
+                if isinstance(stored_cursor, int) and -1 <= stored_cursor < len(sequence)
+                else -1
+            )
+            session_allows_seen = bool(state_data.get("feed_allow_seen"))
+
+        reuse_circle_id = requested_circle_id
+        if navigation_action:
+            if (
+                stored_mode != mode
+                or cursor != index
+                or navigation_action not in {"next", "prev"}
+            ):
+                return False
+            target_cursor = cursor + (1 if navigation_action == "next" else -1)
+            if target_cursor < 0:
+                return False
+            if target_cursor < len(sequence):
+                reuse_circle_id = sequence[target_cursor]
+                cursor = target_cursor
+            elif navigation_action == "prev":
+                return False
+
+        circle, total, index = await _get_feed(
             session,
             mode,
             user.id if user else None,
+            index=cursor + 1,
+            search_query=state_data.get("search_query"),
+            exclude_ids=sequence,
+            allow_seen=session_allows_seen,
+            circle_id=reuse_circle_id,
         )
-        if not circles:
+        if not circle:
+            await state.update_data(
+                feed_mode=mode,
+                feed_sequence=sequence,
+                feed_cursor=cursor,
+                feed_index=cursor,
+                feed_allow_seen=session_allows_seen,
+            )
+            await session.commit()
             return False
-        index %= len(circles)
-        circle = circles[index]
+
+        if circle.is_paid:
+            from app.services.economy import has_videocircle_access
+
+            paywalled = not user or not await has_videocircle_access(
+                session, user, circle.id
+            )
 
         if user:
-            existing_view = await session.scalar(
-                select(ViewRecord).where(ViewRecord.user_id == user.id, ViewRecord.videocircle_id == circle.id)
-            )
-            if not existing_view:
-                session.add(ViewRecord(user_id=user.id, videocircle_id=circle.id, source="feed"))
-                await session.execute(update(VideoCircle).where(VideoCircle.id == circle.id).values(
-                    views=VideoCircle.views + 1,
-                    earnings=VideoCircle.earnings + (0 if user.id == circle.author_id else 1),
-                ))
-                if user.id != circle.author_id:
-                    author = await session.scalar(select(User).where(User.id == circle.author_id))
-                    if author:
-                        from app.services.economy import change_balance
-                        await change_balance(
-                            session,
-                            author,
-                            1,
-                            "view_reward",
-                            f"Награда за уникальный просмотр кружка #{circle.id}",
-                            idempotency_key=f"view:{circle.id}:{user.id}",
-                        )
-                        author.xp += 1
-                        if author.xp >= author.level * 100:
-                            author.level += 1
-                circle.views += 1
-
+            if not paywalled:
+                await _record_unique_view(session, user, circle)
             favorite = await session.scalar(select(Favorite).where(Favorite.user_id == user.id, Favorite.videocircle_id == circle.id))
             user_rating = await session.scalar(
                 select(Rating.value).where(
@@ -181,21 +575,163 @@ async def _render_feed(
         else:
             favorite = None
             user_rating = None
+        if reuse_circle_id is None or navigation_action is None:
+            sequence.append(circle.id)
+            cursor = len(sequence) - 1
+        await state.update_data(
+            feed_mode=mode,
+            feed_sequence=sequence,
+            feed_cursor=cursor,
+            feed_index=cursor,
+            feed_allow_seen=session_allows_seen,
+        )
         await session.commit()
 
     await clear_feed_messages(message, state, delete_current=delete_current)
 
+    if paywalled:
+        await _send_paid_preview(
+            message,
+            circle,
+            index=cursor,
+            mode=mode,
+            state=state,
+        )
+    else:
+        await _send_circle_card(
+            message,
+            circle,
+            index=cursor,
+            total=total,
+            favorite=bool(favorite),
+            mode=mode,
+            state=state,
+            rating=user_rating or 0,
+        )
+    return True
+
+
+async def _send_paid_preview(
+    message: types.Message,
+    circle: VideoCircle,
+    *,
+    index: int,
+    mode: str,
+    state: FSMContext,
+) -> None:
+    title = escape(circle.title or f"Кружок #{circle.id}")
+    description = escape(circle.description or "Описание не добавлено.")
+    if circle.price > 0:
+        price_text = f"<b>{format_number(circle.price)} Circles Coin</b>"
+        keyboard = _paid_preview_keyboard(circle.id, index, mode)
+    else:
+        price_text = "<b>Цена сейчас недоступна</b>"
+        keyboard = types.InlineKeyboardMarkup(inline_keyboard=[
+            [types.InlineKeyboardButton(
+                text="⚠️ Жалоба",
+                callback_data=f"complain:{circle.id}:{index}",
+                style=ButtonStyle.DANGER,
+            )],
+            [
+                types.InlineKeyboardButton(
+                    text="◀️",
+                    callback_data=f"feed:prev:{index}:{mode}",
+                    style=ButtonStyle.PRIMARY,
+                ),
+                types.InlineKeyboardButton(
+                    text="Следующий ▶️",
+                    callback_data=f"feed:next:{index}:{mode}",
+                    style=ButtonStyle.PRIMARY,
+                ),
+            ],
+            [types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")],
+        ])
+    preview = await message.answer(
+        f"🔒 <b>{title}</b>\n\n{description}\n\nЦена: {price_text}",
+        reply_markup=keyboard,
+    )
+    await state.update_data(
+        feed_video_message_id=None,
+        feed_details_message_id=preview.message_id,
+        feed_index=index,
+        feed_mode=mode,
+        feed_paywall_circle_id=circle.id,
+    )
+
+
+@router.callback_query(F.data.startswith("purchase:"))
+async def purchase_circle(callback: types.CallbackQuery, state: FSMContext):
+    circle_text = callback.data.split(":", 1)[1]
+    if not circle_text.isdigit() or int(circle_text) <= 0:
+        await callback.answer("Некорректный кружок", show_alert=True)
+        return
+    circle_id = int(circle_text)
+    data = await state.get_data()
+    if data.get("feed_paywall_circle_id") != circle_id:
+        await callback.answer("Покупка недоступна из этого сообщения", show_alert=True)
+        return
+
+    mode = str(data.get("feed_mode", "new"))
+    if not _feed_mode_is_valid(mode):
+        mode = "new"
+    index = data.get("feed_index", 0)
+    if not isinstance(index, int):
+        index = 0
+
+    from app.services.economy import has_videocircle_access, purchase_videocircle
+
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(
+            select(User).where(User.telegram_id == callback.from_user.id)
+        )
+        circle = await session.scalar(select(VideoCircle).where(
+            VideoCircle.id == circle_id,
+            VideoCircle.status == "approved",
+            VideoCircle.is_moderated.is_(True),
+        ))
+        if not user or not circle:
+            await callback.answer("Кружок больше недоступен", show_alert=True)
+            return
+
+        has_access = await has_videocircle_access(session, user, circle.id)
+        if not has_access:
+            if not circle.is_paid or circle.price <= 0:
+                await callback.answer("Покупка этого кружка недоступна", show_alert=True)
+                return
+            try:
+                await purchase_videocircle(session, user, circle.id)
+                has_access = True
+            except ValueError as error:
+                # Another request may have completed the purchase after this
+                # callback's initial access check.
+                has_access = await has_videocircle_access(session, user, circle.id)
+                if not has_access:
+                    await session.rollback()
+                    await callback.answer(str(error), show_alert=True)
+                    return
+
+        favorite = await session.scalar(select(Favorite).where(
+            Favorite.user_id == user.id,
+            Favorite.videocircle_id == circle.id,
+        ))
+        rating = await session.scalar(select(Rating.value).where(
+            Rating.user_id == user.id,
+            Rating.videocircle_id == circle.id,
+        ))
+        await session.commit()
+
+    await clear_feed_messages(callback.message, state, delete_current=True)
     await _send_circle_card(
-        message,
+        callback.message,
         circle,
         index=index,
-        total=len(circles),
+        total=1,
         favorite=bool(favorite),
         mode=mode,
         state=state,
-        rating=user_rating or 0,
+        rating=rating or 0,
     )
-    return True
+    await callback.answer("Доступ открыт")
 
 
 async def _send_circle_card(
@@ -226,6 +762,7 @@ async def _send_circle_card(
         feed_details_message_id=None,
         feed_index=index,
         feed_mode=mode,
+        feed_paywall_circle_id=None,
     )
 
 
@@ -241,6 +778,7 @@ async def clear_feed_messages(
         for value in (
             data.get("feed_video_message_id"),
             data.get("feed_details_message_id"),
+            data.get("feed_prompt_message_id"),
             current_message.message_id if delete_current else None,
         )
         if isinstance(value, int)
@@ -250,15 +788,23 @@ async def clear_feed_messages(
             await current_message.bot.delete_message(current_message.chat.id, message_id)
         except TelegramBadRequest:
             pass
-    await state.update_data(feed_video_message_id=None, feed_details_message_id=None)
+    await state.update_data(
+        feed_video_message_id=None,
+        feed_details_message_id=None,
+        feed_prompt_message_id=None,
+    )
 
 
 @router.callback_query(F.data.startswith("rate:"))
 async def rate(callback: types.CallbackQuery, state: FSMContext):
-    _, value, circle_id, index = callback.data.split(":")
+    _, value, circle_id, _index = callback.data.split(":")
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
-        circle = await session.scalar(select(VideoCircle).where(VideoCircle.id == int(circle_id)))
+        circle = await session.scalar(select(VideoCircle).where(
+            VideoCircle.id == int(circle_id),
+            VideoCircle.status == "approved",
+            VideoCircle.is_moderated.is_(True),
+        ))
         if not user or not circle:
             await callback.answer("Не удалось сохранить оценку", show_alert=True)
             return
@@ -287,11 +833,19 @@ async def rate(callback: types.CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data.startswith("favorite:"))
 async def favorite(callback: types.CallbackQuery, state: FSMContext):
-    _, circle_id, index = callback.data.split(":")
+    _, circle_id, _index = callback.data.split(":")
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         if not user:
             await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+        circle = await session.scalar(select(VideoCircle).where(
+            VideoCircle.id == int(circle_id),
+            VideoCircle.status == "approved",
+            VideoCircle.is_moderated.is_(True),
+        ))
+        if not circle:
+            await callback.answer("Кружок больше недоступен", show_alert=True)
             return
         item = await session.scalar(select(Favorite).where(Favorite.user_id == user.id, Favorite.videocircle_id == int(circle_id)))
         if item:
@@ -302,9 +856,6 @@ async def favorite(callback: types.CallbackQuery, state: FSMContext):
             text = "Добавлено в избранное"
         await session.commit()
         is_favorite = item is None
-        circle = await session.scalar(
-            select(VideoCircle).where(VideoCircle.id == int(circle_id))
-        )
         current_rating = await session.scalar(
             select(Rating.value).where(
                 Rating.user_id == user.id,
@@ -398,8 +949,13 @@ async def _favorites_keyboard(telegram_id: int) -> types.InlineKeyboardMarkup | 
         circles = list((await session.scalars(
             select(VideoCircle)
             .join(Favorite, Favorite.videocircle_id == VideoCircle.id)
-            .where(Favorite.user_id == user.id)
+            .where(
+                Favorite.user_id == user.id,
+                VideoCircle.status == "approved",
+                VideoCircle.is_moderated.is_(True),
+            )
             .order_by(Favorite.created_at.desc(), Favorite.id.desc())
+            .limit(20)
         )).all())
 
     if not circles:
@@ -407,7 +963,7 @@ async def _favorites_keyboard(telegram_id: int) -> types.InlineKeyboardMarkup | 
 
     return types.InlineKeyboardMarkup(inline_keyboard=[
         [types.InlineKeyboardButton(text=f"🎬 Кружок #{c.id}  ·  ❤️ {format_number(c.likes)}", callback_data=f"favorite_open:{c.id}")]
-        for c in circles[:20]
+        for c in circles
     ] + [[types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")]])
 
 
@@ -418,8 +974,14 @@ async def favorite_open(callback: types.CallbackQuery, state: FSMContext):
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         favorite_ids = list((await session.scalars(
             select(Favorite.videocircle_id)
-            .where(Favorite.user_id == user.id)
+            .join(VideoCircle, Favorite.videocircle_id == VideoCircle.id)
+            .where(
+                Favorite.user_id == user.id,
+                VideoCircle.status == "approved",
+                VideoCircle.is_moderated.is_(True),
+            )
             .order_by(Favorite.created_at.desc(), Favorite.id.desc())
+            .limit(20)
         )).all()) if user else []
     if circle_id not in favorite_ids:
         await callback.answer("Кружок уже удалён из избранного", show_alert=True)
@@ -430,9 +992,11 @@ async def favorite_open(callback: types.CallbackQuery, state: FSMContext):
         callback.message,
         callback.from_user.id,
         "favorites",
-        index,
+        0,
         state=state,
         delete_current=False,
+        reset_session=True,
+        requested_circle_id=circle_id,
     )
     if not shown:
         await callback.answer("Избранное пока пусто", show_alert=True)

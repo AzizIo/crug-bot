@@ -5,6 +5,10 @@ class PublishCircle(StatesGroup):
     waiting_for_video = State()
 
 
+class PublishCustomPrice(StatesGroup):
+    waiting_for_price = State()
+
+
 class AdminBulkAddCircles(StatesGroup):
     waiting_for_video = State()
 
@@ -17,3 +21,20 @@ class AdminCampaign(StatesGroup):
 
 class AdminSponsor(StatesGroup):
     waiting_for_channel = State()
+
+
+class AdminUserSearch(StatesGroup):
+    waiting_for_query = State()
+
+
+class AdminBalanceChange(StatesGroup):
+    waiting_for_amount = State()
+    waiting_for_reason = State()
+
+
+class AdminCircleRejectReason(StatesGroup):
+    waiting_for_reason = State()
+
+
+class AdminCircleDeleteConfirmation(StatesGroup):
+    waiting_for_confirmation = State()
