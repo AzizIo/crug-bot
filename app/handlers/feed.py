@@ -521,13 +521,91 @@ async def favorite_open(callback: types.CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data.startswith("complain:"))
 async def complain(callback: types.CallbackQuery):
-    circle_id = int(callback.data.split(":")[1])
+    parts = callback.data.split(":")
+    if len(parts) < 2 or not parts[1].isdigit():
+        await callback.answer("Кружок не найден", show_alert=True)
+        return
+    circle_id = int(parts[1])
+    await callback.message.answer(
+        "Почему вы хотите пожаловаться на этот кружок?",
+        reply_markup=_complaint_reason_keyboard(circle_id),
+        reply_parameters=types.ReplyParameters(message_id=callback.message.message_id),
+    )
+    await callback.answer()
+
+
+def _complaint_reason_keyboard(circle_id: int) -> types.InlineKeyboardMarkup:
+    return types.InlineKeyboardMarkup(inline_keyboard=[
+        [
+            types.InlineKeyboardButton(text="Спам", callback_data=f"complain_reason:{circle_id}:spam"),
+            types.InlineKeyboardButton(text="Неприемлемый контент", callback_data=f"complain_reason:{circle_id}:content"),
+        ],
+        [
+            types.InlineKeyboardButton(text="Нарушение прав", callback_data=f"complain_reason:{circle_id}:rights"),
+            types.InlineKeyboardButton(text="Другое", callback_data=f"complain_reason:{circle_id}:other"),
+        ],
+        [types.InlineKeyboardButton(text="Отмена", callback_data="complain_cancel")],
+    ])
+
+
+@router.callback_query(F.data == "complain_cancel")
+async def cancel_complaint(callback: types.CallbackQuery):
+    await callback.message.delete()
+    await callback.answer("Жалоба отменена")
+
+
+@router.callback_query(F.data.startswith("complain_reason:"))
+async def submit_complaint(callback: types.CallbackQuery):
+    from sqlalchemy import func
+
     from app.models.complaint import Complaint
+    _, circle_id_text, reason = callback.data.split(":", 2)
+    reasons = {
+        "spam": "Спам",
+        "content": "Неприемлемый контент",
+        "rights": "Нарушение прав",
+        "other": "Другое",
+    }
+    if not circle_id_text.isdigit() or reason not in reasons:
+        await callback.answer("Некорректная жалоба", show_alert=True)
+        return
+
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
-        if user:
-            existing = await session.scalar(select(Complaint).where(Complaint.user_id == user.id, Complaint.videocircle_id == circle_id))
-            if not existing:
-                session.add(Complaint(user_id=user.id, videocircle_id=circle_id, reason="Отправлена из ленты"))
-                await session.commit()
-    await callback.answer("Жалоба отправлена на модерацию", show_alert=True)
+        circle = await session.scalar(
+            select(VideoCircle).where(
+                VideoCircle.id == int(circle_id_text),
+                VideoCircle.status == "approved",
+                VideoCircle.is_moderated.is_(True),
+            )
+        )
+        if not user or not circle:
+            await callback.answer("Кружок больше недоступен", show_alert=True)
+            return
+        if circle.author_id == user.id:
+            await callback.answer("Нельзя пожаловаться на свой кружок", show_alert=True)
+            return
+
+        complaint = await session.scalar(
+            select(Complaint).where(
+                Complaint.user_id == user.id,
+                Complaint.videocircle_id == circle.id,
+            )
+        )
+        if complaint and complaint.status == "open":
+            await callback.answer("Ваша жалоба уже отправлена", show_alert=True)
+            return
+        if complaint:
+            complaint.reason = reasons[reason]
+            complaint.status = "open"
+            complaint.created_at = func.now()
+        else:
+            session.add(Complaint(
+                user_id=user.id,
+                videocircle_id=circle.id,
+                reason=reasons[reason],
+            ))
+        await session.commit()
+
+    await callback.message.edit_text("✅ Жалоба отправлена администраторам на рассмотрение.")
+    await callback.answer("Жалоба отправлена", show_alert=True)

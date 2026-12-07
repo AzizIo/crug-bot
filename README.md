@@ -5,7 +5,7 @@
 - Favorites, categories, recommendations
 - Internal currency and Premium subscription
 - Author rewards and statistics
-- Admin panel and analytics
+- Admin panel, pre-publication moderation, and complaint review
 
 ## Stack
 - Python 3.12+, aiogram 3, PostgreSQL, SQLAlchemy 2, Alembic, Redis, Docker
@@ -27,6 +27,12 @@ PostgreSQL и Redis доступны только внутри Docker-сети, 
 ## Основные команды
 - `/start` — регистрация и главное меню
 - `/admin` — панель администратора (Telegram ID из `ADMIN_IDS`)
+
+### Модерация и жалобы
+Новые кружки попадают в закрытую очередь `🎬 Модерация` и не видны в ленте,
+пока администратор не откроет видео и не одобрит публикацию. В карточке кружка
+читатель может отправить жалобу с указанием причины. Администратор рассматривает
+жалобы в отдельной очереди, после чего оставляет кружок в ленте или удаляет его.
 
 ## Кнопки и эмодзи
 Основные разделы (`Смотреть кружки`, `Профиль`, `Premium`, `Избранное`,

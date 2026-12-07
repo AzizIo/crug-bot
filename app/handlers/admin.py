@@ -1,18 +1,103 @@
+import logging
 import os
-from aiogram import Router, F
+from html import escape
+
+from aiogram import F, Router
 from aiogram.enums import ButtonStyle
+from aiogram.exceptions import TelegramForbiddenError
 from aiogram.filters import Command
-from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+)
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import selectinload
 
 from app.db import AsyncSessionLocal
+from app.models.complaint import Complaint
 from app.models.user import User
+from app.models.videocircle import VideoCircle
 
+logger = logging.getLogger(__name__)
 router = Router(name="admin")
 
 
 def _admin_ids() -> set[int]:
     raw = os.getenv("ADMIN_IDS", "")
     return {int(item.strip()) for item in raw.split(",") if item.strip().isdigit()}
+
+
+def _admin_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🧑 Пользователи", callback_data="admin:users", style=ButtonStyle.PRIMARY)],
+        [InlineKeyboardButton(text="🎬 Модерация", callback_data="admin:moderation", style=ButtonStyle.PRIMARY)],
+        [InlineKeyboardButton(text="⚠️ Жалобы", callback_data="admin:complaints", style=ButtonStyle.DANGER)],
+        [InlineKeyboardButton(text="📊 Аналитика", callback_data="admin:stats", style=ButtonStyle.PRIMARY)],
+    ])
+
+
+def _queue_keyboard(
+    circles: list[VideoCircle],
+    *,
+    action: str,
+    complaint_counts: dict[int, int] | None = None,
+) -> InlineKeyboardMarkup:
+    rows = []
+    for circle in circles:
+        if action == "review":
+            label = f"🔎 Проверить кружок #{circle.id}"
+        else:
+            count = (complaint_counts or {}).get(circle.id, 0)
+            label = f"⚠️ Кружок #{circle.id} · жалоб: {count}"
+        rows.append([
+            InlineKeyboardButton(
+                text=label,
+                callback_data=f"admin:{action}:{circle.id}",
+                style=ButtonStyle.PRIMARY,
+            )
+        ])
+    rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _moderation_keyboard(circle_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(
+                text="✅ Одобрить",
+                callback_data=f"admin:approve:{circle_id}",
+                style=ButtonStyle.SUCCESS,
+            ),
+            InlineKeyboardButton(
+                text="❌ Отклонить",
+                callback_data=f"admin:reject:{circle_id}",
+                style=ButtonStyle.DANGER,
+            ),
+        ],
+        [InlineKeyboardButton(text="⬅️ Очередь", callback_data="admin:moderation")],
+    ])
+
+
+def _complaint_keyboard(circle_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(
+                text="🗑 Удалить кружок из ленты",
+                callback_data=f"admin:remove:{circle_id}",
+                style=ButtonStyle.DANGER,
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="✅ Оставить в ленте",
+                callback_data=f"admin:dismiss:{circle_id}",
+                style=ButtonStyle.SUCCESS,
+            )
+        ],
+        [InlineKeyboardButton(text="⬅️ К жалобам", callback_data="admin:complaints")],
+    ])
 
 
 @router.message(Command("admin"))
@@ -24,11 +109,7 @@ async def admin(message: Message):
         "<b>🛡 ADMIN CONSOLE</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
         "Управление продуктом и контентом:",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🧑 Пользователи", callback_data="admin:users", style=ButtonStyle.PRIMARY)],
-            [InlineKeyboardButton(text="🎬 Модерация", callback_data="admin:moderation", style=ButtonStyle.PRIMARY)],
-            [InlineKeyboardButton(text="📊 Аналитика", callback_data="admin:stats", style=ButtonStyle.PRIMARY)],
-        ]),
+        reply_markup=_admin_keyboard(),
     )
 
 
@@ -38,119 +119,351 @@ async def admin_callbacks(callback: CallbackQuery):
         await callback.answer("Нет доступа", show_alert=True)
         return
 
+    data = callback.data
+    if data == "admin:moderation":
+        await _show_pending_queue(callback)
+        return
+    if data == "admin:complaints":
+        await _show_complaint_queue(callback)
+        return
+    if data.startswith("admin:review:"):
+        await _show_pending_circle(callback, data.rsplit(":", 1)[1])
+        return
+    if data.startswith("admin:complaint:"):
+        await _show_reported_circle(callback, data.rsplit(":", 1)[1])
+        return
+    if data.startswith("admin:approve:") or data.startswith("admin:reject:"):
+        circle_id = data.rsplit(":", 1)[1]
+        await _moderate_pending_circle(callback, circle_id, approve=data.startswith("admin:approve:"))
+        return
+    if data.startswith("admin:remove:"):
+        await _remove_reported_circle(callback, data.rsplit(":", 1)[1])
+        return
+    if data.startswith("admin:dismiss:"):
+        await _dismiss_complaints(callback, data.rsplit(":", 1)[1])
+        return
+
     async with AsyncSessionLocal() as session:
-        if callback.data.startswith("admin:approve:") or callback.data.startswith("admin:reject:"):
-            from app.models.videocircle import VideoCircle
-            from sqlalchemy import select
+        if data == "admin:stats":
+            from sqlalchemy import func
 
-            circle_id = int(callback.data.rsplit(":", 1)[1])
-            circle = await session.scalar(select(VideoCircle).where(VideoCircle.id == circle_id))
-            if not circle:
-                await callback.answer("Кружок не найден", show_alert=True)
-                return
-            approve = callback.data.startswith("admin:approve:")
-            circle.status = "approved" if approve else "rejected"
-            circle.is_moderated = True
-            await session.commit()
-
-            author = await session.scalar(select(User).where(User.id == circle.author_id))
-            if author:
-                try:
-                    await callback.bot.send_message(
-                        author.telegram_id,
-                        "✅ Кружок одобрен и опубликован!" if approve else "❌ Кружок отклонён модератором.",
-                    )
-                except Exception:
-                    pass
-            text = "✅ Кружок одобрен." if approve else "❌ Кружок отклонён."
-            await callback.answer(text)
-
-        elif callback.data == "admin:stats":
-            from sqlalchemy import func, select
-            from app.models.user import User
-            from app.models.videocircle import VideoCircle
             users = await session.scalar(select(func.count()).select_from(User))
             circles = await session.scalar(select(func.count()).select_from(VideoCircle))
-            pending = await session.scalar(select(func.count()).select_from(VideoCircle).where(VideoCircle.status == "pending"))
+            pending = await session.scalar(
+                select(func.count()).select_from(VideoCircle).where(VideoCircle.status == "pending")
+            )
+            complaints = await session.scalar(
+                select(func.count()).select_from(Complaint).where(Complaint.status == "open")
+            )
             text = (
                 f"📊 <b>Аналитика</b>\n\n"
                 f"👥 Пользователей: <b>{users or 0}</b>\n"
                 f"🎬 Всего кружков: <b>{circles or 0}</b>\n"
-                f"🧾 На модерации: <b>{pending or 0}</b>"
+                f"🧾 На модерации: <b>{pending or 0}</b>\n"
+                f"⚠️ Открытых жалоб: <b>{complaints or 0}</b>"
             )
-
-        elif callback.data == "admin:moderation":
-            from sqlalchemy import select
-            from app.models.videocircle import VideoCircle
-            pending = list((await session.scalars(
-                select(VideoCircle).where(VideoCircle.status == "pending").order_by(VideoCircle.created_at.asc()).limit(10)
-            )).all())
-            if not pending:
-                text = "✅ Нет кружков для модерации."
-                await callback.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")]]))
-                await callback.answer()
-                return
-            text = f"🧾 <b>На модерации:</b> {len(pending)}"
-            keyboard = []
-            for circle in pending:
-                keyboard.append([
-                    InlineKeyboardButton(
-                        text=f"✅ #{circle.id}",
-                        callback_data=f"admin:approve:{circle.id}",
-                        style=ButtonStyle.SUCCESS,
-                    ),
-                    InlineKeyboardButton(
-                        text=f"❌ #{circle.id}",
-                        callback_data=f"admin:reject:{circle.id}",
-                        style=ButtonStyle.DANGER,
-                    ),
-                ])
-            keyboard.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")])
-            await callback.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard))
-            await callback.answer()
-            return
-
-        elif callback.data == "admin:users":
-            from sqlalchemy import func, select
-            from app.models.user import User
+        elif data == "admin:users":
             total = await session.scalar(select(func.count()).select_from(User))
-            blocked = await session.scalar(select(func.count()).select_from(User).where(User.is_blocked.is_(True)))
-            users = list((await session.scalars(select(User).order_by(User.created_at.desc()).limit(10))).all())
+            blocked = await session.scalar(
+                select(func.count()).select_from(User).where(User.is_blocked.is_(True))
+            )
+            users = list((await session.scalars(
+                select(User).order_by(User.created_at.desc()).limit(10)
+            )).all())
             text = f"🧑 <b>Пользователи</b>\n\nВсего: <b>{total or 0}</b>\nЗаблокировано: <b>{blocked or 0}</b>"
-            keyboard = []
+            rows = []
             for user in users:
                 state = "🔓 Разблокировать" if user.is_blocked else "🔒 Заблокировать"
                 style = ButtonStyle.SUCCESS if user.is_blocked else ButtonStyle.DANGER
-                keyboard.append([
+                rows.append([
                     InlineKeyboardButton(
                         text=f"{state} · {user.telegram_id}",
                         callback_data=f"admin:toggle_block:{user.id}",
                         style=style,
                     )
                 ])
-            keyboard.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")])
-            await callback.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard))
+            rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")])
+            await callback.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
             await callback.answer()
             return
-
-        elif callback.data.startswith("admin:toggle_block:"):
-            user_id = int(callback.data.rsplit(":", 1)[1])
-            target = await session.scalar(select(User).where(User.id == user_id))
+        elif data.startswith("admin:toggle_block:"):
+            user_id = data.rsplit(":", 1)[1]
+            if not user_id.isdigit():
+                await callback.answer("Некорректный пользователь", show_alert=True)
+                return
+            target = await session.scalar(select(User).where(User.id == int(user_id)))
             if not target:
                 await callback.answer("Пользователь не найден", show_alert=True)
                 return
             target.is_blocked = not target.is_blocked
             await session.commit()
-            text = f"Пользователь <code>{target.telegram_id}</code> {'заблокирован' if target.is_blocked else 'разблокирован'}"
-
-        elif callback.data == "admin:main":
+            text = (
+                f"Пользователь <code>{target.telegram_id}</code> "
+                f"{'заблокирован' if target.is_blocked else 'разблокирован'}"
+            )
+        elif data == "admin:main":
             text = "🛡 <b>Панель администрирования</b>\n\nВыберите модуль:"
-
         else:
-            text = "Неизвестный модуль."
+            await callback.answer("Неизвестный модуль", show_alert=True)
+            return
 
-    await callback.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🧑 Пользователи", callback_data="admin:users", style=ButtonStyle.PRIMARY)],
-        [InlineKeyboardButton(text="🎬 Модерация", callback_data="admin:moderation", style=ButtonStyle.PRIMARY)],
-        [InlineKeyboardButton(text="📊 Аналитика", callback_data="admin:stats", style=ButtonStyle.PRIMARY)],
-    ]))
+    await callback.message.edit_text(text, reply_markup=_admin_keyboard())
+    await callback.answer()
+
+
+async def _show_pending_queue(callback: CallbackQuery) -> None:
+    async with AsyncSessionLocal() as session:
+        circles = list((await session.scalars(
+            select(VideoCircle)
+            .options(selectinload(VideoCircle.author))
+            .where(VideoCircle.status == "pending", VideoCircle.is_moderated.is_(False))
+            .order_by(VideoCircle.created_at.asc(), VideoCircle.id.asc())
+            .limit(20)
+        )).all())
+
+    if not circles:
+        text = "✅ Нет кружков для модерации."
+    else:
+        text = "<b>🧾 Кружки на проверку</b>\nВыберите кружок, чтобы посмотреть видео и данные автора."
+    await callback.message.edit_text(text, reply_markup=_queue_keyboard(circles, action="review"))
+    await callback.answer()
+
+
+async def _show_complaint_queue(callback: CallbackQuery) -> None:
+    async with AsyncSessionLocal() as session:
+        counts = dict((await session.execute(
+            select(Complaint.videocircle_id, func.count(Complaint.id))
+            .where(Complaint.status == "open")
+            .group_by(Complaint.videocircle_id)
+        )).all())
+        circles = list((await session.scalars(
+            select(VideoCircle)
+            .options(selectinload(VideoCircle.author))
+            .where(
+                VideoCircle.id.in_(counts.keys()),
+                VideoCircle.status == "approved",
+                VideoCircle.is_moderated.is_(True),
+            )
+            .order_by(VideoCircle.created_at.asc(), VideoCircle.id.asc())
+            .limit(20)
+        )).all()) if counts else []
+
+    if not circles:
+        text = "✅ Открытых жалоб нет."
+    else:
+        text = "<b>⚠️ Жалобы на кружки</b>\nОткройте карточку, чтобы посмотреть видео и причины."
+    await callback.message.edit_text(
+        text,
+        reply_markup=_queue_keyboard(circles, action="complaint", complaint_counts=counts),
+    )
+    await callback.answer()
+
+
+async def _show_pending_circle(callback: CallbackQuery, circle_id_text: str) -> None:
+    if not circle_id_text.isdigit():
+        await callback.answer("Некорректный кружок", show_alert=True)
+        return
+    async with AsyncSessionLocal() as session:
+        circle = await session.scalar(
+            select(VideoCircle)
+            .options(selectinload(VideoCircle.author))
+            .where(
+                VideoCircle.id == int(circle_id_text),
+                VideoCircle.status == "pending",
+                VideoCircle.is_moderated.is_(False),
+            )
+        )
+    if not circle:
+        await callback.answer("Кружок уже обработан или не найден", show_alert=True)
+        return
+
+    video = await callback.message.answer_video_note(
+        video_note=circle.file_id,
+        reply_markup=_moderation_keyboard(circle.id),
+    )
+    await callback.message.answer(
+        _circle_details(circle, "ПРОВЕРКА ПУБЛИКАЦИИ"),
+        reply_parameters={"message_id": video.message_id},
+        disable_notification=True,
+    )
+    await callback.answer()
+
+
+async def _show_reported_circle(callback: CallbackQuery, circle_id_text: str) -> None:
+    if not circle_id_text.isdigit():
+        await callback.answer("Некорректный кружок", show_alert=True)
+        return
+    circle_id = int(circle_id_text)
+    async with AsyncSessionLocal() as session:
+        circle = await session.scalar(
+            select(VideoCircle)
+            .options(selectinload(VideoCircle.author))
+            .where(
+                VideoCircle.id == circle_id,
+                VideoCircle.status == "approved",
+                VideoCircle.is_moderated.is_(True),
+            )
+        )
+        reports = list((await session.execute(
+            select(Complaint, User)
+            .join(User, User.id == Complaint.user_id)
+            .where(Complaint.videocircle_id == circle_id, Complaint.status == "open")
+            .order_by(Complaint.created_at.desc(), Complaint.id.desc())
+            .limit(10)
+        )).all())
+        report_count = await session.scalar(
+            select(func.count(Complaint.id)).where(
+                Complaint.videocircle_id == circle_id,
+                Complaint.status == "open",
+            )
+        )
+
+    if not circle or not reports:
+        await callback.answer("Жалоба уже обработана или кружок недоступен", show_alert=True)
+        return
+    video = await callback.message.answer_video_note(
+        video_note=circle.file_id,
+        reply_markup=_complaint_keyboard(circle.id),
+    )
+    report_lines = []
+    for report, reporter in reports:
+        reporter_name = f"@{escape(reporter.username)}" if reporter.username else escape(reporter.full_name or "пользователь")
+        report_lines.append(f"• {escape(report.reason or 'Причина не указана')} — {reporter_name}")
+    await callback.message.answer(
+        f"{_circle_details(circle, 'РАССМОТРЕНИЕ ЖАЛОБ')}\n\n"
+        f"<b>Открытых жалоб:</b> {report_count or 0}\n"
+        f"<i>Показаны последние {len(reports)} жалоб.</i>\n"
+        + "\n".join(report_lines),
+        reply_parameters={"message_id": video.message_id},
+        disable_notification=True,
+    )
+    await callback.answer()
+
+
+def _circle_details(circle: VideoCircle, heading: str) -> str:
+    author_name = escape(circle.author.full_name or "Автор") if circle.author else "Автор"
+    author_username = (
+        f" (@{escape(circle.author.username)})"
+        if circle.author and circle.author.username
+        else ""
+    )
+    description = escape(circle.description or "Описание отсутствует")
+    return (
+        f"<b>🎬 {heading}</b>\n"
+        f"Кружок: <code>#{circle.id}</code>\n"
+        f"Автор: {author_name}{author_username}\n"
+        f"Категория: {escape(circle.category)}\n"
+        f"Описание: {description}"
+    )
+
+
+async def _moderate_pending_circle(
+    callback: CallbackQuery,
+    circle_id_text: str,
+    *,
+    approve: bool,
+) -> None:
+    if not circle_id_text.isdigit():
+        await callback.answer("Некорректный кружок", show_alert=True)
+        return
+    async with AsyncSessionLocal() as session:
+        circle = await session.scalar(
+            select(VideoCircle)
+            .options(selectinload(VideoCircle.author))
+            .where(VideoCircle.id == int(circle_id_text))
+        )
+        if not circle or circle.status != "pending" or circle.is_moderated:
+            await callback.answer("Кружок уже обработан или не найден", show_alert=True)
+            return
+        circle.status = "approved" if approve else "rejected"
+        circle.is_moderated = True
+        if not approve:
+            await session.execute(
+                update(Complaint)
+                .where(Complaint.videocircle_id == circle.id, Complaint.status == "open")
+                .values(status="actioned")
+            )
+        await session.commit()
+        author = circle.author
+        circle_id = circle.id
+
+    await _notify_author(
+        callback,
+        author,
+        "✅ Ваш кружок одобрен и опубликован!"
+        if approve
+        else "❌ Ваш кружок отклонён модератором.",
+    )
+    await callback.message.edit_reply_markup(reply_markup=None)
+    await callback.answer("Кружок одобрен" if approve else "Кружок отклонён")
+    await callback.message.answer(
+        f"{'✅ Опубликован' if approve else '❌ Отклонён'} кружок #{circle_id}.",
+        reply_markup=_admin_keyboard(),
+    )
+
+
+async def _remove_reported_circle(callback: CallbackQuery, circle_id_text: str) -> None:
+    if not circle_id_text.isdigit():
+        await callback.answer("Некорректный кружок", show_alert=True)
+        return
+    async with AsyncSessionLocal() as session:
+        circle = await session.scalar(
+            select(VideoCircle)
+            .options(selectinload(VideoCircle.author))
+            .where(VideoCircle.id == int(circle_id_text))
+        )
+        if not circle or circle.status != "approved" or not circle.is_moderated:
+            await callback.answer("Кружок уже обработан или не найден", show_alert=True)
+            return
+        circle.status = "rejected"
+        await session.execute(
+            update(Complaint)
+            .where(Complaint.videocircle_id == circle.id, Complaint.status == "open")
+            .values(status="actioned")
+        )
+        await session.commit()
+        author = circle.author
+        circle_id = circle.id
+
+    await _notify_author(callback, author, "⚠️ Ваш кружок удалён из ленты после проверки жалоб.")
+    await callback.message.edit_reply_markup(reply_markup=None)
+    await callback.answer("Кружок удалён из ленты")
+    await callback.message.answer(
+        f"🗑 Кружок #{circle_id} удалён из ленты; жалобы закрыты.",
+        reply_markup=_admin_keyboard(),
+    )
+
+
+async def _dismiss_complaints(callback: CallbackQuery, circle_id_text: str) -> None:
+    if not circle_id_text.isdigit():
+        await callback.answer("Некорректный кружок", show_alert=True)
+        return
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(
+            update(Complaint)
+            .where(
+                Complaint.videocircle_id == int(circle_id_text),
+                Complaint.status == "open",
+            )
+            .values(status="dismissed")
+        )
+        if not result.rowcount:
+            await callback.answer("Открытых жалоб уже нет", show_alert=True)
+            return
+        await session.commit()
+
+    await callback.message.edit_reply_markup(reply_markup=None)
+    await callback.answer("Жалобы закрыты")
+    await callback.message.answer(
+        "✅ Жалобы закрыты. Кружок остаётся в ленте.",
+        reply_markup=_admin_keyboard(),
+    )
+
+
+async def _notify_author(callback: CallbackQuery, author: User | None, text: str) -> None:
+    if not author:
+        return
+    try:
+        await callback.bot.send_message(author.telegram_id, text)
+    except TelegramForbiddenError:
+        logger.info("Could not notify author %s: bot is blocked", author.telegram_id)

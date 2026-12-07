@@ -10,4 +10,5 @@ class Complaint(Base):
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), nullable=False)
     videocircle_id: Mapped[int] = mapped_column(Integer, ForeignKey("videocircles.id"), nullable=False)
     reason: Mapped[str] = mapped_column(String(256), nullable=True)
-    created_at: Mapped[DateTime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    status: Mapped[str] = mapped_column(String(16), default="open", server_default="open", nullable=False, index=True)
+    created_at: Mapped[DateTime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
