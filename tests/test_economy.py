@@ -13,7 +13,10 @@ from app.models.videocircle_purchase import VideoCirclePurchase
 from app.services.economy import (
     activate_premium_purchase,
     apply_stars_pack_payment,
+    MAX_BALANCE,
     change_balance,
+    charge_feed_view,
+    configured_feed_view_cost,
     daily_reward,
     has_videocircle_access,
     premium_is_active,
@@ -134,6 +137,40 @@ async def test_change_balance_rejects_negative():
     with pytest.raises(ValueError, match="Недостаточно"):
         await change_balance(FakeSession(user), user, -11, "spend", "test")
     assert user.balance == 10
+
+
+@pytest.mark.asyncio
+async def test_change_balance_rejects_balance_overflow():
+    user = User(id=1, telegram_id=1, balance=MAX_BALANCE)
+    with pytest.raises(ValueError, match="Баланс выходит за пределы"):
+        await change_balance(FakeSession(user), user, 1, "admin_adjustment", "overflow")
+    assert user.balance == MAX_BALANCE
+
+
+@pytest.mark.asyncio
+async def test_feed_view_charge_is_idempotent_within_feed_session(monkeypatch):
+    monkeypatch.setenv("FEED_VIEW_COST_CC", "3")
+    user = User(id=1, telegram_id=1, balance=10)
+    session = FakeSession(user)
+
+    first = await charge_feed_view(session, user, 42, "feed-session-a")
+    duplicate = await charge_feed_view(session, user, 42, "feed-session-a")
+    next_session = await charge_feed_view(session, user, 42, "feed-session-b")
+
+    assert first == (3, 7)
+    assert duplicate == (3, 7)
+    assert next_session == (3, 4)
+    charges = [item for item in session.items if isinstance(item, Transaction)]
+    assert [item.amount for item in charges] == [-3, -3]
+
+
+def test_feed_view_cost_defaults_to_one_and_supports_zero(monkeypatch):
+    monkeypatch.delenv("FEED_VIEW_COST_CC", raising=False)
+    assert configured_feed_view_cost() == 1
+    monkeypatch.setenv("FEED_VIEW_COST_CC", "0")
+    assert configured_feed_view_cost() == 0
+    monkeypatch.setenv("FEED_VIEW_COST_CC", "-1")
+    assert configured_feed_view_cost() == 1
 
 
 @pytest.mark.asyncio

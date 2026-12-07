@@ -24,9 +24,11 @@ def premium_button(text: str, callback_data: str) -> InlineKeyboardButton:
 def format_number(value: int) -> str:
     value = max(0, int(value))
     if value >= 1_000_000:
-        return f"{value / 1_000_000:.1f}M".replace(".0M", "M")
+        tenths = (value * 10 + 500_000) // 1_000_000
+        return f"{tenths // 10}.{tenths % 10}M".replace(".0M", "M")
     if value >= 1_000:
-        return f"{value / 1_000:.1f}K".replace(".0K", "K")
+        tenths = (value * 10 + 500) // 1_000
+        return f"{tenths // 10}.{tenths % 10}K".replace(".0K", "K")
     return str(value)
 
 
