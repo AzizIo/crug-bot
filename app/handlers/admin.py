@@ -6,6 +6,7 @@ from aiogram import F, Router
 from aiogram.enums import ButtonStyle
 from aiogram.exceptions import TelegramForbiddenError
 from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
 from aiogram.types import (
     CallbackQuery,
     InlineKeyboardButton,
@@ -16,9 +17,11 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import selectinload
 
 from app.db import AsyncSessionLocal
+from app.handlers.states import AdminBulkAddCircles
 from app.models.complaint import Complaint
 from app.models.user import User
 from app.models.videocircle import VideoCircle
+from app.services.users import get_or_create_user
 
 logger = logging.getLogger(__name__)
 router = Router(name="admin")
@@ -32,6 +35,10 @@ def _admin_ids() -> set[int]:
 def _admin_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="👤 Пользователи", callback_data="admin:users", style=ButtonStyle.PRIMARY)],
+        [
+            InlineKeyboardButton(text="➕ Добавить кружки", callback_data="admin:add_circles", style=ButtonStyle.SUCCESS),
+            InlineKeyboardButton(text="🗑 Удалить кружки", callback_data="admin:delete_circles", style=ButtonStyle.DANGER),
+        ],
         [InlineKeyboardButton(text="🎬 Модерация", callback_data="admin:moderation", style=ButtonStyle.PRIMARY)],
         [InlineKeyboardButton(text="⚠️ Жалобы", callback_data="admin:complaints", style=ButtonStyle.DANGER)],
         [InlineKeyboardButton(text="📊 Аналитика", callback_data="admin:stats", style=ButtonStyle.PRIMARY)],
@@ -100,6 +107,72 @@ def _complaint_keyboard(circle_id: int) -> InlineKeyboardMarkup:
     ])
 
 
+def _admin_user_keyboard(users: list[User]) -> InlineKeyboardMarkup:
+    rows = []
+    for user in users:
+        label = "🔓 Разблокировать" if user.is_blocked else "🔒 Заблокировать"
+        style = ButtonStyle.SUCCESS if user.is_blocked else ButtonStyle.DANGER
+        rows.append([
+            InlineKeyboardButton(
+                text=f"{label} · {user.telegram_id}",
+                callback_data=f"admin:toggle_block:{user.id}",
+                style=style,
+            )
+        ])
+    rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _admin_bulk_add_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✅ Завершить загрузку", callback_data="admin:bulk_done")],
+        [InlineKeyboardButton(text="⬅️ В админ-панель", callback_data="admin:main")],
+    ])
+
+
+def _admin_delete_queue_keyboard(
+    circles: list[VideoCircle],
+    *,
+    offset: int,
+    total: int,
+    page_size: int,
+) -> InlineKeyboardMarkup:
+    rows = [
+        [InlineKeyboardButton(
+            text=f"🗑 Удалить кружок #{circle.id}",
+            callback_data=f"admin:delete_circle:{circle.id}",
+            style=ButtonStyle.DANGER,
+        )]
+        for circle in circles
+    ]
+    navigation = []
+    if offset > 0:
+        navigation.append(InlineKeyboardButton(
+            text="⬅️ Предыдущие",
+            callback_data=f"admin:delete_page:{max(0, offset - page_size)}",
+        ))
+    if offset + page_size < total:
+        navigation.append(InlineKeyboardButton(
+            text="Следующие ➡️",
+            callback_data=f"admin:delete_page:{offset + page_size}",
+        ))
+    if navigation:
+        rows.append(navigation)
+    rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _admin_delete_confirm_keyboard(circle_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text="🗑 Подтвердить удаление",
+            callback_data=f"admin:delete_confirm:{circle_id}",
+            style=ButtonStyle.DANGER,
+        )],
+        [InlineKeyboardButton(text="⬅️ К списку", callback_data="admin:delete_circles")],
+    ])
+
+
 @router.message(Command("admin"))
 async def admin(message: Message):
     if message.from_user.id not in _admin_ids():
@@ -114,12 +187,56 @@ async def admin(message: Message):
 
 
 @router.callback_query(F.data.startswith("admin:"))
-async def admin_callbacks(callback: CallbackQuery):
+async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
     if callback.from_user.id not in _admin_ids():
         await callback.answer("Нет доступа", show_alert=True)
         return
 
     data = callback.data
+    if data == "admin:add_circles":
+        await state.set_state(AdminBulkAddCircles.waiting_for_video)
+        await callback.message.edit_text(
+            "<b>Добавление кружков</b>\n"
+            "Отправляйте видеокружки по одному — они сразу появятся в ленте.\n"
+            "Когда закончите, нажмите кнопку ниже.",
+            reply_markup=_admin_bulk_add_keyboard(),
+        )
+        await callback.answer()
+        return
+    if data == "admin:bulk_done":
+        await state.clear()
+        await callback.message.edit_text(
+            "Загрузка кружков завершена.",
+            reply_markup=_admin_keyboard(),
+        )
+        await callback.answer()
+        return
+    if data == "admin:delete_circles":
+        await state.clear()
+        await _show_admin_delete_queue(callback, offset=0)
+        return
+    if data.startswith("admin:delete_page:"):
+        page_offset = data.rsplit(":", 1)[1]
+        if not page_offset.isdigit():
+            await callback.answer("Некорректная страница", show_alert=True)
+            return
+        await _show_admin_delete_queue(callback, offset=int(page_offset))
+        return
+    if data.startswith("admin:delete_circle:"):
+        await _show_admin_delete_confirmation(callback, data.rsplit(":", 1)[1])
+        return
+    if data.startswith("admin:delete_confirm:"):
+        await _delete_admin_circle(callback, data.rsplit(":", 1)[1])
+        return
+    if data == "admin:users":
+        await state.clear()
+        await _show_admin_users(callback)
+        return
+    if data.startswith("admin:toggle_block:"):
+        await state.clear()
+        await _toggle_admin_user_block(callback, data.rsplit(":", 1)[1])
+        return
+    await state.clear()
     if data == "admin:moderation":
         await _show_pending_queue(callback)
         return
@@ -162,45 +279,6 @@ async def admin_callbacks(callback: CallbackQuery):
                 f"📝 На модерации: <b>{pending or 0}</b>\n"
                 f"⚠️ Открытых жалоб: <b>{complaints or 0}</b>"
             )
-        elif data == "admin:users":
-            total = await session.scalar(select(func.count()).select_from(User))
-            blocked = await session.scalar(
-                select(func.count()).select_from(User).where(User.is_blocked.is_(True))
-            )
-            users = list((await session.scalars(
-                select(User).order_by(User.created_at.desc()).limit(10)
-            )).all())
-            text = f"👤 <b>Пользователи</b>\n\nВсего: <b>{total or 0}</b>\nЗаблокировано: <b>{blocked or 0}</b>"
-            rows = []
-            for user in users:
-                state = "🔓 Разблокировать" if user.is_blocked else "🔒 Заблокировать"
-                style = ButtonStyle.SUCCESS if user.is_blocked else ButtonStyle.DANGER
-                rows.append([
-                    InlineKeyboardButton(
-                        text=f"{state} · {user.telegram_id}",
-                        callback_data=f"admin:toggle_block:{user.id}",
-                        style=style,
-                    )
-                ])
-            rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")])
-            await callback.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
-            await callback.answer()
-            return
-        elif data.startswith("admin:toggle_block:"):
-            user_id = data.rsplit(":", 1)[1]
-            if not user_id.isdigit():
-                await callback.answer("Некорректный пользователь", show_alert=True)
-                return
-            target = await session.scalar(select(User).where(User.id == int(user_id)))
-            if not target:
-                await callback.answer("Пользователь не найден", show_alert=True)
-                return
-            target.is_blocked = not target.is_blocked
-            await session.commit()
-            text = (
-                f"Пользователь <code>{target.telegram_id}</code> "
-                f"{'заблокирован' if target.is_blocked else 'разблокирован'}"
-            )
         elif data == "admin:main":
             text = "🛡 <b>Панель администрирования</b>\n\nВыберите модуль:"
         else:
@@ -209,6 +287,171 @@ async def admin_callbacks(callback: CallbackQuery):
 
     await callback.message.edit_text(text, reply_markup=_admin_keyboard())
     await callback.answer()
+
+
+async def _show_admin_users(
+    callback: CallbackQuery,
+    *,
+    answer_callback: bool = True,
+) -> None:
+    async with AsyncSessionLocal() as session:
+        total = await session.scalar(select(func.count()).select_from(User))
+        blocked = await session.scalar(
+            select(func.count()).select_from(User).where(User.is_blocked.is_(True))
+        )
+        users = list((await session.scalars(
+            select(User).order_by(User.created_at.desc()).limit(10)
+        )).all())
+    text = (
+        f"👤 <b>Пользователи</b>\n\n"
+        f"Всего: <b>{total or 0}</b>\n"
+        f"Заблокировано: <b>{blocked or 0}</b>"
+    )
+    await callback.message.edit_text(text, reply_markup=_admin_user_keyboard(users))
+    if answer_callback:
+        await callback.answer()
+
+
+async def _toggle_admin_user_block(callback: CallbackQuery, user_id_text: str) -> None:
+    if not user_id_text.isdigit():
+        await callback.answer("Некорректный пользователь", show_alert=True)
+        return
+    async with AsyncSessionLocal() as session:
+        target = await session.scalar(select(User).where(User.id == int(user_id_text)))
+        if not target:
+            await callback.answer("Пользователь не найден", show_alert=True)
+            return
+        target.is_blocked = not target.is_blocked
+        await session.commit()
+        telegram_id = target.telegram_id
+        blocked = target.is_blocked
+    await callback.answer(
+        f"Пользователь {telegram_id} {'заблокирован' if blocked else 'разблокирован'}"
+    )
+    await _show_admin_users(callback, answer_callback=False)
+
+
+@router.message(AdminBulkAddCircles.waiting_for_video, F.video_note)
+async def add_admin_circle(message: Message, state: FSMContext) -> None:
+    if message.from_user.id not in _admin_ids():
+        await state.clear()
+        await message.answer("⛔ Доступ запрещён.")
+        return
+    async with AsyncSessionLocal() as session:
+        user = await get_or_create_user(session, message.from_user)
+        session.add(VideoCircle(
+            author_id=user.id,
+            file_id=message.video_note.file_id,
+            status="approved",
+            is_moderated=True,
+        ))
+        await session.commit()
+    await message.answer(
+        "✅ Кружок добавлен в ленту. Отправьте следующий или завершите загрузку.",
+        reply_markup=_admin_bulk_add_keyboard(),
+    )
+
+
+@router.message(AdminBulkAddCircles.waiting_for_video)
+async def require_admin_circle(message: Message) -> None:
+    await message.answer("Отправьте именно видеокружок или завершите загрузку кнопкой.")
+
+
+async def _show_admin_delete_queue(
+    callback: CallbackQuery,
+    *,
+    offset: int,
+    page_size: int = 15,
+) -> None:
+    async with AsyncSessionLocal() as session:
+        total = await session.scalar(
+            select(func.count()).select_from(VideoCircle).where(
+                VideoCircle.status == "approved",
+                VideoCircle.is_moderated.is_(True),
+            )
+        )
+        circles = list((await session.scalars(
+            select(VideoCircle)
+            .where(
+                VideoCircle.status == "approved",
+                VideoCircle.is_moderated.is_(True),
+            )
+            .order_by(VideoCircle.created_at.desc(), VideoCircle.id.desc())
+            .offset(offset)
+            .limit(page_size)
+        )).all())
+    text = (
+        "Выберите кружок для удаления:"
+        if circles
+        else "В ленте пока нет кружков."
+    )
+    await callback.message.edit_text(
+        f"{text}\nСтраница {offset // page_size + 1}."
+        if total
+        else text,
+        reply_markup=_admin_delete_queue_keyboard(
+            circles,
+            offset=offset,
+            total=total or 0,
+            page_size=page_size,
+        ),
+    )
+    await callback.answer()
+
+
+async def _show_admin_delete_confirmation(
+    callback: CallbackQuery,
+    circle_id_text: str,
+) -> None:
+    if not circle_id_text.isdigit():
+        await callback.answer("Некорректный кружок", show_alert=True)
+        return
+    async with AsyncSessionLocal() as session:
+        circle = await session.scalar(
+            select(VideoCircle).where(
+                VideoCircle.id == int(circle_id_text),
+                VideoCircle.status == "approved",
+                VideoCircle.is_moderated.is_(True),
+            )
+        )
+    if not circle:
+        await callback.answer("Кружок уже удалён или не найден", show_alert=True)
+        return
+    await callback.message.answer_video_note(
+        video_note=circle.file_id,
+        reply_markup=_admin_delete_confirm_keyboard(circle.id),
+    )
+    await callback.answer()
+
+
+async def _delete_admin_circle(
+    callback: CallbackQuery,
+    circle_id_text: str,
+) -> None:
+    if not circle_id_text.isdigit():
+        await callback.answer("Некорректный кружок", show_alert=True)
+        return
+    async with AsyncSessionLocal() as session:
+        circle = await session.scalar(
+            select(VideoCircle).where(VideoCircle.id == int(circle_id_text))
+        )
+        if not circle or circle.status != "approved" or not circle.is_moderated:
+            await callback.answer("Кружок уже удалён или не найден", show_alert=True)
+            return
+        circle.status = "rejected"
+        await session.execute(
+            update(Complaint)
+            .where(Complaint.videocircle_id == circle.id, Complaint.status == "open")
+            .values(status="actioned")
+        )
+        circle_id = circle.id
+        await session.commit()
+    await callback.message.edit_reply_markup(reply_markup=None)
+    await callback.answer("Кружок удалён из ленты")
+    await callback.message.answer(
+        f"Кружок #{circle_id} удалён из ленты.",
+        reply_markup=_admin_keyboard(),
+    )
 
 
 async def _show_pending_queue(callback: CallbackQuery) -> None:

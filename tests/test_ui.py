@@ -321,3 +321,210 @@ def test_publish_navigation_does_not_cancel_for_regular_text():
         PublishNavigationMiddleware()(handler, message, {"state": state})
     )
     assert result == PublishCircle.waiting_for_video.state
+
+
+def test_admin_panel_has_circle_import_and_delete_actions():
+    from app.handlers.admin import (
+        _admin_delete_queue_keyboard,
+        _admin_delete_confirm_keyboard,
+        _admin_keyboard,
+    )
+    from types import SimpleNamespace
+
+    panel_callbacks = {
+        button.callback_data
+        for row in _admin_keyboard().inline_keyboard
+        for button in row
+    }
+    confirm_callbacks = {
+        button.callback_data
+        for row in _admin_delete_confirm_keyboard(27).inline_keyboard
+        for button in row
+    }
+    assert {
+        "admin:users",
+        "admin:add_circles",
+        "admin:delete_circles",
+    } <= panel_callbacks
+    assert "admin:delete_confirm:27" in confirm_callbacks
+
+    page_callbacks = {
+        button.callback_data
+        for row in _admin_delete_queue_keyboard(
+            [SimpleNamespace(id=16)],
+            offset=15,
+            total=32,
+            page_size=15,
+        ).inline_keyboard
+        for button in row
+    }
+    assert {
+        "admin:delete_page:0",
+        "admin:delete_page:30",
+    } <= page_callbacks
+
+
+def test_admin_users_action_builds_working_list(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.handlers import admin as admin_handlers
+
+    user = SimpleNamespace(id=23, telegram_id=456, is_blocked=False)
+
+    class Result:
+        def all(self):
+            return [user]
+
+    class Session:
+        def __init__(self):
+            self.scalar_calls = 0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _query):
+            self.scalar_calls += 1
+            return (4, 1)[self.scalar_calls - 1]
+
+        async def scalars(self, _query):
+            return Result()
+
+    monkeypatch.setattr(admin_handlers, "AsyncSessionLocal", Session)
+
+    class AdminMessage:
+        text = ""
+        reply_markup = None
+
+        async def edit_text(self, text, reply_markup=None):
+            self.text = text
+            self.reply_markup = reply_markup
+
+    class Callback:
+        message = AdminMessage()
+        answered = False
+
+        async def answer(self):
+            self.answered = True
+
+    callback = Callback()
+    asyncio.run(admin_handlers._show_admin_users(callback))
+    callbacks = [
+        button.callback_data
+        for row in callback.message.reply_markup.inline_keyboard
+        for button in row
+    ]
+    assert "Всего: <b>4</b>" in callback.message.text
+    assert "Заблокировано: <b>1</b>" in callback.message.text
+    assert "admin:toggle_block:23" in callbacks
+    assert callback.answered
+
+
+def test_admin_bulk_add_publishes_video_note_immediately(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.handlers import admin as admin_handlers
+
+    monkeypatch.setenv("ADMIN_IDS", "123")
+    saved_circles = []
+    user = SimpleNamespace(id=9)
+    async def get_or_create_user(_session, _telegram_user):
+        return user
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        def add(self, circle):
+            saved_circles.append(circle)
+
+        async def commit(self):
+            return None
+
+    monkeypatch.setattr(admin_handlers, "AsyncSessionLocal", Session)
+    monkeypatch.setattr(admin_handlers, "get_or_create_user", get_or_create_user)
+
+    class Message:
+        from_user = SimpleNamespace(id=123)
+        video_note = SimpleNamespace(file_id="telegram-file-id")
+        response = None
+
+        async def answer(self, text, **kwargs):
+            self.response = (text, kwargs)
+
+    class State:
+        cleared = False
+
+        async def clear(self):
+            self.cleared = True
+
+    message = Message()
+    state = State()
+    asyncio.run(admin_handlers.add_admin_circle(message, state))
+
+    assert len(saved_circles) == 1
+    assert saved_circles[0].file_id == "telegram-file-id"
+    assert saved_circles[0].status == "approved"
+    assert saved_circles[0].is_moderated is True
+    assert "добавлен в ленту" in message.response[0]
+    assert not state.cleared
+
+
+def test_admin_circle_delete_removes_from_feed_without_dropping_history(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.handlers import admin as admin_handlers
+
+    circle = SimpleNamespace(id=27, status="approved", is_moderated=True)
+    session_calls = []
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _query):
+            return circle
+
+        async def execute(self, _query):
+            session_calls.append("close_reports")
+
+        async def commit(self):
+            session_calls.append("commit")
+
+    monkeypatch.setattr(admin_handlers, "AsyncSessionLocal", Session)
+
+    class AdminMessage:
+        reply_markup = None
+        response = None
+
+        async def edit_reply_markup(self, **kwargs):
+            self.reply_markup = kwargs["reply_markup"]
+
+        async def answer(self, text, **kwargs):
+            self.response = (text, kwargs)
+
+    class Callback:
+        message = AdminMessage()
+        answer_text = None
+
+        async def answer(self, text):
+            self.answer_text = text
+
+    callback = Callback()
+    asyncio.run(admin_handlers._delete_admin_circle(callback, "27"))
+
+    assert circle.status == "rejected"
+    assert session_calls == ["close_reports", "commit"]
+    assert "удалён из ленты" in callback.answer_text
+    assert "удалён из ленты" in callback.message.response[0]

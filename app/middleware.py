@@ -6,7 +6,7 @@ from aiogram.types import CallbackQuery, Message, TelegramObject
 from sqlalchemy import select
 
 from app.db import AsyncSessionLocal
-from app.handlers.states import PublishCircle
+from app.handlers.states import AdminBulkAddCircles, PublishCircle
 from app.models.user import User
 
 
@@ -40,11 +40,15 @@ class PublishNavigationMiddleware(BaseMiddleware):
         data: dict[str, Any],
     ) -> Any:
         state = data.get("state")
-        if (
-            state
-            and await state.get_state() == PublishCircle.waiting_for_video.state
+        active_state = await state.get_state() if state else None
+        should_clear = (
+            active_state == PublishCircle.waiting_for_video.state
             and self._is_navigation(event)
-        ):
+        ) or (
+            active_state == AdminBulkAddCircles.waiting_for_video.state
+            and self._is_admin_navigation(event)
+        )
+        if state and should_clear:
             await state.clear()
         return await handler(event, data)
 
@@ -58,6 +62,15 @@ class PublishNavigationMiddleware(BaseMiddleware):
             return data == "menu" or data == "more" or data.startswith(
                 ("feed:", "profile", "favorites")
             )
+        return False
+
+    @staticmethod
+    def _is_admin_navigation(event: TelegramObject) -> bool:
+        if isinstance(event, Message):
+            text = (event.text or "").strip()
+            return text.startswith("/") or text in _PUBLISH_NAVIGATION_LABELS
+        if isinstance(event, CallbackQuery):
+            return (event.data or "").startswith("admin:")
         return False
 
 
