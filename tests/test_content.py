@@ -164,7 +164,7 @@ class NavigationSession:
         if entity is User:
             if "users.telegram_id" in query:
                 return self.database.viewer
-            user_id = re.search(r"users\\.id = (\\d+)", query)
+            user_id = re.search(r"users\.id = (\d+)", query)
             if user_id and int(user_id.group(1)) == self.database.viewer.id:
                 return self.database.viewer
             return self.database.author
@@ -719,6 +719,8 @@ def test_random_selection_has_no_duplicate_session_ids_and_navigation_returns_hi
     assert database.viewed == {10, 11}
     assert database.view_insert_count == 2
     assert len(rewards) == 2
+    assert len(message.video_notes) == 4
+    assert message.deleted == []
 
 
 def test_concurrent_next_requests_are_serialized_by_user_feed_lock(monkeypatch):
