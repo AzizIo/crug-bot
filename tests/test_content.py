@@ -3,6 +3,7 @@ import re
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
 from sqlalchemy.dialects import postgresql
 
 from app.handlers.feed import (
@@ -15,6 +16,7 @@ from app.handlers.feed import (
     feed_keyboard,
     purchase_circle,
     show_feed,
+    show_feed_from_keyboard,
 )
 from app.models.user import User
 from app.models.videocircle import VideoCircle
@@ -75,6 +77,7 @@ class FakeMessage:
         self.deleted = []
         self.message_id = 456
         self.chat = SimpleNamespace(id=789)
+        self.from_user = SimpleNamespace(id=123)
         self.bot = self
 
     async def answer(self, text, **kwargs):
@@ -171,13 +174,17 @@ class NavigationSession:
             if excluded_match:
                 excluded = {int(value) for value in excluded_match.group(1).split(",")}
             skip_viewed = "view_records.user_id" in query
+            exclude_own = "videocircles.author_id !=" in query
             return next(
                 (
                     circle for circle in self.database.circles
                     if circle.id not in excluded
                     and circle.status == "approved"
                     and circle.is_moderated
-                    and circle.author_id != self.database.viewer.id
+                    and (
+                        not exclude_own
+                        or circle.author_id != self.database.viewer.id
+                    )
                     and (not skip_viewed or circle.id not in self.database.viewed)
                 ),
                 None,
@@ -391,6 +398,94 @@ def test_random_feed_empty_query_returns_none_and_explicit_refresh_bypasses_hist
         )
     )
     assert "view_records.user_id = 12" not in refresh_session.statements[0]
+
+
+def test_admin_feed_does_not_exclude_admin_authored_publications(monkeypatch):
+    session = QuerySession()
+    monkeypatch.setattr("app.handlers.feed.random.random", lambda: 0.5)
+
+    asyncio.run(
+        _get_feed(session, "new", user_id=12, is_admin=True)
+    )
+
+    query = session.statements[0]
+    assert "videocircles.author_id !=" not in query
+
+
+@pytest.mark.parametrize(
+    ("is_admin", "author_id"),
+    [(False, 90), (True, 12)],
+)
+def test_feed_entry_with_only_viewed_publications_offers_refresh(
+    monkeypatch,
+    is_admin,
+    author_id,
+):
+    from app.handlers import feed as feed_handlers
+
+    database = NavigationDatabase([_navigation_circle(10, author_id=author_id)])
+    database.viewed.add(10)
+    monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", database.session)
+    monkeypatch.setattr("app.handlers.feed.random.random", lambda: 0.5)
+    monkeypatch.setenv("ADMIN_IDS", "123" if is_admin else "")
+    state = FakeState()
+    message = FakeMessage()
+
+    asyncio.run(show_feed_from_keyboard(message, state))
+
+    assert message.video_notes == []
+    refresh_callbacks = [
+        button.callback_data
+        for row in message.texts[-1][1]["reply_markup"].inline_keyboard
+        for button in row
+    ]
+    assert "feed:refresh:new" in refresh_callbacks
+    assert database.view_insert_count == 0
+    assert database.viewed == {10}
+
+
+def test_admin_can_watch_own_bulk_uploaded_publication(monkeypatch):
+    from app.handlers import feed as feed_handlers
+
+    database = NavigationDatabase([_navigation_circle(10, author_id=12)])
+    monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", database.session)
+    monkeypatch.setattr("app.handlers.feed.random.random", lambda: 0.5)
+    monkeypatch.setenv("ADMIN_IDS", "123")
+    state = FakeState()
+    message = FakeMessage()
+
+    asyncio.run(show_feed_from_keyboard(message, state))
+
+    assert message.video_notes[-1]["video_note"] == "file-10"
+
+
+def test_explicit_feed_refresh_prefers_unseen_publications(monkeypatch):
+    from app.handlers import feed as feed_handlers
+
+    database = NavigationDatabase([
+        _navigation_circle(10),
+        _navigation_circle(11),
+    ])
+    database.viewed.add(10)
+    monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", database.session)
+    monkeypatch.setattr("app.handlers.feed.random.random", lambda: 0.5)
+    state = FakeState()
+    message = FakeMessage()
+
+    async def record_unique_view(_session, _user, circle):
+        if circle.id in database.viewed:
+            return False
+        database.viewed.add(circle.id)
+        database.view_insert_count += 1
+        return True
+
+    monkeypatch.setattr(feed_handlers, "_record_unique_view", record_unique_view)
+
+    asyncio.run(show_feed_from_keyboard(message, state))
+
+    assert message.video_notes[-1]["video_note"] == "file-11"
+    assert database.view_insert_count == 1
+    assert database.viewed == {10, 11}
 
 
 def test_random_key_selection_wraps_around_when_seek_has_no_later_candidate(
@@ -687,6 +782,7 @@ def test_explicit_refresh_can_start_new_cycle_without_deleting_view_records(monk
     asyncio.run(show_feed(callback, state))
 
     assert state.data["feed_allow_seen"] is True
+    assert message.video_notes[-1]["video_note"] == "file-10"
     assert database.viewed == {10}
     assert database.view_insert_count == 1
     assert state.data["feed_sequence"] == [10]

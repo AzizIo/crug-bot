@@ -1,4 +1,5 @@
 from html import escape
+import os
 import random
 
 from aiogram import F, Router, types
@@ -24,6 +25,16 @@ POPULAR_BOOST_CHANCE = 0.10
 FRESH_BOOST_CHANCE = 0.15
 POPULAR_POOL_SIZE = 32
 FRESH_POOL_SIZE = 24
+
+
+def _is_admin_telegram_user(telegram_id: int) -> bool:
+    raw = os.getenv("ADMIN_IDS", "")
+    admin_ids = {
+        int(item.strip())
+        for item in raw.split(",")
+        if item.strip().isdigit()
+    }
+    return telegram_id in admin_ids
 
 
 class FeedSearch(StatesGroup):
@@ -232,6 +243,7 @@ async def _get_feed(
     exclude_ids: list[int] | None = None,
     allow_seen: bool = False,
     circle_id: int | None = None,
+    is_admin: bool = False,
 ) -> tuple[VideoCircle | None, int, int]:
     filters = [
         VideoCircle.status == "approved",
@@ -242,7 +254,8 @@ async def _get_feed(
         ),
     ]
     if user_id is not None:
-        filters.append(VideoCircle.author_id != user_id)
+        if not is_admin:
+            filters.append(VideoCircle.author_id != user_id)
         if not allow_seen and circle_id is None:
             filters.append(
                 ~exists().where(
@@ -473,7 +486,7 @@ async def show_feed_from_keyboard(message: types.Message, state: FSMContext):
     if not shown:
         await message.answer(
             "Пока нет опубликованных кружков. Загляните позже.",
-            reply_markup=_feed_browse_keyboard(),
+            reply_markup=_feed_exhausted_keyboard("new"),
         )
 
 
@@ -542,9 +555,24 @@ async def _render_feed(
             index=cursor + 1,
             search_query=state_data.get("search_query"),
             exclude_ids=sequence,
-            allow_seen=session_allows_seen,
+            allow_seen=False,
             circle_id=reuse_circle_id,
+            is_admin=_is_admin_telegram_user(telegram_id),
         )
+        if not circle and session_allows_seen and reuse_circle_id is None:
+            circle, total, index = await _get_feed(
+                session,
+                mode,
+                user.id if user else None,
+                index=cursor + 1,
+                search_query=state_data.get("search_query"),
+                exclude_ids=sequence,
+                allow_seen=True,
+                circle_id=reuse_circle_id,
+                is_admin=_is_admin_telegram_user(telegram_id),
+            )
+            if circle:
+                session_allows_seen = True
         if not circle:
             await state.update_data(
                 feed_mode=mode,
