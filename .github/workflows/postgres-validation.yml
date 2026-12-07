@@ -10,7 +10,7 @@ on:
       - "requirements.txt"
       - ".github/workflows/postgres-validation.yml"
   push:
-    branches: [main]
+    branches: ["**"]
     paths:
       - "app/**"
       - "migrations/**"
