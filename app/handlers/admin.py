@@ -277,8 +277,8 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         await state.set_state(AdminSponsor.waiting_for_channel)
         await callback.message.edit_text(
             "<b>Добавление спонсорского канала</b>\n"
-            "Отправьте строку в формате:\n"
-            "<code>@channel | https://t.me/channel | Название</code>\n\n"
+            "Просто отправьте ссылку на канал или пригласительную ссылку.\n"
+            "Название будет создано автоматически: «Спонсор 1», «Спонсор 2» и так далее.\n\n"
             "Перед добавлением сделайте бота администратором канала."
         )
         await callback.answer()
@@ -627,34 +627,31 @@ async def receive_sponsor_channel(message: Message, state: FSMContext) -> None:
         await state.clear()
         await message.answer("⛔ Доступ запрещён.")
         return
-    parts = [part.strip() for part in (message.text or "").split("|", 2)]
-    if len(parts) != 3:
-        await message.answer("Формат: <code>@channel | https://t.me/channel | Название</code>")
-        return
-    chat_id, invite_url, title = parts
+    invite_url = (message.text or "").strip()
     parsed_url = urlsplit(invite_url)
     if (
-        not title
-        or len(title) > 128
-        or len(chat_id) > 128
-        or not (
-            chat_id.startswith("@")
-            or (chat_id.startswith("-") and chat_id[1:].isdigit())
-            or chat_id.isdigit()
-        )
-        or parsed_url.scheme not in {"https", "http"}
-        or not parsed_url.netloc
+        parsed_url.scheme != "https"
+        or parsed_url.netloc.lower() not in {"t.me", "www.t.me", "telegram.me", "www.telegram.me"}
+        or not parsed_url.path.strip("/")
         or len(invite_url) > 512
     ):
-        await message.answer("Проверьте chat_id, ссылку и название. Нужен формат из примера.")
+        await message.answer("Отправьте обычную ссылку Telegram на канал или приглашение вида https://t.me/...")
+        return
+    channel_username = parsed_url.path.strip("/").split("/", 1)[0]
+    if channel_username.startswith(("+", "joinchat")):
+        await message.answer(
+            "Пригласительная ссылка не позволяет боту определить канал. "
+            "Отправьте публичную ссылку вида https://t.me/channel."
+        )
         return
 
     try:
         bot_user = await message.bot.get_me()
-        bot_member = await message.bot.get_chat_member(chat_id, bot_user.id)
+        chat = await message.bot.get_chat(f"@{channel_username}")
+        bot_member = await message.bot.get_chat_member(chat.id, bot_user.id)
     except TelegramAPIError:
         await message.answer(
-            "Не удалось проверить канал. Проверьте chat_id и права бота, затем повторите."
+            "Не удалось открыть этот канал. Проверьте ссылку и убедитесь, что бот добавлен в канал."
         )
         return
     if bot_member.status not in {ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.CREATOR}:
@@ -668,13 +665,13 @@ async def receive_sponsor_channel(message: Message, state: FSMContext) -> None:
         if len(sponsors) >= 10:
             await message.answer("Можно добавить не более 10 каналов.")
             return
-        if any(sponsor.chat_id == chat_id for sponsor in sponsors):
+        if any(sponsor.chat_id == str(chat.id) for sponsor in sponsors):
             await message.answer("Этот канал уже добавлен.")
             return
         session.add(SponsorChannel(
-            chat_id=chat_id,
+            chat_id=str(chat.id),
             invite_url=invite_url,
-            title=title,
+            title=f"Спонсор {len(sponsors) + 1}",
         ))
         await session.commit()
     invalidate_sponsor_cache()

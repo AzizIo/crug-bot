@@ -593,6 +593,79 @@ def test_sponsor_restricted_status_requires_is_member_flag():
     assert not is_sponsor_member(SimpleNamespace(status=ChatMemberStatus.LEFT))
 
 
+def test_admin_adds_sponsor_from_plain_telegram_link_and_auto_names(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from aiogram.enums import ChatMemberStatus
+
+    from app.handlers import admin as admin_handlers
+
+    monkeypatch.setenv("ADMIN_IDS", "123")
+    saved = []
+
+    class Result:
+        def all(self):
+            return []
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalars(self, _query):
+            return Result()
+
+        def add(self, sponsor):
+            saved.append(sponsor)
+
+        async def commit(self):
+            return None
+
+    monkeypatch.setattr(admin_handlers, "AsyncSessionLocal", Session)
+
+    class Bot:
+        async def get_me(self):
+            return SimpleNamespace(id=999)
+
+        async def get_chat(self, chat_id):
+            assert chat_id == "@cool_channel"
+            return SimpleNamespace(id=-100123456)
+
+        async def get_chat_member(self, chat_id, user_id):
+            assert chat_id == -100123456
+            assert user_id == 999
+            return SimpleNamespace(status=ChatMemberStatus.ADMINISTRATOR)
+
+    class Message:
+        from_user = SimpleNamespace(id=123)
+        bot = Bot()
+        text = "https://t.me/cool_channel"
+        answer_text = None
+
+        async def answer(self, text, **_kwargs):
+            self.answer_text = text
+
+    class State:
+        cleared = False
+
+        async def clear(self):
+            self.cleared = True
+
+    message = Message()
+    state = State()
+    asyncio.run(
+        admin_handlers.receive_sponsor_channel(message, state)
+    )
+
+    assert len(saved) == 1
+    assert saved[0].chat_id == "-100123456"
+    assert saved[0].invite_url == "https://t.me/cool_channel"
+    assert saved[0].title == "Спонсор 1"
+    assert state.cleared
+
 def test_admin_campaign_preview_and_delivery_counts_failures(monkeypatch):
     import asyncio
     from types import SimpleNamespace
