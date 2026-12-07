@@ -1,6 +1,12 @@
 name: Random feed load benchmark
 
 on:
+  pull_request:
+    paths:
+      - "app/handlers/feed.py"
+      - "scripts/benchmark_random_feed.py"
+      - "migrations/**"
+      - ".github/workflows/feed-benchmark.yml"
   workflow_dispatch:
 
 jobs:
