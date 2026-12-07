@@ -1,0 +1,55 @@
+name: Random feed load benchmark
+
+on:
+  workflow_dispatch:
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_DB: circle_nova_bench
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d circle_nova_bench"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/circle_nova_bench
+      BENCHMARK_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/circle_nova_bench
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Apply migrations
+        run: alembic upgrade head
+
+      - name: Benchmark random feed at 1k, 10k, and 100k rows
+        run: |
+          python scripts/benchmark_random_feed.py             --scales 1000 10000 100000             --seen-ratios 0.50 0.90 0.99             --samples 100             --confirm-disposable-db | tee feed-benchmark.json
+
+      - name: Upload benchmark report
+        uses: actions/upload-artifact@v4
+        with:
+          name: random-feed-postgres-benchmark
+          path: feed-benchmark.json
+          if-no-files-found: error
