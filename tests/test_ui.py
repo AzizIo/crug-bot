@@ -51,3 +51,18 @@ def test_premium_button_uses_configured_emoji(monkeypatch):
         if button.text == "Premium"
     )
     assert keyboard_button.icon_custom_emoji_id == "valid-emoji-id"
+
+
+def test_feed_keyboard_preserves_mode_and_category_within_telegram_limit():
+    from app.handlers.feed import feed_keyboard
+    from app.utils.ui import CATEGORIES
+
+    for category in CATEGORIES:
+        keyboard = feed_keyboard(987654321, 99, mode="category", category=category)
+        callbacks = [
+            button.callback_data
+            for row in keyboard.inline_keyboard
+            for button in row
+        ]
+        assert f"feed:next:99:category:{category}" in callbacks
+        assert all(len(callback.encode("utf-8")) <= 64 for callback in callbacks)

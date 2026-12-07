@@ -2,6 +2,7 @@ from html import escape
 
 from aiogram import F, Router, types
 from aiogram.filters import CommandStart
+from aiogram.fsm.context import FSMContext
 
 from app.db import AsyncSessionLocal
 from app.services.users import get_or_create_user
@@ -22,7 +23,8 @@ WELCOME = (
 
 
 @router.message(CommandStart())
-async def cmd_start(message: types.Message):
+async def cmd_start(message: types.Message, state: FSMContext):
+    await _clear_feed(message, state)
     referrer_id = None
     if message.text and " " in message.text:
         try:
@@ -38,12 +40,12 @@ async def cmd_start(message: types.Message):
 
 
 @router.callback_query(F.data == "menu")
-async def open_menu(callback: types.CallbackQuery):
+async def open_menu(callback: types.CallbackQuery, state: FSMContext):
     async with AsyncSessionLocal() as session:
         from sqlalchemy import select
         from app.models.user import User
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
-    await callback.message.delete()
+    await _clear_feed(callback.message, state, delete_current=True)
     await callback.bot.send_message(
         callback.from_user.id,
         WELCOME,
@@ -64,7 +66,8 @@ async def open_more(callback: types.CallbackQuery):
 
 
 @router.message(F.text == "☰ Ещё")
-async def open_more_from_keyboard(message: types.Message):
+async def open_more_from_keyboard(message: types.Message, state: FSMContext):
+    await _clear_feed(message, state)
     await message.answer(
         "<b>✨ ЕЩЁ В CIRCLE NOVA</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
@@ -116,7 +119,8 @@ async def profile(callback: types.CallbackQuery):
 
 
 @router.message(F.text == "👤 Профиль")
-async def profile_from_keyboard(message: types.Message):
+async def profile_from_keyboard(message: types.Message, state: FSMContext):
+    await _clear_feed(message, state)
     text = await _profile_text(message.from_user.id)
     if text is None:
         await message.answer("Сначала откройте /start")
@@ -161,13 +165,25 @@ async def claim_daily(callback: types.CallbackQuery):
 
 
 @router.message(F.text == "🎁 Бонус")
-async def claim_daily_from_keyboard(message: types.Message):
+async def claim_daily_from_keyboard(message: types.Message, state: FSMContext):
+    await _clear_feed(message, state)
     try:
         reward, streak = await _claim_daily(message.from_user.id)
     except (ValueError, LookupError) as exc:
         await message.answer(str(exc))
         return
     await message.answer(_daily_text(reward, streak))
+
+
+async def _clear_feed(
+    message: types.Message,
+    state: FSMContext,
+    *,
+    delete_current: bool = False,
+) -> None:
+    from app.handlers.feed import clear_feed_messages
+
+    await clear_feed_messages(message, state, delete_current=delete_current)
 
 
 @router.callback_query(F.data == "referral")

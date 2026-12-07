@@ -2,6 +2,8 @@ from html import escape
 
 from aiogram import F, Router, types
 from aiogram.enums import ButtonStyle
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.fsm.context import FSMContext
 from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 
@@ -16,17 +18,29 @@ from app.utils.ui import CATEGORIES, CATEGORY_ICONS, format_number, progress_bar
 router = Router(name="feed")
 
 
-def feed_keyboard(circle_id: int, index: int, favorite: bool = False) -> types.InlineKeyboardMarkup:
+def feed_keyboard(
+    circle_id: int,
+    index: int,
+    favorite: bool = False,
+    mode: str = "new",
+    category: str | None = None,
+    likes: int = 0,
+    dislikes: int = 0,
+    rating: int = 0,
+) -> types.InlineKeyboardMarkup:
     heart = "💛 В избранном" if favorite else "🤍 Избранное"
+    like_text = f"❤️ {format_number(likes)}" if rating != 1 else f"❤️ {format_number(likes)} · Вы"
+    dislike_text = f"👎 {format_number(dislikes)}" if rating != -1 else f"👎 {format_number(dislikes)} · Вы"
+    context = f":{mode}:{category}" if mode == "category" and category else f":{mode}"
     return types.InlineKeyboardMarkup(inline_keyboard=[
         [
             types.InlineKeyboardButton(
-                text="❤️  Нравится",
+                text=like_text,
                 callback_data=f"rate:like:{circle_id}:{index}",
                 style=ButtonStyle.SUCCESS,
             ),
             types.InlineKeyboardButton(
-                text="Не моё",
+                text=dislike_text,
                 callback_data=f"rate:dislike:{circle_id}:{index}",
                 style=ButtonStyle.DANGER,
             ),
@@ -40,19 +54,46 @@ def feed_keyboard(circle_id: int, index: int, favorite: bool = False) -> types.I
             ),
         ],
         [
-            types.InlineKeyboardButton(text="◀️", callback_data=f"feed:prev:{index}", style=ButtonStyle.PRIMARY),
-            types.InlineKeyboardButton(text="Следующий  ▶️", callback_data=f"feed:next:{index}", style=ButtonStyle.PRIMARY),
+            types.InlineKeyboardButton(
+                text="◀️",
+                callback_data=f"feed:prev:{index}{context}",
+                style=ButtonStyle.PRIMARY,
+            ),
+            types.InlineKeyboardButton(
+                text="Следующий  ▶️",
+                callback_data=f"feed:next:{index}{context}",
+                style=ButtonStyle.PRIMARY,
+            ),
         ],
         [types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")],
     ])
 
 
-async def _get_feed(session, mode: str):
-    query = select(VideoCircle).options(selectinload(VideoCircle.author)).where(VideoCircle.status == "approved", VideoCircle.is_moderated.is_(True))
+async def _get_feed(
+    session,
+    mode: str,
+    category: str | None = None,
+    user_id: int | None = None,
+):
+    query = (
+        select(VideoCircle)
+        .options(selectinload(VideoCircle.author))
+        .where(VideoCircle.status == "approved", VideoCircle.is_moderated.is_(True))
+    )
     if mode == "popular":
         query = query.order_by(VideoCircle.views.desc(), VideoCircle.likes.desc())
+    elif mode == "category":
+        query = query.where(VideoCircle.category == category)
+        query = query.order_by(VideoCircle.created_at.desc(), VideoCircle.id.desc())
+    elif mode == "favorites" and user_id is not None:
+        query = (
+            query.join(Favorite, Favorite.videocircle_id == VideoCircle.id)
+            .where(Favorite.user_id == user_id)
+            .order_by(Favorite.created_at.desc(), Favorite.id.desc())
+        )
     else:
-        query = query.order_by(VideoCircle.created_at.desc())
+        query = query.order_by(VideoCircle.created_at.desc(), VideoCircle.id.desc())
+    query = query.limit(100)
     return list((await session.scalars(query)).all())
 
 
@@ -73,53 +114,49 @@ async def categories(callback: types.CallbackQuery):
 
 
 @router.callback_query(F.data.startswith("category:"))
-async def category_feed(callback: types.CallbackQuery):
+async def category_feed(callback: types.CallbackQuery, state: FSMContext):
     category = callback.data.split(":", 1)[1]
-    async with AsyncSessionLocal() as session:
-        circles = list((await session.scalars(
-            select(VideoCircle)
-            .options(selectinload(VideoCircle.author))
-            .where(VideoCircle.status == "approved", VideoCircle.is_moderated.is_(True), VideoCircle.category == category)
-            .order_by(VideoCircle.created_at.desc())
-        )).all())
-    if not circles:
+    if category not in CATEGORIES:
+        await callback.answer("Категория не найдена", show_alert=True)
+        return
+    shown = await _render_feed(
+        callback.message,
+        callback.from_user.id,
+        "category",
+        0,
+        category=category,
+        state=state,
+        delete_current=True,
+    )
+    if not shown:
         await callback.answer("В этой категории пока нет кружков", show_alert=True)
         return
-    circle = circles[0]
-    try:
-        await callback.message.delete()
-    except Exception:
-        pass
-    author_text = f"@{escape(circle.author.username)}" if circle.author and circle.author.username else "Автор Circle Nova"
-    icon = CATEGORY_ICONS.get(circle.category, "🎲")
-    await callback.message.answer_video_note(
-        video_note=circle.file_id,
-        caption=(
-            f"<b>{icon}  КРУЖОК · {circle.category.upper()}</b>\n"
-            f"━━━━━━━━━━━━━━━━━━\n"
-            f"{escape(circle.description or 'Новый момент от автора')}\n\n"
-            f"👤 {author_text}\n"
-            f"👁 {format_number(circle.views)}  ·  ❤️ {format_number(circle.likes)}"
-        ),
-        reply_markup=feed_keyboard(circle.id, 0),
-    )
     await callback.answer()
 
 
 @router.callback_query(F.data.startswith("feed:"))
-async def show_feed(callback: types.CallbackQuery):
+async def show_feed(callback: types.CallbackQuery, state: FSMContext):
     parts = callback.data.split(":")
-    mode = parts[1] if len(parts) > 1 else "new"
-    index = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
+    action = parts[1] if len(parts) > 1 else "new"
+    if action in {"next", "prev"}:
+        index = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
+        mode = parts[3] if len(parts) > 3 else "new"
+        category = parts[4] if len(parts) > 4 else None
+        index += 1 if action == "next" else -1
+    else:
+        mode = action if action in {"new", "popular"} else "new"
+        category = None
+        index = 0
 
-    if mode == "prev":
-        index = max(0, index - 1)
-        mode = "new"
-    elif mode == "next":
-        index += 1
-        mode = "new"
-
-    shown = await _render_feed(callback.message, callback.from_user.id, mode, index, delete_current=True)
+    shown = await _render_feed(
+        callback.message,
+        callback.from_user.id,
+        mode,
+        index,
+        state=state,
+        category=category,
+        delete_current=True,
+    )
     if not shown:
         await callback.answer("Пока нет опубликованных кружков", show_alert=True)
         return
@@ -127,8 +164,8 @@ async def show_feed(callback: types.CallbackQuery):
 
 
 @router.message(F.text == "👀 Смотреть кружки")
-async def show_feed_from_keyboard(message: types.Message):
-    shown = await _render_feed(message, message.from_user.id, "new", 0)
+async def show_feed_from_keyboard(message: types.Message, state: FSMContext):
+    shown = await _render_feed(message, message.from_user.id, "new", 0, state=state)
     if not shown:
         await message.answer("Пока нет опубликованных кружков. Загляните позже.")
 
@@ -138,15 +175,22 @@ async def _render_feed(
     telegram_id: int,
     mode: str,
     index: int,
+    *,
+    state: FSMContext,
+    category: str | None = None,
     delete_current: bool = False,
 ) -> bool:
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
-        circles = await _get_feed(session, mode)
+        circles = await _get_feed(
+            session,
+            mode,
+            category,
+            user.id if user else None,
+        )
         if not circles:
             return False
-        if index >= len(circles):
-            index = 0
+        index %= len(circles)
         circle = circles[index]
 
         if user:
@@ -177,37 +221,118 @@ async def _render_feed(
                 circle.views += 1
 
             favorite = await session.scalar(select(Favorite).where(Favorite.user_id == user.id, Favorite.videocircle_id == circle.id))
+            user_rating = await session.scalar(
+                select(Rating.value).where(
+                    Rating.user_id == user.id,
+                    Rating.videocircle_id == circle.id,
+                )
+            )
         else:
             favorite = None
+            user_rating = None
         await session.commit()
 
-    if delete_current:
-        try:
-            await message.delete()
-        except Exception:
-            pass
+    await clear_feed_messages(message, state, delete_current=delete_current)
 
-    author_text = f"@{escape(circle.author.username)}" if circle.author and circle.author.username else "Автор Circle Nova"
-    icon = CATEGORY_ICONS.get(circle.category, "🎲")
-    mode_label = "ПОПУЛЯРНОЕ" if mode == "popular" else "НОВИНКИ"
-    caption = (
-        f"<b>{icon}  {mode_label}</b>\n"
-        f"{progress_bar(index + 1, len(circles))}  {index + 1}/{len(circles)}\n"
-        f"━━━━━━━━━━━━━━━━━━\n"
-        f"{escape(circle.description or 'Новый момент от автора')}\n\n"
-        f"👤 {author_text}\n"
-        f"🏷 {circle.category}  ·  👁 {format_number(circle.views)}  ·  ❤️ {format_number(circle.likes)}"
-    )
-    await message.answer_video_note(
-        video_note=circle.file_id,
-        caption=caption,
-        reply_markup=feed_keyboard(circle.id, index, bool(favorite)),
+    await _send_circle_card(
+        message,
+        circle,
+        index=index,
+        total=len(circles),
+        favorite=bool(favorite),
+        mode=mode,
+        category=category,
+        state=state,
+        rating=user_rating or 0,
     )
     return True
 
 
+async def _send_circle_card(
+    message: types.Message,
+    circle: VideoCircle,
+    *,
+    index: int,
+    total: int,
+    favorite: bool,
+    mode: str,
+    category: str | None,
+    state: FSMContext,
+    rating: int = 0,
+) -> None:
+    icon = CATEGORY_ICONS.get(circle.category, "🎲")
+    author_text = (
+        f"@{escape(circle.author.username)}"
+        if circle.author and circle.author.username
+        else "Автор Circle Nova"
+    )
+    mode_label = {
+        "popular": "ПОПУЛЯРНОЕ",
+        "category": f"КАТЕГОРИЯ · {escape(category or circle.category).upper()}",
+        "favorites": "ИЗБРАННОЕ",
+    }.get(mode, "НОВИНКИ")
+    details = (
+        f"<b>{icon}  {mode_label}</b>\n"
+        f"{progress_bar(index + 1, total)}  <b>{index + 1}/{total}</b>\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"{escape(circle.description or 'Новый момент от автора')}\n\n"
+        f"👤 {author_text}\n"
+        f"🏷 {escape(circle.category)}  ·  👁 {format_number(circle.views)}"
+        f"  ·  ❤️ {format_number(circle.likes)}"
+    )
+    video_note = await message.answer_video_note(
+        video_note=circle.file_id,
+        reply_markup=feed_keyboard(
+            circle.id,
+            index,
+            favorite,
+            mode,
+            category,
+            likes=circle.likes,
+            dislikes=circle.dislikes,
+            rating=rating,
+        ),
+    )
+    details_message = await message.answer(
+        details,
+        reply_parameters=types.ReplyParameters(message_id=video_note.message_id),
+        disable_notification=True,
+    )
+    await state.update_data(
+        feed_video_message_id=video_note.message_id,
+        feed_details_message_id=details_message.message_id,
+        feed_index=index,
+        feed_mode=mode,
+        feed_category=category,
+    )
+
+
+async def clear_feed_messages(
+    current_message: types.Message,
+    state: FSMContext,
+    *,
+    delete_current: bool,
+) -> None:
+    data = await state.get_data()
+    message_ids = {
+        value
+        for value in (
+            data.get("feed_video_message_id"),
+            data.get("feed_details_message_id"),
+            current_message.message_id if delete_current else None,
+        )
+        if isinstance(value, int)
+    }
+    for message_id in message_ids:
+        try:
+            await current_message.bot.delete_message(current_message.chat.id, message_id)
+        except TelegramBadRequest:
+            pass
+    await state.update_data(feed_video_message_id=None, feed_details_message_id=None)
+
+
 @router.callback_query(F.data.startswith("rate:"))
-async def rate(callback: types.CallbackQuery):
+async def rate(callback: types.CallbackQuery, state: FSMContext):
     _, value, circle_id, index = callback.data.split(":")
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
@@ -234,11 +359,12 @@ async def rate(callback: types.CallbackQuery):
                 circle.dislikes += 1
         await session.commit()
 
+    await _refresh_card_keyboard(callback, state, circle, rating=new_value)
     await callback.answer("Оценка сохранена")
 
 
 @router.callback_query(F.data.startswith("favorite:"))
-async def favorite(callback: types.CallbackQuery):
+async def favorite(callback: types.CallbackQuery, state: FSMContext):
     _, circle_id, index = callback.data.split(":")
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
@@ -253,7 +379,74 @@ async def favorite(callback: types.CallbackQuery):
             session.add(Favorite(user_id=user.id, videocircle_id=int(circle_id)))
             text = "Добавлено в избранное"
         await session.commit()
+        is_favorite = item is None
+        circle = await session.scalar(
+            select(VideoCircle).where(VideoCircle.id == int(circle_id))
+        )
+        current_rating = await session.scalar(
+            select(Rating.value).where(
+                Rating.user_id == user.id,
+                Rating.videocircle_id == int(circle_id),
+            )
+        )
+    if circle:
+        await _refresh_card_keyboard(
+            callback,
+            state,
+            circle,
+            favorite=is_favorite,
+            rating=current_rating or 0,
+        )
     await callback.answer(text)
+
+
+async def _refresh_card_keyboard(
+    callback: types.CallbackQuery,
+    state: FSMContext,
+    circle: VideoCircle,
+    *,
+    favorite: bool | None = None,
+    rating: int | None = None,
+) -> None:
+    data = await state.get_data()
+    if favorite is None:
+        async with AsyncSessionLocal() as session:
+            user = await session.scalar(
+                select(User).where(User.telegram_id == callback.from_user.id)
+            )
+            favorite = bool(
+                user
+                and await session.scalar(
+                    select(Favorite).where(
+                        Favorite.user_id == user.id,
+                        Favorite.videocircle_id == circle.id,
+                    )
+                )
+            )
+    if rating is None:
+        async with AsyncSessionLocal() as session:
+            user = await session.scalar(
+                select(User).where(User.telegram_id == callback.from_user.id)
+            )
+            rating = await session.scalar(
+                select(Rating.value).where(
+                    Rating.user_id == user.id,
+                    Rating.videocircle_id == circle.id,
+                )
+            ) if user else None
+
+    await callback.message.edit_reply_markup(
+        reply_markup=feed_keyboard(
+            circle.id,
+            int(data.get("feed_index", 0)),
+            favorite,
+            str(data.get("feed_mode", "new")),
+            data.get("feed_category"),
+            likes=circle.likes,
+            dislikes=circle.dislikes,
+            rating=rating or 0,
+        )
+    )
 
 
 @router.callback_query(F.data == "favorites")
@@ -267,7 +460,8 @@ async def favorites(callback: types.CallbackQuery):
 
 
 @router.message(F.text == "⭐ Избранное")
-async def favorites_from_keyboard(message: types.Message):
+async def favorites_from_keyboard(message: types.Message, state: FSMContext):
+    await clear_feed_messages(message, state, delete_current=False)
     keyboard = await _favorites_keyboard(message.from_user.id)
     if keyboard is None:
         await message.answer("⭐ Избранное пока пусто")
@@ -284,7 +478,7 @@ async def _favorites_keyboard(telegram_id: int) -> types.InlineKeyboardMarkup | 
             select(VideoCircle)
             .join(Favorite, Favorite.videocircle_id == VideoCircle.id)
             .where(Favorite.user_id == user.id)
-            .order_by(Favorite.created_at.desc())
+            .order_by(Favorite.created_at.desc(), Favorite.id.desc())
         )).all())
 
     if not circles:
@@ -297,22 +491,31 @@ async def _favorites_keyboard(telegram_id: int) -> types.InlineKeyboardMarkup | 
 
 
 @router.callback_query(F.data.startswith("favorite_open:"))
-async def favorite_open(callback: types.CallbackQuery):
+async def favorite_open(callback: types.CallbackQuery, state: FSMContext):
     circle_id = int(callback.data.split(":", 1)[1])
     async with AsyncSessionLocal() as session:
-        circle = await session.scalar(select(VideoCircle).options(selectinload(VideoCircle.author)).where(VideoCircle.id == circle_id))
-    if not circle:
-        await callback.answer("Кружок не найден", show_alert=True)
+        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        favorite_ids = list((await session.scalars(
+            select(Favorite.videocircle_id)
+            .where(Favorite.user_id == user.id)
+            .order_by(Favorite.created_at.desc(), Favorite.id.desc())
+        )).all()) if user else []
+    if circle_id not in favorite_ids:
+        await callback.answer("Кружок уже удалён из избранного", show_alert=True)
         return
-    try:
-        await callback.message.delete()
-    except Exception:
-        pass
-    await callback.message.answer_video_note(
-        video_note=circle.file_id,
-        caption=escape(circle.description or "Избранный кружок"),
-        reply_markup=feed_keyboard(circle.id, 0),
+    index = favorite_ids.index(circle_id)
+    await clear_feed_messages(callback.message, state, delete_current=True)
+    shown = await _render_feed(
+        callback.message,
+        callback.from_user.id,
+        "favorites",
+        index,
+        state=state,
+        delete_current=False,
     )
+    if not shown:
+        await callback.answer("Избранное пока пусто", show_alert=True)
+        return
     await callback.answer()
 
 

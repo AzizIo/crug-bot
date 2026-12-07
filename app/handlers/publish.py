@@ -27,6 +27,9 @@ async def publish_start(callback: types.CallbackQuery, state: FSMContext):
 
 @router.message(F.text == "➕ Публикация")
 async def publish_from_keyboard(message: types.Message, state: FSMContext):
+    from app.handlers.feed import clear_feed_messages
+
+    await clear_feed_messages(message, state, delete_current=False)
     await state.set_state(PublishCircle.waiting_for_video)
     await message.answer(PUBLISH_PROMPT)
 

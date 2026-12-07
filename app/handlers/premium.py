@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from aiogram import F, Router, types
+from aiogram.fsm.context import FSMContext
 from aiogram.enums import ButtonStyle
 from aiogram.types import LabeledPrice
 from sqlalchemy import select
@@ -56,7 +57,10 @@ async def premium_menu(callback: types.CallbackQuery):
 
 
 @router.message(F.text.in_({"💎 Premium", "💎 Premium активен", "Premium", "Premium активен"}))
-async def premium_from_keyboard(message: types.Message):
+async def premium_from_keyboard(message: types.Message, state: FSMContext):
+    from app.handlers.feed import clear_feed_messages
+
+    await clear_feed_messages(message, state, delete_current=False)
     await message.answer(_premium_text(), reply_markup=_premium_keyboard())
 
 
