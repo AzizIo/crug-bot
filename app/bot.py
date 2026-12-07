@@ -6,6 +6,8 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.storage.redis import RedisStorage
 from dotenv import load_dotenv
 
+from app.utils.premium_emoji import premium_emoji_middleware
+
 load_dotenv()
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
@@ -22,4 +24,5 @@ bot = Bot(
     token=BOT_TOKEN,
     default=DefaultBotProperties(parse_mode=ParseMode.HTML),
 )
+bot.session.middleware.register(premium_emoji_middleware)
 dp = Dispatcher(storage=storage)

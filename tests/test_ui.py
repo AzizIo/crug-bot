@@ -132,3 +132,91 @@ def test_admin_review_keyboards_offer_decisions_and_report_resolution():
     }
     assert {"admin:approve:42", "admin:reject:42"} <= moderation_callbacks
     assert {"admin:remove:42", "admin:dismiss:42"} <= complaint_callbacks
+
+
+def test_premium_emoji_replaces_text_and_adds_keyboard_icons():
+    from app.utils.premium_emoji import EMOJI_IDS, premiumize_markup, premiumize_text
+    from aiogram.types import (
+        InlineKeyboardButton,
+        InlineKeyboardMarkup,
+        KeyboardButton,
+        ReplyKeyboardMarkup,
+    )
+
+    text = premiumize_text("<b>🎬 Лента</b> · ❤️ 12")
+    assert f'<tg-emoji emoji-id="{EMOJI_IDS["🎬"]}">🎬</tg-emoji>' in text
+    assert f'<tg-emoji emoji-id="{EMOJI_IDS["❤️"]}">❤️</tg-emoji>' in text
+
+    markup = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="🏠 Меню", callback_data="menu")
+    ]])
+    updated, changed = premiumize_markup(markup)
+    button = updated.inline_keyboard[0][0]
+    assert changed
+    assert button.text == "Меню"
+    assert button.icon_custom_emoji_id == EMOJI_IDS["🏠"]
+
+    reply_markup = ReplyKeyboardMarkup(keyboard=[[
+        KeyboardButton(text="👀 Смотреть кружки")
+    ]])
+    updated_reply_markup, reply_changed = premiumize_markup(reply_markup)
+    reply_button = updated_reply_markup.keyboard[0][0]
+    assert reply_changed
+    assert reply_button.text == "Смотреть кружки"
+    assert reply_button.icon_custom_emoji_id == EMOJI_IDS["👀"]
+
+
+def test_premium_emoji_middleware_falls_back_when_telegram_rejects_custom_emoji():
+    import asyncio
+    from types import SimpleNamespace
+
+    from aiogram.client.default import DefaultBotProperties
+    from aiogram.enums import ParseMode
+    from aiogram.exceptions import TelegramBadRequest
+    from aiogram.methods import SendMessage
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+    from app.utils.premium_emoji import premium_emoji_middleware
+
+    method = SendMessage(
+        chat_id=1,
+        text="🎬 Лента",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="🏠 Меню", callback_data="menu")
+        ]]),
+    )
+    bot = SimpleNamespace(default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    calls = 0
+
+    async def request(_bot, outgoing_method):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            assert "<tg-emoji" in outgoing_method.text
+            raise TelegramBadRequest(method=outgoing_method, message="custom emoji is not allowed")
+        assert outgoing_method.text == "🎬 Лента"
+        assert outgoing_method.reply_markup.inline_keyboard[0][0].icon_custom_emoji_id is None
+        return "sent"
+
+    assert asyncio.run(premium_emoji_middleware(request, bot, method)) == "sent"
+    assert calls == 2
+
+
+def test_premium_emoji_middleware_strips_icons_from_callback_toasts():
+    import asyncio
+    from types import SimpleNamespace
+
+    from aiogram.client.default import DefaultBotProperties
+    from aiogram.enums import ParseMode
+    from aiogram.methods import AnswerCallbackQuery
+
+    from app.utils.premium_emoji import premium_emoji_middleware
+
+    method = AnswerCallbackQuery(callback_query_id="query-id", text="✅ Готово")
+    bot = SimpleNamespace(default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+
+    async def request(_bot, outgoing_method):
+        assert outgoing_method.text == "Готово"
+        return "sent"
+
+    assert asyncio.run(premium_emoji_middleware(request, bot, method)) == "sent"

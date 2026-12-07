@@ -55,11 +55,11 @@ def main_menu(is_premium: bool = False) -> ReplyKeyboardMarkup:
             ],
             [
                 KeyboardButton(text="⭐ Избранное"),
-                KeyboardButton(text="➕ Публикация", style=ButtonStyle.SUCCESS),
+                KeyboardButton(text="📹 Публикация", style=ButtonStyle.SUCCESS),
             ],
             [
                 KeyboardButton(text="🎁 Бонус", style=ButtonStyle.SUCCESS),
-                KeyboardButton(text="☰ Ещё"),
+                KeyboardButton(text="✨ Ещё"),
             ],
         ],
         resize_keyboard=True,

@@ -21,10 +21,10 @@ def _premium_text() -> str:
         "━━━━━━━━━━━━━━━━━━\n\n"
         "<b>Без лимита</b> — вся коллекция кружков\n"
         "<b>×2</b> — ежедневные награды\n"
-        "<b>💠 Diamond</b> — особый профильный статус\n"
+        "<b>💎 Diamond</b> — особый профильный статус\n"
         "<b>🚀 Priority</b> — ускоренная публикация\n\n"
         "<i>Поддержите Circle Nova и откройте больше возможностей.</i>\n\n"
-        "Выберите тариф 👇"
+        "Выберите тариф ➡️"
     )
 
 
@@ -56,7 +56,12 @@ async def premium_menu(callback: types.CallbackQuery):
     await callback.answer()
 
 
-@router.message(F.text.in_({"💎 Premium", "💎 Premium активен", "Premium", "Premium активен"}))
+@router.message(F.text.in_({
+    "💎 Premium",
+    "💎 Premium активен",
+    "Premium",
+    "Premium активен",
+}))
 async def premium_from_keyboard(message: types.Message, state: FSMContext):
     from app.handlers.feed import clear_feed_messages
 

@@ -11,7 +11,7 @@ from sqlalchemy import select
 router = Router(name="publish")
 
 PUBLISH_PROMPT = (
-    "<b>➕ СОЗДАТЬ КРУЖОК</b>\n"
+    "<b>🎬 СОЗДАТЬ КРУЖОК</b>\n"
     "━━━━━━━━━━━━━━━━━━\n\n"
     "Отправьте видеокружок прямо в этот чат. Длительность Telegram-кружка не должна превышать 60 секунд."
 )
@@ -24,7 +24,7 @@ async def publish_start(callback: types.CallbackQuery, state: FSMContext):
     await callback.answer()
 
 
-@router.message(F.text == "➕ Публикация")
+@router.message(F.text.in_({"➕ Публикация", "📹 Публикация", "Публикация"}))
 async def publish_from_keyboard(message: types.Message, state: FSMContext):
     from app.handlers.feed import clear_feed_messages
 

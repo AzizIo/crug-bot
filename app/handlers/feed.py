@@ -27,7 +27,7 @@ def feed_keyboard(
     dislikes: int = 0,
     rating: int = 0,
 ) -> types.InlineKeyboardMarkup:
-    heart = "💛 В избранном" if favorite else "🤍 Избранное"
+    heart = "❤️ В избранном" if favorite else "❤️ Избранное"
     like_text = f"❤️ {format_number(likes)}" if rating != 1 else f"❤️ {format_number(likes)} · Вы"
     dislike_text = f"👎 {format_number(dislikes)}" if rating != -1 else f"👎 {format_number(dislikes)} · Вы"
     return types.InlineKeyboardMarkup(inline_keyboard=[
@@ -118,7 +118,7 @@ async def show_feed(callback: types.CallbackQuery, state: FSMContext):
     await callback.answer()
 
 
-@router.message(F.text == "👀 Смотреть кружки")
+@router.message(F.text.in_({"👀 Смотреть кружки", "Смотреть кружки"}))
 async def show_feed_from_keyboard(message: types.Message, state: FSMContext):
     shown = await _render_feed(message, message.from_user.id, "new", 0, state=state)
     if not shown:
@@ -413,7 +413,7 @@ async def favorites(callback: types.CallbackQuery):
     await callback.answer()
 
 
-@router.message(F.text == "⭐ Избранное")
+@router.message(F.text.in_({"⭐ Избранное", "Избранное"}))
 async def favorites_from_keyboard(message: types.Message, state: FSMContext):
     await clear_feed_messages(message, state, delete_current=False)
     keyboard = await _favorites_keyboard(message.from_user.id)

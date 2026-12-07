@@ -31,7 +31,7 @@ def _admin_ids() -> set[int]:
 
 def _admin_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🧑 Пользователи", callback_data="admin:users", style=ButtonStyle.PRIMARY)],
+        [InlineKeyboardButton(text="👤 Пользователи", callback_data="admin:users", style=ButtonStyle.PRIMARY)],
         [InlineKeyboardButton(text="🎬 Модерация", callback_data="admin:moderation", style=ButtonStyle.PRIMARY)],
         [InlineKeyboardButton(text="⚠️ Жалобы", callback_data="admin:complaints", style=ButtonStyle.DANGER)],
         [InlineKeyboardButton(text="📊 Аналитика", callback_data="admin:stats", style=ButtonStyle.PRIMARY)],
@@ -159,7 +159,7 @@ async def admin_callbacks(callback: CallbackQuery):
                 f"📊 <b>Аналитика</b>\n\n"
                 f"👥 Пользователей: <b>{users or 0}</b>\n"
                 f"🎬 Всего кружков: <b>{circles or 0}</b>\n"
-                f"🧾 На модерации: <b>{pending or 0}</b>\n"
+                f"📝 На модерации: <b>{pending or 0}</b>\n"
                 f"⚠️ Открытых жалоб: <b>{complaints or 0}</b>"
             )
         elif data == "admin:users":
@@ -170,7 +170,7 @@ async def admin_callbacks(callback: CallbackQuery):
             users = list((await session.scalars(
                 select(User).order_by(User.created_at.desc()).limit(10)
             )).all())
-            text = f"🧑 <b>Пользователи</b>\n\nВсего: <b>{total or 0}</b>\nЗаблокировано: <b>{blocked or 0}</b>"
+            text = f"👤 <b>Пользователи</b>\n\nВсего: <b>{total or 0}</b>\nЗаблокировано: <b>{blocked or 0}</b>"
             rows = []
             for user in users:
                 state = "🔓 Разблокировать" if user.is_blocked else "🔒 Заблокировать"
@@ -224,7 +224,7 @@ async def _show_pending_queue(callback: CallbackQuery) -> None:
     if not circles:
         text = "✅ Нет кружков для модерации."
     else:
-        text = "<b>🧾 Кружки на проверку</b>\nВыберите кружок, чтобы посмотреть видео и данные автора."
+        text = "<b>📝 Кружки на проверку</b>\nВыберите кружок, чтобы посмотреть видео и данные автора."
     await callback.message.edit_text(text, reply_markup=_queue_keyboard(circles, action="review"))
     await callback.answer()
 

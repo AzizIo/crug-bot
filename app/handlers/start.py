@@ -18,7 +18,7 @@ WELCOME = (
     "<b>Смотрите.</b> Открывайте крутые видеокружки.\n"
     "<b>Создавайте.</b> Публикуйте свои истории.\n"
     "<b>Развивайтесь.</b> Получайте награды за популярность.\n\n"
-    "Выберите раздел ниже 👇"
+    "Выберите раздел ниже ➡️"
 )
 
 
@@ -65,7 +65,7 @@ async def open_more(callback: types.CallbackQuery):
     await callback.answer()
 
 
-@router.message(F.text == "☰ Ещё")
+@router.message(F.text.in_({"☰ Ещё", "✨ Ещё", "Ещё"}))
 async def open_more_from_keyboard(message: types.Message, state: FSMContext):
     await _clear_feed(message, state)
     await message.answer(
@@ -92,7 +92,7 @@ async def _profile_text(telegram_id: int) -> str | None:
     premium = "💎 ACTIVE" if user.is_premium else "○ Стандарт"
     xp_needed = user.level * 100
     text = (
-        f"<b>◉ ЛИЧНЫЙ ПРОФИЛЬ</b>\n"
+        f"<b>👤 ЛИЧНЫЙ ПРОФИЛЬ</b>\n"
         f"━━━━━━━━━━━━━━━━━━\n"
         f"<b>{escape(user.full_name or 'Автор Circle Nova')}</b>"
         f"{' · @' + escape(user.username) if user.username else ''}\n"
@@ -118,7 +118,7 @@ async def profile(callback: types.CallbackQuery):
     await callback.answer()
 
 
-@router.message(F.text == "👤 Профиль")
+@router.message(F.text.in_({"👤 Профиль", "Профиль"}))
 async def profile_from_keyboard(message: types.Message, state: FSMContext):
     await _clear_feed(message, state)
     text = await _profile_text(message.from_user.id)
@@ -164,7 +164,7 @@ async def claim_daily(callback: types.CallbackQuery):
     await callback.answer()
 
 
-@router.message(F.text == "🎁 Бонус")
+@router.message(F.text.in_({"🎁 Бонус", "Бонус"}))
 async def claim_daily_from_keyboard(message: types.Message, state: FSMContext):
     await _clear_feed(message, state)
     try:
