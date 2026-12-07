@@ -1,0 +1,32 @@
+from aiogram.enums import ButtonStyle
+
+from app.utils.ui import format_number, main_menu, premium_button, progress_bar
+
+
+def test_format_number():
+    assert format_number(999) == "999"
+    assert format_number(1500) == "1.5K"
+    assert format_number(2_000_000) == "2M"
+
+
+def test_progress_bar():
+    assert progress_bar(1, 4, 4) == "▓░░░"
+    assert progress_bar(4, 4, 4) == "▓▓▓▓"
+
+
+def test_main_menu_has_premium_button():
+    keyboard = main_menu(is_premium=True)
+    buttons = [button for row in keyboard.inline_keyboard for button in row]
+    labels = [button.text for button in buttons]
+    assert "▶  Смотреть ленту" in labels
+    assert "💎 PREMIUM АКТИВЕН" in labels
+    premium = next(button for button in buttons if button.callback_data == "premium")
+    assert premium.style == ButtonStyle.SUCCESS
+    assert premium.icon_custom_emoji_id is None
+
+
+def test_premium_button_uses_configured_emoji(monkeypatch):
+    monkeypatch.setenv("PREMIUM_EMOJI_ID", "valid-emoji-id")
+    button = premium_button("Premium", "premium")
+    assert button.icon_custom_emoji_id == "valid-emoji-id"
+    assert button.style == ButtonStyle.SUCCESS
