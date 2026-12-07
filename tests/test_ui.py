@@ -528,3 +528,146 @@ def test_admin_circle_delete_removes_from_feed_without_dropping_history(monkeypa
     assert session_calls == ["close_reports", "commit"]
     assert "удалён из ленты" in callback.answer_text
     assert "удалён из ленты" in callback.message.response[0]
+
+
+def test_sponsor_membership_requires_every_configured_channel(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from aiogram.enums import ChatMemberStatus
+
+    from app.services import sponsors
+
+    channels = [
+        SimpleNamespace(id=1, chat_id="@one"),
+        SimpleNamespace(id=2, chat_id="@two"),
+    ]
+
+    class Result:
+        def all(self):
+            return channels
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalars(self, _query):
+            return Result()
+
+    calls = []
+
+    class Bot:
+        async def get_chat_member(self, chat_id, user_id):
+            calls.append((chat_id, user_id))
+            status = ChatMemberStatus.MEMBER if chat_id == "@one" else ChatMemberStatus.LEFT
+            return SimpleNamespace(status=status, is_member=False)
+
+    sponsors.invalidate_sponsor_cache()
+    monkeypatch.setattr(sponsors, "AsyncSessionLocal", Session)
+    subscribed, loaded_channels = asyncio.run(
+        sponsors.check_sponsor_membership(Bot(), 321, force=True)
+    )
+    assert not subscribed
+    assert loaded_channels == channels
+    assert calls == [("@one", 321), ("@two", 321)]
+
+
+def test_sponsor_restricted_status_requires_is_member_flag():
+    from types import SimpleNamespace
+
+    from aiogram.enums import ChatMemberStatus
+
+    from app.services.sponsors import is_sponsor_member
+
+    assert is_sponsor_member(SimpleNamespace(
+        status=ChatMemberStatus.RESTRICTED,
+        is_member=True,
+    ))
+    assert not is_sponsor_member(SimpleNamespace(
+        status=ChatMemberStatus.RESTRICTED,
+        is_member=False,
+    ))
+    assert not is_sponsor_member(SimpleNamespace(status=ChatMemberStatus.LEFT))
+
+
+def test_admin_campaign_preview_and_delivery_counts_failures(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from aiogram.exceptions import TelegramForbiddenError
+
+    from app.handlers import admin as admin_handlers
+    from app.handlers.states import AdminCampaign
+
+    recipients = [101, 102, 103]
+
+    class Result:
+        def all(self):
+            return recipients
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalars(self, _query):
+            return Result()
+
+    monkeypatch.setattr(admin_handlers, "AsyncSessionLocal", Session)
+
+    class State:
+        async def get_state(self):
+            return AdminCampaign.confirming.state
+
+        async def get_data(self):
+            return {
+                "campaign_type": "ad",
+                "content": "<Не HTML>",
+                "button_url": "https://example.com",
+            }
+
+        async def clear(self):
+            self.cleared = True
+
+    class Progress:
+        text = ""
+
+        async def edit_text(self, text, **_kwargs):
+            self.text = text
+
+    class Bot:
+        sent = []
+        campaign_texts = []
+
+        async def send_message(self, chat_id, text, **kwargs):
+            if kwargs.get("parse_mode") is None:
+                self.progress = Progress()
+                return self.progress
+            self.sent.append(chat_id)
+            self.campaign_texts.append(text)
+            if chat_id == 102:
+                raise TelegramForbiddenError(method=None, message="blocked")
+
+    class Callback:
+        from_user = SimpleNamespace(id=900)
+        bot = Bot()
+        answer_text = None
+
+        async def answer(self, text):
+            self.answer_text = text
+
+    callback = Callback()
+    state = State()
+    asyncio.run(admin_handlers._send_admin_campaign(callback, state))
+
+    assert state.cleared
+    assert callback.answer_text == "Отправка началась"
+    assert callback.bot.sent == recipients
+    assert "📢 <b>Реклама</b>" in callback.bot.campaign_texts[0]
+    assert "&lt;Не HTML&gt;" in callback.bot.campaign_texts[0]
+    assert "Готово. Доставлено: 2 из 3. Не удалось: 1." == callback.bot.progress.text

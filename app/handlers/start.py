@@ -3,10 +3,16 @@ from html import escape
 from aiogram import F, Router, types
 from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
+from sqlalchemy import select
 
 from app.db import AsyncSessionLocal
 from app.services.users import get_or_create_user
 from app.services.economy import daily_reward
+from app.services.sponsors import (
+    SponsorCheckUnavailable,
+    check_sponsor_membership,
+    sponsor_keyboard,
+)
 from app.utils.ui import LOGO, NAME, back_menu, main_menu, more_menu
 
 router = Router(name="start")
@@ -36,7 +42,62 @@ async def cmd_start(message: types.Message, state: FSMContext):
         user = await get_or_create_user(session, message.from_user, referrer_id)
         await session.commit()
 
+    try:
+        is_subscribed, sponsors = await check_sponsor_membership(
+            message.bot,
+            message.from_user.id,
+            force=True,
+        )
+    except SponsorCheckUnavailable:
+        await message.answer(
+            "Не удалось проверить подписку. Попробуйте позже или сообщите администратору."
+        )
+        return
+    if not is_subscribed:
+        await message.answer(
+            "Чтобы пользоваться ботом, подпишитесь на каналы спонсоров и нажмите «Проверить подписку».",
+            reply_markup=sponsor_keyboard(sponsors),
+        )
+        return
+
     await message.answer(WELCOME, reply_markup=main_menu(user.is_premium))
+
+
+@router.callback_query(F.data == "sponsors:check")
+async def check_required_sponsors(callback: types.CallbackQuery):
+    try:
+        is_subscribed, sponsors = await check_sponsor_membership(
+            callback.bot,
+            callback.from_user.id,
+            force=True,
+        )
+    except SponsorCheckUnavailable:
+        await callback.answer(
+            "Не удалось проверить. Бот должен быть администратором каналов.",
+            show_alert=True,
+        )
+        return
+    if not is_subscribed:
+        await callback.answer("Подписка пока не найдена", show_alert=True)
+        await callback.message.edit_text(
+            "Подпишитесь на все каналы спонсоров и проверьте ещё раз.",
+            reply_markup=sponsor_keyboard(sponsors),
+        )
+        return
+
+    async with AsyncSessionLocal() as session:
+        from app.models.user import User
+
+        user = await session.scalar(
+            select(User).where(User.telegram_id == callback.from_user.id)
+        )
+    await callback.message.edit_text("✅ Подписка подтверждена.")
+    await callback.bot.send_message(
+        callback.from_user.id,
+        WELCOME,
+        reply_markup=main_menu(bool(user and user.is_premium)),
+    )
+    await callback.answer()
 
 
 @router.callback_query(F.data == "menu")

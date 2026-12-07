@@ -1,13 +1,25 @@
+import os
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 from aiogram import BaseMiddleware
 from aiogram.types import CallbackQuery, Message, TelegramObject
+from aiogram.exceptions import TelegramAPIError
 from sqlalchemy import select
 
 from app.db import AsyncSessionLocal
-from app.handlers.states import AdminBulkAddCircles, PublishCircle
+from app.handlers.states import (
+    AdminBulkAddCircles,
+    AdminCampaign,
+    AdminSponsor,
+    PublishCircle,
+)
 from app.models.user import User
+from app.services.sponsors import (
+    SponsorCheckUnavailable,
+    check_sponsor_membership,
+    sponsor_keyboard,
+)
 
 
 _PUBLISH_NAVIGATION_LABELS = {
@@ -47,6 +59,15 @@ class PublishNavigationMiddleware(BaseMiddleware):
         ) or (
             active_state == AdminBulkAddCircles.waiting_for_video.state
             and self._is_admin_navigation(event)
+        ) or (
+            active_state
+            in {
+                AdminCampaign.waiting_for_content.state,
+                AdminCampaign.waiting_for_button_url.state,
+                AdminCampaign.confirming.state,
+                AdminSponsor.waiting_for_channel.state,
+            }
+            and self._is_admin_flow_navigation(event, active_state)
         )
         if state and should_clear:
             await state.clear()
@@ -68,9 +89,27 @@ class PublishNavigationMiddleware(BaseMiddleware):
     def _is_admin_navigation(event: TelegramObject) -> bool:
         if isinstance(event, Message):
             text = (event.text or "").strip()
-            return text.startswith("/") or text in _PUBLISH_NAVIGATION_LABELS
+            return (text.startswith("/") and text != "/skip") or text in _PUBLISH_NAVIGATION_LABELS
         if isinstance(event, CallbackQuery):
             return (event.data or "").startswith("admin:")
+        return False
+
+    @staticmethod
+    def _is_admin_flow_navigation(event: TelegramObject, active_state: str) -> bool:
+        if isinstance(event, Message):
+            text = (event.text or "").strip()
+            return (
+                (text.startswith("/") and text != "/skip")
+                or text in _PUBLISH_NAVIGATION_LABELS
+            )
+        if isinstance(event, CallbackQuery):
+            data = event.data or ""
+            if active_state.startswith("AdminCampaign:") and data in {
+                "admin:campaign_send",
+                "admin:campaign_cancel",
+            }:
+                return False
+            return data.startswith("admin:")
         return False
 
 
@@ -92,3 +131,63 @@ class BlockedUserMiddleware(BaseMiddleware):
                         await event.answer("⛔ Ваш аккаунт заблокирован администрацией.")
                     return None
         return await handler(event, data)
+
+
+class RequiredSponsorsMiddleware(BaseMiddleware):
+    async def __call__(
+        self,
+        handler: Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]],
+        event: TelegramObject,
+        data: dict[str, Any],
+    ) -> Any:
+        telegram_user = getattr(event, "from_user", None)
+        if not telegram_user or telegram_user.id in self._admin_ids():
+            return await handler(event, data)
+        if self._is_allowed_entry(event):
+            return await handler(event, data)
+
+        try:
+            is_subscribed, sponsors = await check_sponsor_membership(
+                event.bot,
+                telegram_user.id,
+            )
+        except SponsorCheckUnavailable:
+            await self._notify_unavailable(event)
+            return None
+
+        if is_subscribed:
+            return await handler(event, data)
+
+        markup = sponsor_keyboard(sponsors)
+        text = "Чтобы пользоваться ботом, подпишитесь на каналы спонсоров и нажмите «Проверить подписку»."
+        if isinstance(event, Message):
+            await event.answer(text, reply_markup=markup)
+        elif isinstance(event, CallbackQuery):
+            await event.answer("Сначала подпишитесь на каналы спонсоров", show_alert=True)
+            await event.bot.send_message(telegram_user.id, text, reply_markup=markup)
+        return None
+
+    @staticmethod
+    def _admin_ids() -> set[int]:
+        raw = os.getenv("ADMIN_IDS", "")
+        return {int(item.strip()) for item in raw.split(",") if item.strip().isdigit()}
+
+    @staticmethod
+    def _is_allowed_entry(event: TelegramObject) -> bool:
+        if isinstance(event, Message):
+            parts = (event.text or "").split(maxsplit=1)
+            return bool(parts) and parts[0].split("@", 1)[0] == "/start"
+        if isinstance(event, CallbackQuery):
+            return event.data == "sponsors:check"
+        return False
+
+    @staticmethod
+    async def _notify_unavailable(event: TelegramObject) -> None:
+        text = (
+            "Сейчас не получается проверить подписку. Попробуйте позже. "
+            "Администратор должен добавить бота в каналы спонсоров."
+        )
+        if isinstance(event, Message):
+            await event.answer(text)
+        elif isinstance(event, CallbackQuery):
+            await event.answer("Не удалось проверить подписку. Попробуйте позже.", show_alert=True)

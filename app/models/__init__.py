@@ -8,8 +8,9 @@ from .complaint import Complaint
 from .rating import Rating
 from .viewrecord import ViewRecord
 from .payment import Payment
+from .sponsor import SponsorChannel
 
 __all__ = [
     "Base", "User", "VideoCircle", "Transaction", "PremiumSubscription",
-    "Favorite", "Complaint", "Rating", "ViewRecord", "Payment",
+    "Favorite", "Complaint", "Rating", "ViewRecord", "Payment", "SponsorChannel",
 ]

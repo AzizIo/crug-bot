@@ -1,10 +1,20 @@
+import asyncio
 import logging
 import os
 from html import escape
+from urllib.parse import urlsplit
 
 from aiogram import F, Router
 from aiogram.enums import ButtonStyle
-from aiogram.exceptions import TelegramForbiddenError
+from aiogram.enums import ChatMemberStatus, ParseMode
+from aiogram.exceptions import (
+    TelegramAPIError,
+    TelegramBadRequest,
+    TelegramForbiddenError,
+    TelegramNetworkError,
+    TelegramRetryAfter,
+    TelegramServerError,
+)
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import (
@@ -17,11 +27,13 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import selectinload
 
 from app.db import AsyncSessionLocal
-from app.handlers.states import AdminBulkAddCircles
+from app.handlers.states import AdminBulkAddCircles, AdminCampaign, AdminSponsor
 from app.models.complaint import Complaint
+from app.models.sponsor import SponsorChannel
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.services.users import get_or_create_user
+from app.services.sponsors import invalidate_sponsor_cache
 
 logger = logging.getLogger(__name__)
 router = Router(name="admin")
@@ -35,6 +47,11 @@ def _admin_ids() -> set[int]:
 def _admin_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="👤 Пользователи", callback_data="admin:users", style=ButtonStyle.PRIMARY)],
+        [
+            InlineKeyboardButton(text="📨 Рассылка", callback_data="admin:broadcast", style=ButtonStyle.PRIMARY),
+            InlineKeyboardButton(text="📢 Реклама", callback_data="admin:ad", style=ButtonStyle.SUCCESS),
+        ],
+        [InlineKeyboardButton(text="🤝 Каналы спонсоров", callback_data="admin:sponsors", style=ButtonStyle.PRIMARY)],
         [
             InlineKeyboardButton(text="➕ Добавить кружки", callback_data="admin:add_circles", style=ButtonStyle.SUCCESS),
             InlineKeyboardButton(text="🗑 Удалить кружки", callback_data="admin:delete_circles", style=ButtonStyle.DANGER),
@@ -173,6 +190,29 @@ def _admin_delete_confirm_keyboard(circle_id: int) -> InlineKeyboardMarkup:
     ])
 
 
+def _campaign_confirmation_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✅ Отправить всем", callback_data="admin:campaign_send", style=ButtonStyle.SUCCESS)],
+        [InlineKeyboardButton(text="❌ Отмена", callback_data="admin:campaign_cancel", style=ButtonStyle.DANGER)],
+    ])
+
+
+def _sponsor_admin_keyboard(sponsors: list[SponsorChannel]) -> InlineKeyboardMarkup:
+    rows = [
+        [InlineKeyboardButton(
+            text=f"🗑 Удалить: {sponsor.title}",
+            callback_data=f"admin:sponsor_remove:{sponsor.id}",
+            style=ButtonStyle.DANGER,
+        )]
+        for sponsor in sponsors
+    ]
+    rows.extend([
+        [InlineKeyboardButton(text="➕ Добавить канал", callback_data="admin:sponsor_add", style=ButtonStyle.SUCCESS)],
+        [InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")],
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 @router.message(Command("admin"))
 async def admin(message: Message):
     if message.from_user.id not in _admin_ids():
@@ -202,6 +242,50 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
             reply_markup=_admin_bulk_add_keyboard(),
         )
         await callback.answer()
+        return
+    if data in {"admin:broadcast", "admin:ad"}:
+        campaign_type = "ad" if data == "admin:ad" else "broadcast"
+        await state.set_data({"campaign_type": campaign_type})
+        await state.set_state(AdminCampaign.waiting_for_content)
+        prompt = (
+            "Пришлите рекламный текст. После предпросмотра можно добавить кнопку со ссылкой."
+            if campaign_type == "ad"
+            else "Пришлите текст рассылки. Перед отправкой бот покажет предпросмотр."
+        )
+        await callback.message.edit_text(
+            f"<b>{'Новая реклама' if campaign_type == 'ad' else 'Новая рассылка'}</b>\n"
+            f"{prompt}\n\nДля отмены отправьте /admin."
+        )
+        await callback.answer()
+        return
+    if data == "admin:campaign_send":
+        await _send_admin_campaign(callback, state)
+        return
+    if data == "admin:campaign_cancel":
+        await state.clear()
+        await callback.message.edit_text(
+            "Отправка отменена.",
+            reply_markup=_admin_keyboard(),
+        )
+        await callback.answer()
+        return
+    if data == "admin:sponsors":
+        await state.clear()
+        await _show_sponsor_channels(callback)
+        return
+    if data == "admin:sponsor_add":
+        await state.set_state(AdminSponsor.waiting_for_channel)
+        await callback.message.edit_text(
+            "<b>Добавление спонсорского канала</b>\n"
+            "Отправьте строку в формате:\n"
+            "<code>@channel | https://t.me/channel | Название</code>\n\n"
+            "Перед добавлением сделайте бота администратором канала."
+        )
+        await callback.answer()
+        return
+    if data.startswith("admin:sponsor_remove:"):
+        await state.clear()
+        await _remove_sponsor_channel(callback, data.rsplit(":", 1)[1])
         return
     if data == "admin:bulk_done":
         await state.clear()
@@ -329,6 +413,299 @@ async def _toggle_admin_user_block(callback: CallbackQuery, user_id_text: str) -
         f"Пользователь {telegram_id} {'заблокирован' if blocked else 'разблокирован'}"
     )
     await _show_admin_users(callback, answer_callback=False)
+
+
+@router.message(AdminCampaign.waiting_for_content, F.text)
+async def receive_campaign_content(message: Message, state: FSMContext) -> None:
+    if message.from_user.id not in _admin_ids():
+        await state.clear()
+        await message.answer("⛔ Доступ запрещён.")
+        return
+    content = (message.text or "").strip()
+    if not content:
+        await message.answer("Текст не должен быть пустым.")
+        return
+    if len(content) > 4000:
+        await message.answer("Слишком длинный текст. Максимум — 4000 символов.")
+        return
+    campaign_type = (await state.get_data()).get("campaign_type")
+    await state.update_data(content=content, button_url=None)
+    if campaign_type == "ad":
+        await state.set_state(AdminCampaign.waiting_for_button_url)
+        await message.answer(
+            "Пришлите ссылку для кнопки или отправьте /skip, чтобы пропустить."
+        )
+        return
+    await _show_campaign_preview(message, state)
+
+
+@router.message(AdminCampaign.waiting_for_content)
+async def require_campaign_text(message: Message) -> None:
+    await message.answer("Для рассылки отправьте текстовое сообщение.")
+
+
+@router.message(AdminCampaign.waiting_for_button_url, F.text)
+async def receive_campaign_button_url(message: Message, state: FSMContext) -> None:
+    if message.from_user.id not in _admin_ids():
+        await state.clear()
+        await message.answer("⛔ Доступ запрещён.")
+        return
+    raw_url = (message.text or "").strip()
+    if raw_url == "/skip":
+        await state.update_data(button_url=None)
+        await _show_campaign_preview(message, state)
+        return
+    parsed_url = urlsplit(raw_url)
+    if (
+        parsed_url.scheme not in {"https", "http"}
+        or not parsed_url.netloc
+        or len(raw_url) > 512
+    ):
+        await message.answer("Нужна корректная ссылка, начинающаяся с https:// или http://, либо /skip.")
+        return
+    await state.update_data(button_url=raw_url)
+    await _show_campaign_preview(message, state)
+
+
+@router.message(AdminCampaign.waiting_for_button_url)
+async def require_campaign_button_url(message: Message) -> None:
+    await message.answer("Отправьте ссылку текстом или /skip.")
+
+
+@router.message(AdminCampaign.confirming)
+async def remind_campaign_confirmation(message: Message) -> None:
+    await message.answer("Предпросмотр готов. Отправьте или отмените кампанию кнопками выше.")
+
+
+async def _show_campaign_preview(message: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    content = data.get("content")
+    if not isinstance(content, str) or not content:
+        await state.clear()
+        await message.answer("Черновик не найден. Начните создание кампании заново через /admin.")
+        return
+    is_ad = data.get("campaign_type") == "ad"
+    preview = (
+        f"📢 <b>Реклама</b>\n\n{escape(content)}"
+        if is_ad
+        else escape(content)
+    )
+    button_url = data.get("button_url")
+    markup = None
+    if isinstance(button_url, str):
+        markup = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="Подробнее", url=button_url)
+        ]])
+    await message.answer(preview, parse_mode=ParseMode.HTML, reply_markup=markup)
+    await state.set_state(AdminCampaign.confirming)
+    await message.answer(
+        f"Предпросмотр {'рекламы' if is_ad else 'рассылки'}. "
+        "Отправить всем активным пользователям?",
+        reply_markup=_campaign_confirmation_keyboard(),
+    )
+
+
+async def _send_admin_campaign(
+    callback: CallbackQuery,
+    state: FSMContext,
+) -> None:
+    data = await state.get_data()
+    content = data.get("content")
+    campaign_type = data.get("campaign_type")
+    button_url = data.get("button_url")
+    if (
+        await state.get_state() != AdminCampaign.confirming.state
+        or not isinstance(content, str)
+        or campaign_type not in {"broadcast", "ad"}
+    ):
+        await callback.answer("Черновик не найден. Создайте кампанию заново.", show_alert=True)
+        await state.clear()
+        return
+
+    text = (
+        f"📢 <b>Реклама</b>\n\n{escape(content)}"
+        if campaign_type == "ad"
+        else escape(content)
+    )
+    markup = None
+    if isinstance(button_url, str):
+        markup = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="Подробнее", url=button_url)
+        ]])
+
+    async with AsyncSessionLocal() as session:
+        recipients = list((await session.scalars(
+            select(User.telegram_id)
+            .where(User.is_blocked.is_(False))
+            .order_by(User.id)
+        )).all())
+    await state.clear()
+    await callback.answer("Отправка началась")
+    progress = await callback.bot.send_message(
+        callback.from_user.id,
+        f"Отправляю {'рекламу' if campaign_type == 'ad' else 'рассылку'}: 0/{len(recipients)}",
+        parse_mode=None,
+    )
+
+    sent = 0
+    failed = 0
+    for index, telegram_id in enumerate(recipients, start=1):
+        attempts = 0
+        while True:
+            try:
+                await callback.bot.send_message(
+                    telegram_id,
+                    text,
+                    parse_mode=ParseMode.HTML,
+                    reply_markup=markup,
+                )
+                sent += 1
+                break
+            except TelegramRetryAfter as exc:
+                await asyncio.sleep(exc.retry_after + 0.1)
+            except TelegramForbiddenError:
+                failed += 1
+                break
+            except TelegramBadRequest as exc:
+                logger.warning("Campaign delivery rejected for one recipient: %s", exc.message)
+                failed += 1
+                break
+            except TelegramNetworkError as exc:
+                attempts += 1
+                if attempts >= 3:
+                    logger.warning("Campaign delivery failed after retries: %s", exc)
+                    failed += 1
+                    break
+                await asyncio.sleep(attempts)
+            except TelegramServerError as exc:
+                attempts += 1
+                if attempts >= 3:
+                    logger.warning("Campaign server error after retries: %s", exc)
+                    failed += 1
+                    break
+                await asyncio.sleep(attempts)
+
+        if index % 100 == 0:
+            await progress.edit_text(
+                f"Отправка: {index}/{len(recipients)} · доставлено {sent} · ошибок {failed}",
+                parse_mode=None,
+            )
+        await asyncio.sleep(0.05)
+
+    await progress.edit_text(
+        f"Готово. Доставлено: {sent} из {len(recipients)}. Не удалось: {failed}.",
+        parse_mode=None,
+    )
+
+
+async def _show_sponsor_channels(
+    callback: CallbackQuery,
+    *,
+    answer_callback: bool = True,
+) -> None:
+    async with AsyncSessionLocal() as session:
+        sponsors = list((await session.scalars(
+            select(SponsorChannel).order_by(SponsorChannel.id)
+        )).all())
+    names = "\n".join(f"• {escape(sponsor.title)}" for sponsor in sponsors)
+    text = (
+        "<b>Каналы обязательной подписки</b>\n"
+        f"{names}\n\n"
+        "Пользователи должны подписаться на все каналы. "
+        "Бот должен быть администратором каждого канала."
+        if sponsors
+        else "Каналы спонсоров не настроены. Обязательная подписка выключена."
+    )
+    await callback.message.edit_text(text, reply_markup=_sponsor_admin_keyboard(sponsors))
+    if answer_callback:
+        await callback.answer()
+
+
+@router.message(AdminSponsor.waiting_for_channel, F.text)
+async def receive_sponsor_channel(message: Message, state: FSMContext) -> None:
+    if message.from_user.id not in _admin_ids():
+        await state.clear()
+        await message.answer("⛔ Доступ запрещён.")
+        return
+    parts = [part.strip() for part in (message.text or "").split("|", 2)]
+    if len(parts) != 3:
+        await message.answer("Формат: <code>@channel | https://t.me/channel | Название</code>")
+        return
+    chat_id, invite_url, title = parts
+    parsed_url = urlsplit(invite_url)
+    if (
+        not title
+        or len(title) > 128
+        or len(chat_id) > 128
+        or not (
+            chat_id.startswith("@")
+            or (chat_id.startswith("-") and chat_id[1:].isdigit())
+            or chat_id.isdigit()
+        )
+        or parsed_url.scheme not in {"https", "http"}
+        or not parsed_url.netloc
+        or len(invite_url) > 512
+    ):
+        await message.answer("Проверьте chat_id, ссылку и название. Нужен формат из примера.")
+        return
+
+    try:
+        bot_user = await message.bot.get_me()
+        bot_member = await message.bot.get_chat_member(chat_id, bot_user.id)
+    except TelegramAPIError:
+        await message.answer(
+            "Не удалось проверить канал. Проверьте chat_id и права бота, затем повторите."
+        )
+        return
+    if bot_member.status not in {ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.CREATOR}:
+        await message.answer("Сначала назначьте бота администратором этого канала.")
+        return
+
+    async with AsyncSessionLocal() as session:
+        sponsors = list((await session.scalars(
+            select(SponsorChannel).order_by(SponsorChannel.id)
+        )).all())
+        if len(sponsors) >= 10:
+            await message.answer("Можно добавить не более 10 каналов.")
+            return
+        if any(sponsor.chat_id == chat_id for sponsor in sponsors):
+            await message.answer("Этот канал уже добавлен.")
+            return
+        session.add(SponsorChannel(
+            chat_id=chat_id,
+            invite_url=invite_url,
+            title=title,
+        ))
+        await session.commit()
+    invalidate_sponsor_cache()
+    await state.clear()
+    await message.answer("Канал добавлен в обязательную подписку.", reply_markup=_admin_keyboard())
+
+
+@router.message(AdminSponsor.waiting_for_channel)
+async def require_sponsor_channel_text(message: Message) -> None:
+    await message.answer("Отправьте данные канала одной текстовой строкой.")
+
+
+async def _remove_sponsor_channel(
+    callback: CallbackQuery,
+    sponsor_id_text: str,
+) -> None:
+    if not sponsor_id_text.isdigit():
+        await callback.answer("Некорректный канал", show_alert=True)
+        return
+    async with AsyncSessionLocal() as session:
+        sponsor = await session.scalar(
+            select(SponsorChannel).where(SponsorChannel.id == int(sponsor_id_text))
+        )
+        if not sponsor:
+            await callback.answer("Канал не найден", show_alert=True)
+            return
+        await session.delete(sponsor)
+        await session.commit()
+    invalidate_sponsor_cache()
+    await callback.answer("Канал удалён из обязательной подписки")
+    await _show_sponsor_channels(callback, answer_callback=False)
 
 
 @router.message(AdminBulkAddCircles.waiting_for_video, F.video_note)
