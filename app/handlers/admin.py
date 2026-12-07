@@ -347,13 +347,10 @@ def _circle_details(circle: VideoCircle, heading: str) -> str:
         if circle.author and circle.author.username
         else ""
     )
-    description = escape(circle.description or "Описание отсутствует")
     return (
         f"<b>🎬 {heading}</b>\n"
         f"Кружок: <code>#{circle.id}</code>\n"
-        f"Автор: {author_name}{author_username}\n"
-        f"Категория: {escape(circle.category)}\n"
-        f"Описание: {description}"
+        f"Автор: {author_name}{author_username}"
     )
 
 

@@ -13,7 +13,7 @@ from app.models.rating import Rating
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.models.viewrecord import ViewRecord
-from app.utils.ui import CATEGORIES, CATEGORY_ICONS, format_number, progress_bar
+from app.utils.ui import format_number, progress_bar
 
 router = Router(name="feed")
 
@@ -23,7 +23,6 @@ def feed_keyboard(
     index: int,
     favorite: bool = False,
     mode: str = "new",
-    category: str | None = None,
     likes: int = 0,
     dislikes: int = 0,
     rating: int = 0,
@@ -31,7 +30,6 @@ def feed_keyboard(
     heart = "💛 В избранном" if favorite else "🤍 Избранное"
     like_text = f"❤️ {format_number(likes)}" if rating != 1 else f"❤️ {format_number(likes)} · Вы"
     dislike_text = f"👎 {format_number(dislikes)}" if rating != -1 else f"👎 {format_number(dislikes)} · Вы"
-    context = f":{mode}:{category}" if mode == "category" and category else f":{mode}"
     return types.InlineKeyboardMarkup(inline_keyboard=[
         [
             types.InlineKeyboardButton(
@@ -56,12 +54,12 @@ def feed_keyboard(
         [
             types.InlineKeyboardButton(
                 text="◀️",
-                callback_data=f"feed:prev:{index}{context}",
+                callback_data=f"feed:prev:{index}:{mode}",
                 style=ButtonStyle.PRIMARY,
             ),
             types.InlineKeyboardButton(
                 text="Следующий  ▶️",
-                callback_data=f"feed:next:{index}{context}",
+                callback_data=f"feed:next:{index}:{mode}",
                 style=ButtonStyle.PRIMARY,
             ),
         ],
@@ -72,7 +70,6 @@ def feed_keyboard(
 async def _get_feed(
     session,
     mode: str,
-    category: str | None = None,
     user_id: int | None = None,
 ):
     query = (
@@ -82,9 +79,6 @@ async def _get_feed(
     )
     if mode == "popular":
         query = query.order_by(VideoCircle.views.desc(), VideoCircle.likes.desc())
-    elif mode == "category":
-        query = query.where(VideoCircle.category == category)
-        query = query.order_by(VideoCircle.created_at.desc(), VideoCircle.id.desc())
     elif mode == "favorites" and user_id is not None:
         query = (
             query.join(Favorite, Favorite.videocircle_id == VideoCircle.id)
@@ -97,55 +91,17 @@ async def _get_feed(
     return list((await session.scalars(query)).all())
 
 
-@router.callback_query(F.data == "categories")
-async def categories(callback: types.CallbackQuery):
-    keyboard = types.InlineKeyboardMarkup(inline_keyboard=[
-        [
-            types.InlineKeyboardButton(
-                text=f"{CATEGORY_ICONS[name]}  {name}",
-                callback_data=f"category:{name}",
-                style=ButtonStyle.PRIMARY,
-            )
-        ]
-        for name in CATEGORIES
-    ] + [[types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")]])
-    await callback.message.edit_text("🏷 <b>Категории</b>", reply_markup=keyboard)
-    await callback.answer()
-
-
-@router.callback_query(F.data.startswith("category:"))
-async def category_feed(callback: types.CallbackQuery, state: FSMContext):
-    category = callback.data.split(":", 1)[1]
-    if category not in CATEGORIES:
-        await callback.answer("Категория не найдена", show_alert=True)
-        return
-    shown = await _render_feed(
-        callback.message,
-        callback.from_user.id,
-        "category",
-        0,
-        category=category,
-        state=state,
-        delete_current=True,
-    )
-    if not shown:
-        await callback.answer("В этой категории пока нет кружков", show_alert=True)
-        return
-    await callback.answer()
-
-
 @router.callback_query(F.data.startswith("feed:"))
 async def show_feed(callback: types.CallbackQuery, state: FSMContext):
     parts = callback.data.split(":")
     action = parts[1] if len(parts) > 1 else "new"
     if action in {"next", "prev"}:
         index = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
-        mode = parts[3] if len(parts) > 3 else "new"
-        category = parts[4] if len(parts) > 4 else None
+        requested_mode = parts[3] if len(parts) > 3 else "new"
+        mode = requested_mode if requested_mode in {"new", "popular", "favorites"} else "new"
         index += 1 if action == "next" else -1
     else:
         mode = action if action in {"new", "popular"} else "new"
-        category = None
         index = 0
 
     shown = await _render_feed(
@@ -154,7 +110,6 @@ async def show_feed(callback: types.CallbackQuery, state: FSMContext):
         mode,
         index,
         state=state,
-        category=category,
         delete_current=True,
     )
     if not shown:
@@ -177,7 +132,6 @@ async def _render_feed(
     index: int,
     *,
     state: FSMContext,
-    category: str | None = None,
     delete_current: bool = False,
 ) -> bool:
     async with AsyncSessionLocal() as session:
@@ -185,7 +139,6 @@ async def _render_feed(
         circles = await _get_feed(
             session,
             mode,
-            category,
             user.id if user else None,
         )
         if not circles:
@@ -241,7 +194,6 @@ async def _render_feed(
         total=len(circles),
         favorite=bool(favorite),
         mode=mode,
-        category=category,
         state=state,
         rating=user_rating or 0,
     )
@@ -256,11 +208,9 @@ async def _send_circle_card(
     total: int,
     favorite: bool,
     mode: str,
-    category: str | None,
     state: FSMContext,
     rating: int = 0,
 ) -> None:
-    icon = CATEGORY_ICONS.get(circle.category, "🎲")
     author_text = (
         f"@{escape(circle.author.username)}"
         if circle.author and circle.author.username
@@ -268,18 +218,9 @@ async def _send_circle_card(
     )
     mode_label = {
         "popular": "ПОПУЛЯРНОЕ",
-        "category": f"КАТЕГОРИЯ · {escape(category or circle.category).upper()}",
         "favorites": "ИЗБРАННОЕ",
     }.get(mode, "НОВИНКИ")
-    details = (
-        f"<b>{icon}  {mode_label}</b>\n"
-        f"{progress_bar(index + 1, total)}  <b>{index + 1}/{total}</b>\n"
-        f"━━━━━━━━━━━━━━━━━━\n"
-        f"{escape(circle.description or 'Новый момент от автора')}\n\n"
-        f"👤 {author_text}\n"
-        f"🏷 {escape(circle.category)}  ·  👁 {format_number(circle.views)}"
-        f"  ·  ❤️ {format_number(circle.likes)}"
-    )
+    details = _feed_details(circle, index, total, mode_label, author_text)
     video_note = await message.answer_video_note(
         video_note=circle.file_id,
         reply_markup=feed_keyboard(
@@ -287,7 +228,6 @@ async def _send_circle_card(
             index,
             favorite,
             mode,
-            category,
             likes=circle.likes,
             dislikes=circle.dislikes,
             rating=rating,
@@ -303,7 +243,22 @@ async def _send_circle_card(
         feed_details_message_id=details_message.message_id,
         feed_index=index,
         feed_mode=mode,
-        feed_category=category,
+    )
+
+
+def _feed_details(
+    circle: VideoCircle,
+    index: int,
+    total: int,
+    mode_label: str,
+    author_text: str,
+) -> str:
+    return (
+        f"<b>{mode_label}</b>\n"
+        f"{progress_bar(index + 1, total)}  <b>{index + 1}/{total}</b>\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"👤 {author_text}\n"
+        f"👁 {format_number(circle.views)}  ·  ❤️ {format_number(circle.likes)}"
     )
 
 
@@ -441,7 +396,6 @@ async def _refresh_card_keyboard(
             int(data.get("feed_index", 0)),
             favorite,
             str(data.get("feed_mode", "new")),
-            data.get("feed_category"),
             likes=circle.likes,
             dislikes=circle.dislikes,
             rating=rating or 0,
@@ -485,7 +439,7 @@ async def _favorites_keyboard(telegram_id: int) -> types.InlineKeyboardMarkup | 
         return
 
     return types.InlineKeyboardMarkup(inline_keyboard=[
-        [types.InlineKeyboardButton(text=f"{CATEGORY_ICONS.get(c.category, '🎲')}  {c.category}  ·  ❤️ {format_number(c.likes)}", callback_data=f"favorite_open:{c.id}")]
+        [types.InlineKeyboardButton(text=f"🎬 Кружок #{c.id}  ·  ❤️ {format_number(c.likes)}", callback_data=f"favorite_open:{c.id}")]
         for c in circles[:20]
     ] + [[types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")]])
 

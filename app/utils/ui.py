@@ -11,17 +11,6 @@ from aiogram.types import (
 
 LOGO = "🎬"
 NAME = "Circle Nova"
-CATEGORIES = ["Юмор", "Обучение", "Музыка", "Спорт", "Life", "Разное"]
-CATEGORY_ICONS = {
-    "Юмор": "😄",
-    "Обучение": "🧠",
-    "Музыка": "🎵",
-    "Спорт": "🏆",
-    "Life": "✨",
-    "Разное": "🎲",
-}
-
-
 def premium_button(text: str, callback_data: str) -> InlineKeyboardButton:
     emoji_id = os.getenv("PREMIUM_EMOJI_ID", "").strip()
     return InlineKeyboardButton(
@@ -81,10 +70,7 @@ def main_menu(is_premium: bool = False) -> ReplyKeyboardMarkup:
 
 def more_menu() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(text="🔥  Популярное", callback_data="feed:popular", style=ButtonStyle.PRIMARY),
-            InlineKeyboardButton(text="🏷  Категории", callback_data="categories", style=ButtonStyle.PRIMARY),
-        ],
+        [InlineKeyboardButton(text="🔥  Популярное", callback_data="feed:popular", style=ButtonStyle.PRIMARY)],
         [InlineKeyboardButton(text="🔗  Пригласить друга", callback_data="referral")],
         [InlineKeyboardButton(text="⌂  Главное меню", callback_data="menu")],
     ])

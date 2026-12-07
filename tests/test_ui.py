@@ -36,7 +36,8 @@ def test_more_menu_exposes_secondary_actions():
         for row in keyboard.inline_keyboard
         for button in row
     ]
-    assert {"feed:popular", "categories", "referral", "menu"} <= set(callbacks)
+    assert {"feed:popular", "referral", "menu"} <= set(callbacks)
+    assert "categories" not in callbacks
 
 
 def test_premium_button_uses_configured_emoji(monkeypatch):
@@ -53,19 +54,48 @@ def test_premium_button_uses_configured_emoji(monkeypatch):
     assert keyboard_button.icon_custom_emoji_id == "valid-emoji-id"
 
 
-def test_feed_keyboard_preserves_mode_and_category_within_telegram_limit():
+def test_feed_keyboard_preserves_mode_within_telegram_limit():
     from app.handlers.feed import feed_keyboard
-    from app.utils.ui import CATEGORIES
 
-    for category in CATEGORIES:
-        keyboard = feed_keyboard(987654321, 99, mode="category", category=category)
-        callbacks = [
-            button.callback_data
-            for row in keyboard.inline_keyboard
-            for button in row
-        ]
-        assert f"feed:next:99:category:{category}" in callbacks
-        assert all(len(callback.encode("utf-8")) <= 64 for callback in callbacks)
+    keyboard = feed_keyboard(987654321, 99, mode="popular")
+    callbacks = [
+        button.callback_data
+        for row in keyboard.inline_keyboard
+        for button in row
+    ]
+    assert "feed:next:99:popular" in callbacks
+    assert all(len(callback.encode("utf-8")) <= 64 for callback in callbacks)
+
+
+def test_circle_card_details_hide_description_and_category():
+    from app.handlers.feed import _feed_details
+    from app.models.videocircle import VideoCircle
+
+    circle = VideoCircle(
+        id=1,
+        description="Подпись, которую нельзя показывать",
+        category="Спорт",
+        views=12,
+        likes=3,
+    )
+    details = _feed_details(circle, 0, 1, "НОВИНКИ", "Автор Circle Nova")
+    assert "Подпись, которую нельзя показывать" not in details
+    assert "Спорт" not in details
+    assert "Автор Circle Nova" in details
+
+
+def test_admin_circle_details_hide_description_and_category():
+    from app.handlers.admin import _circle_details
+    from app.models.videocircle import VideoCircle
+
+    circle = VideoCircle(
+        id=1,
+        description="Служебное старое описание",
+        category="Старая категория",
+    )
+    details = _circle_details(circle, "ПРОВЕРКА ПУБЛИКАЦИИ")
+    assert "Служебное старое описание" not in details
+    assert "Старая категория" not in details
 
 
 def test_complaint_reasons_are_available_and_callback_data_fits_telegram_limit():
