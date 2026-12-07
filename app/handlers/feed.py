@@ -79,10 +79,6 @@ def feed_keyboard(
             types.InlineKeyboardButton(text="🔥 Популярные", callback_data="feed:popular"),
         ],
         [
-            types.InlineKeyboardButton(text="📂 Категории", callback_data="feed:categories"),
-            types.InlineKeyboardButton(text="🔎 Поиск", callback_data="feed:search"),
-        ],
-        [
             types.InlineKeyboardButton(
                 text="◀️",
                 callback_data=f"feed:prev:{index}:{mode}",
@@ -123,10 +119,6 @@ def _feed_mode_is_valid(mode: str) -> bool:
 def _feed_browse_keyboard() -> types.InlineKeyboardMarkup:
     return types.InlineKeyboardMarkup(inline_keyboard=[
         [
-            types.InlineKeyboardButton(text="📂 Категории", callback_data="feed:categories"),
-            types.InlineKeyboardButton(text="🔎 Поиск", callback_data="feed:search"),
-        ],
-        [
             types.InlineKeyboardButton(text="🆕 Новые", callback_data="feed:new"),
             types.InlineKeyboardButton(text="🔥 Популярные", callback_data="feed:popular"),
         ],
@@ -157,10 +149,6 @@ def _paid_preview_keyboard(circle_id: int, index: int, mode: str) -> types.Inlin
                 callback_data=f"feed:next:{index}:{mode}",
                 style=ButtonStyle.PRIMARY,
             ),
-        ],
-        [
-            types.InlineKeyboardButton(text="📂 Категории", callback_data="feed:categories"),
-            types.InlineKeyboardButton(text="🔎 Поиск", callback_data="feed:search"),
         ],
         [types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")],
     ])
@@ -366,7 +354,7 @@ async def show_feed(callback: types.CallbackQuery, state: FSMContext):
     action = parts[1] if len(parts) > 1 else "new"
     navigation_action = None
     reset_session = True
-    allow_seen = False
+    allow_seen = action in {"new", "popular", "refresh"}
     if action in {"next", "prev"}:
         index = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
         requested_mode = parts[3] if len(parts) > 3 else "new"
@@ -482,6 +470,7 @@ async def show_feed_from_keyboard(message: types.Message, state: FSMContext):
         0,
         state=state,
         reset_session=True,
+        allow_seen=True,
     )
     if not shown:
         await message.answer(

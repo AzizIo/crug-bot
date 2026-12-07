@@ -9,6 +9,7 @@ from sqlalchemy.dialects import postgresql
 from app.handlers.feed import (
     _get_feed,
     _feed_exhausted_keyboard,
+    _feed_browse_keyboard,
     _random_feed_candidate,
     _record_unique_view,
     _render_feed,
@@ -314,7 +315,8 @@ def test_popular_feed_orders_in_database_and_keeps_navigation_modes():
         for button in row
     ]
     assert "feed:next:0:category_animals" in callbacks
-    assert "feed:search" in callbacks
+    assert "feed:search" not in callbacks
+    assert "feed:categories" not in callbacks
     assert all(len(value.encode("utf-8")) <= 64 for value in callbacks)
 
 
@@ -416,7 +418,7 @@ def test_admin_feed_does_not_exclude_admin_authored_publications(monkeypatch):
     ("is_admin", "author_id"),
     [(False, 90), (True, 12)],
 )
-def test_feed_entry_with_only_viewed_publications_offers_refresh(
+def test_feed_entry_with_only_viewed_publications_replays_video_without_reward(
     monkeypatch,
     is_admin,
     author_id,
@@ -433,15 +435,26 @@ def test_feed_entry_with_only_viewed_publications_offers_refresh(
 
     asyncio.run(show_feed_from_keyboard(message, state))
 
-    assert message.video_notes == []
-    refresh_callbacks = [
-        button.callback_data
-        for row in message.texts[-1][1]["reply_markup"].inline_keyboard
-        for button in row
-    ]
-    assert "feed:refresh:new" in refresh_callbacks
+    assert message.video_notes[-1]["video_note"] == "file-10"
     assert database.view_insert_count == 0
     assert database.viewed == {10}
+
+
+def test_feed_keyboard_is_minimal_without_category_or_search_choices():
+    callbacks = [
+        button.callback_data
+        for row in feed_keyboard(10, 0).inline_keyboard
+        for button in row
+    ]
+    browse_callbacks = [
+        button.callback_data
+        for row in _feed_browse_keyboard().inline_keyboard
+        for button in row
+    ]
+    assert "feed:categories" not in callbacks + browse_callbacks
+    assert "feed:search" not in callbacks + browse_callbacks
+    assert "rate:like:10:0" in callbacks
+    assert "rate:dislike:10:0" in callbacks
 
 
 def test_admin_can_watch_own_bulk_uploaded_publication(monkeypatch):
