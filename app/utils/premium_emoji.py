@@ -94,6 +94,12 @@ _BUTTON_TEXT = {
     "❤️": " лайков",
     "👎": " оценок",
 }
+_BUTTON_FALLBACK_TEXT = {
+    "◀️": "Назад",
+    "⬅️": "Назад",
+    "➡️": "Далее",
+    "▶️": "Далее",
+}
 
 
 def premiumize_text(text: str) -> str:
@@ -144,7 +150,10 @@ def premiumize_markup(markup: Any) -> tuple[Any, bool]:
 
             cleaned_text = _EMOJI_PATTERN.sub(replace, text)
             if cleaned_text != text:
-                button.text = cleaned_text.strip()
+                button.text = (
+                    cleaned_text.strip()
+                    or _BUTTON_FALLBACK_TEXT.get(first.group(), text)
+                )
                 changed = True
     return updated, changed
 

@@ -194,6 +194,22 @@ def test_premium_emoji_replaces_text_and_adds_keyboard_icons():
     assert reply_button.icon_custom_emoji_id == EMOJI_IDS["👀"]
 
 
+def test_premiumized_feed_keyboard_never_has_empty_button_text():
+    from app.handlers.feed import feed_keyboard
+    from app.utils.premium_emoji import premiumize_markup
+
+    updated, changed = premiumize_markup(feed_keyboard(42, 0))
+
+    assert changed
+    buttons = [
+        button
+        for row in updated.inline_keyboard
+        for button in row
+    ]
+    assert all(button.text.strip() for button in buttons)
+    assert updated.inline_keyboard[3][0].text == "Назад"
+
+
 def test_premium_emoji_middleware_falls_back_when_telegram_rejects_custom_emoji():
     import asyncio
     from types import SimpleNamespace
