@@ -170,6 +170,10 @@ async def test_existing_admin_callback_dispatches_preview_actions(monkeypatch):
 @pytest.mark.asyncio
 async def test_legacy_moderation_route_locks_publication_and_writes_same_audit_log(monkeypatch):
     monkeypatch.setenv("ADMIN_IDS", "42")
+    monkeypatch.setattr(
+        "app.services.users.reward_referrer_for_first_publication",
+        AsyncMock(return_value=False),
+    )
     circle = _circle()
 
     class LegacySession:

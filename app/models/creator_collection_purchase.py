@@ -8,7 +8,7 @@ class CreatorCollectionPurchase(Base):
     __tablename__ = "creator_collection_purchases"
     __table_args__ = (
         CheckConstraint(
-            "amount > 0 AND creator_amount >= 0 AND commission_amount >= 0 "
+            "amount >= 0 AND creator_amount >= 0 AND commission_amount >= 0 "
             "AND creator_amount + commission_amount = amount",
             name="ck_collection_purchase_amounts",
         ),

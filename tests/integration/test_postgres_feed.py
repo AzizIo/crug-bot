@@ -1,12 +1,35 @@
 import asyncio
 import os
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import func, select, text
 
 from app.handlers.admin_preview import apply_preview_action
 from app.handlers.feed import _get_feed, _record_unique_view
-from app.models import AdminActionLog, User, VideoCircle, ViewRecord
+from app.models import (
+    AdminActionLog,
+    AdvertisingTask,
+    CreatorCollectionPurchase,
+    CreatorProfile,
+    FirstPurchaseBonusGrant,
+    FirstPurchaseCampaign,
+    Payment,
+    ProfileModerationDecision,
+    Transaction,
+    User,
+    VideoCircle,
+    ViewRecord,
+)
+from app.services.marketplace import (
+    profile_is_public,
+    purchase_collection,
+    set_profile_moderation,
+    submit_profile_for_moderation,
+)
+from app.services.economy import apply_first_purchase_bonus
+from app.services.retention import complete_advertising_task
+from app.services.users import reward_referrer_for_first_publication
 
 
 @pytest.mark.asyncio
@@ -196,3 +219,360 @@ async def test_feed_random_key_migration_backfilled_rows_and_indexes(pg_db):
         "ix_videocircles_popular_feed",
         "ix_videocircles_recent_feed",
     }.issubset(indexes)
+
+
+@pytest.mark.asyncio
+async def test_free_collection_purchase_records_snapshot_without_balance_changes(pg_db):
+    author_id = await pg_db.create_user()
+    buyer_id = await pg_db.create_user(balance=50)
+    circle_ids = [
+        await pg_db.create_circle(author_id),
+        await pg_db.create_circle(author_id),
+    ]
+
+    async with pg_db.sessions.begin() as session:
+        session.add(CreatorProfile(
+            user_id=author_id,
+            nickname="Test Author",
+            description="",
+            moderation_status="approved",
+            collection_price=0,
+        ))
+
+    async with pg_db.sessions.begin() as session:
+        buyer = await session.get(User, buyer_id)
+        purchase, purchased_ids, created = await purchase_collection(
+            session,
+            buyer,
+            author_id,
+        )
+        assert created is True
+        assert purchase.amount == 0
+        assert set(purchased_ids) == set(circle_ids)
+
+    async with pg_db.sessions() as session:
+        buyer = await session.get(User, buyer_id)
+        author = await session.get(User, author_id)
+        purchase_count = await session.scalar(
+            select(func.count(CreatorCollectionPurchase.id)).where(
+                CreatorCollectionPurchase.buyer_id == buyer_id,
+                CreatorCollectionPurchase.author_id == author_id,
+            )
+        )
+    assert buyer.balance == 50
+    assert author.balance == 0
+    assert purchase_count == 1
+
+
+@pytest.mark.asyncio
+async def test_opposing_collection_purchases_lock_users_in_consistent_order(pg_db):
+    first_user_id = await pg_db.create_user(balance=100)
+    second_user_id = await pg_db.create_user(balance=100)
+    await pg_db.create_circle(first_user_id)
+    await pg_db.create_circle(second_user_id)
+    async with pg_db.sessions.begin() as session:
+        session.add_all([
+            CreatorProfile(
+                user_id=first_user_id,
+                nickname="First Author",
+                description="",
+                moderation_status="approved",
+                collection_price=10,
+            ),
+            CreatorProfile(
+                user_id=second_user_id,
+                nickname="Second Author",
+                description="",
+                moderation_status="approved",
+                collection_price=10,
+            ),
+        ])
+
+    start_together = asyncio.Barrier(2)
+
+    async def buy_collection(buyer_id, author_id):
+        async with pg_db.sessions.begin() as session:
+            buyer = await session.get(User, buyer_id)
+            await start_together.wait()
+            purchase, _, created = await purchase_collection(
+                session,
+                buyer,
+                author_id,
+            )
+            return purchase.id, created
+
+    outcomes = await asyncio.wait_for(
+        asyncio.gather(
+            buy_collection(first_user_id, second_user_id),
+            buy_collection(second_user_id, first_user_id),
+        ),
+        timeout=5,
+    )
+    assert all(created for _, created in outcomes)
+
+
+@pytest.mark.asyncio
+async def test_collection_purchase_charges_once_and_splits_commission(pg_db):
+    author_id = await pg_db.create_user()
+    buyer_id = await pg_db.create_user(balance=200)
+    circle_id = await pg_db.create_circle(author_id)
+    async with pg_db.sessions.begin() as session:
+        session.add(CreatorProfile(
+            user_id=author_id,
+            nickname="Commission Author",
+            description="",
+            moderation_status="approved",
+            collection_price=100,
+        ))
+
+    async with pg_db.sessions.begin() as session:
+        buyer = await session.get(User, buyer_id)
+        purchase, ids, created = await purchase_collection(session, buyer, author_id)
+        assert created is True
+        assert purchase.amount == 100
+        assert purchase.creator_amount == 80
+        assert purchase.commission_amount == 20
+        assert ids == [circle_id]
+
+    async with pg_db.sessions.begin() as session:
+        buyer = await session.get(User, buyer_id)
+        purchase, ids, created = await purchase_collection(session, buyer, author_id)
+        assert created is False
+        assert purchase.amount == 100
+        assert ids == [circle_id]
+
+    async with pg_db.sessions() as session:
+        buyer = await session.get(User, buyer_id)
+        author = await session.get(User, author_id)
+        sales_count = await session.scalar(
+            select(func.count(Transaction.id)).where(
+                Transaction.user_id == author_id,
+                Transaction.type == "collection_sale",
+            )
+        )
+    assert buyer.balance == 100
+    assert author.balance == 80
+    assert sales_count == 1
+
+
+@pytest.mark.asyncio
+async def test_profile_edits_stay_pending_until_approval(pg_db):
+    owner_id = await pg_db.create_user()
+    admin_id = await pg_db.create_user()
+
+    async with pg_db.sessions.begin() as session:
+        profile = CreatorProfile(
+            user_id=owner_id,
+            nickname="Approved Name",
+            description="Approved description",
+            moderation_status="approved",
+            has_approved_version=True,
+        )
+        session.add(profile)
+        await session.flush()
+        profile_id = profile.id
+
+    async with pg_db.sessions.begin() as session:
+        profile = await session.get(CreatorProfile, profile_id)
+        await submit_profile_for_moderation(
+            session,
+            profile,
+            nickname="Pending Name",
+            description="Pending description",
+        )
+        assert profile.nickname == "Approved Name"
+        assert profile.description == "Approved description"
+        assert profile.moderation_status == "pending"
+        assert profile.has_approved_version is True
+        assert profile_is_public(profile) is True
+
+    async with pg_db.sessions.begin() as session:
+        profile = await session.get(CreatorProfile, profile_id)
+        await set_profile_moderation(
+            session,
+            profile,
+            "approved",
+            actor_id=admin_id,
+        )
+        assert profile.nickname == "Pending Name"
+        assert profile.description == "Pending description"
+        assert profile.pending_nickname is None
+
+    async with pg_db.sessions() as session:
+        decision_count = await session.scalar(
+            select(func.count(ProfileModerationDecision.id)).where(
+                ProfileModerationDecision.profile_id == profile_id,
+            )
+        )
+    assert decision_count == 2
+
+
+@pytest.mark.asyncio
+async def test_advertising_task_requires_verified_channel_membership(pg_db):
+    user_id = await pg_db.create_user(balance=0)
+    async with pg_db.sessions.begin() as session:
+        session.add(AdvertisingTask(
+            code=f"pg-task-{user_id}",
+            title="PostgreSQL task",
+            description="Membership verification test",
+            url="https://t.me/example",
+            channel_id="@example",
+            reward_kind="cc",
+            reward_amount=5,
+            is_active=True,
+        ))
+
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        with pytest.raises(ValueError, match="подписку"):
+            await complete_advertising_task(session, user, f"pg-task-{user_id}")
+
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        task, created = await complete_advertising_task(
+            session,
+            user,
+            f"pg-task-{user_id}",
+            membership_verified=True,
+        )
+        assert task.reward_amount == 5
+        assert created is True
+        assert user.balance == 5
+
+
+@pytest.mark.asyncio
+async def test_referral_reward_is_paid_once_after_first_approved_publication(
+    pg_db,
+    monkeypatch,
+):
+    monkeypatch.setenv("REFERRAL_BONUS_CC", "30")
+    referrer_id = await pg_db.create_user()
+    referred_id = await pg_db.create_user(referrer_id=referrer_id)
+
+    async with pg_db.sessions.begin() as session:
+        assert await reward_referrer_for_first_publication(session, referred_id) is True
+
+    async with pg_db.sessions.begin() as session:
+        assert await reward_referrer_for_first_publication(session, referred_id) is False
+
+    async with pg_db.sessions() as session:
+        referrer = await session.get(User, referrer_id)
+        referred = await session.get(User, referred_id)
+        referral_transactions = await session.scalar(
+            select(func.count()).select_from(Transaction).where(
+                Transaction.user_id == referrer_id,
+                Transaction.type == "referral",
+            )
+        )
+    assert referrer.balance == 30
+    assert referred.referral_rewarded_at is not None
+    assert referral_transactions == 1
+
+
+@pytest.mark.asyncio
+async def test_first_purchase_campaign_is_time_limited_and_granted_once(pg_db):
+    user_id = await pg_db.create_user()
+    charge_id = f"campaign-test-{user_id}"
+    now = datetime.now(timezone.utc)
+    async with pg_db.sessions.begin() as session:
+        campaign = FirstPurchaseCampaign(
+            percent=50,
+            duration_hours=24,
+            started_at=now,
+            expires_at=now + timedelta(hours=24),
+            is_active=True,
+        )
+        session.add_all([
+            campaign,
+            Payment(
+                user_id=user_id,
+                telegram_charge_id=charge_id,
+                stars=100,
+                kind="currency_pack",
+                payload="coins:small",
+                status="completed",
+            ),
+        ])
+        await session.flush()
+        campaign_id = campaign.id
+
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        result = await apply_first_purchase_bonus(
+            session,
+            user,
+            100,
+            f"stars-pack-first:{charge_id}",
+        )
+        assert result["applied"] is True
+        assert result["bonus"] == 50
+
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        result = await apply_first_purchase_bonus(
+            session,
+            user,
+            100,
+            f"stars-pack-first:{charge_id}",
+        )
+        campaign = await session.get(FirstPurchaseCampaign, campaign_id)
+        campaign.is_active = False
+        assert result["applied"] is False
+        assert result["bonus"] == 50
+
+    async with pg_db.sessions() as session:
+        user = await session.get(User, user_id)
+        grants = await session.scalar(
+            select(func.count(FirstPurchaseBonusGrant.id)).where(
+                FirstPurchaseBonusGrant.user_id == user_id,
+            )
+        )
+    assert user.balance == 50
+    assert grants == 1
+
+
+@pytest.mark.asyncio
+async def test_expired_first_purchase_campaign_does_not_grant_bonus(pg_db):
+    user_id = await pg_db.create_user()
+    charge_id = f"expired-campaign-{user_id}"
+    now = datetime.now(timezone.utc)
+    async with pg_db.sessions.begin() as session:
+        campaign = FirstPurchaseCampaign(
+            percent=50,
+            duration_hours=24,
+            started_at=now - timedelta(days=2),
+            expires_at=now - timedelta(days=1),
+            is_active=True,
+        )
+        session.add_all([
+            campaign,
+            Payment(
+                user_id=user_id,
+                telegram_charge_id=charge_id,
+                stars=100,
+                kind="currency_pack",
+                payload="coins:small",
+                status="completed",
+            ),
+        ])
+
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        result = await apply_first_purchase_bonus(
+            session,
+            user,
+            100,
+            f"stars-pack-first:{charge_id}",
+        )
+        assert result["applied"] is False
+        assert result["bonus"] == 0
+
+    async with pg_db.sessions() as session:
+        user = await session.get(User, user_id)
+        grant_count = await session.scalar(
+            select(func.count(FirstPurchaseBonusGrant.id)).where(
+                FirstPurchaseBonusGrant.user_id == user_id,
+            )
+        )
+    assert user.balance == 0
+    assert grant_count == 0

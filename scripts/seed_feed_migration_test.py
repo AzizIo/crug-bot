@@ -14,9 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
-
-from app.models import User
+from sqlalchemy.ext.asyncio import create_async_engine
 
 
 def parse_args():
@@ -55,18 +53,19 @@ async def seed(database_url: str, rows: int) -> None:
             if has_random_key:
                 raise RuntimeError("random_key already exists; refusing to seed a legacy schema.")
 
-        sessions = async_sessionmaker(engine, expire_on_commit=False)
-        async with sessions.begin() as session:
-            author = User(
-                telegram_id=time.time_ns(),
-                username="migration-benchmark",
-                full_name="Migration benchmark author",
-                role="user",
-                is_blocked=False,
+        async with engine.begin() as connection:
+            author_id = await connection.scalar(
+                text(
+                    "INSERT INTO users ("
+                    "telegram_id, username, full_name, is_premium, premium_until, "
+                    "balance, xp, level, daily_streak, last_daily_at, referrer_id, role, is_blocked"
+                    ") VALUES ("
+                    ":telegram_id, 'migration-benchmark', 'Migration benchmark author', "
+                    "false, NULL, 0, 0, 1, 0, NULL, NULL, 'user', false"
+                    ") RETURNING id"
+                ),
+                {"telegram_id": time.time_ns()},
             )
-            session.add(author)
-            await session.flush()
-            author_id = author.id
 
         async with engine.begin() as connection:
             result = await connection.execute(
