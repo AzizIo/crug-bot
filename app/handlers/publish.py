@@ -1,74 +1,55 @@
+from html import escape
+
 from aiogram import F, Router, types
 from aiogram.fsm.context import FSMContext
 from sqlalchemy import select
 
 from app.db import AsyncSessionLocal
-from app.handlers.states import PublishCircle, PublishCustomPrice
+from app.handlers.states import PublishCircle
+from app.models.content_category import ContentCategory
 from app.models.user import User
 from app.models.videocircle import VideoCircle
-from app.utils.ui import back_menu
 from app.services.marketplace import get_or_create_profile
+from app.utils.ui import back_menu
 
 router = Router(name="publish")
 
-CONTENT_CATEGORIES = {
-    "humor": "Юмор",
-    "animals": "Животные",
-    "sport": "Спорт",
-    "travel": "Путешествия",
-    "music": "Музыка",
-    "other": "Разное",
-}
-DEFAULT_CATEGORY = "Разное"
-PUBLISH_PRICE_OPTIONS = (100, 500, 1_000)
-MAX_CIRCLE_PRICE = 1_000_000_000
+CATEGORY_PAGE_SIZE = 20
+FIXED_CIRCLE_VIEW_PRICE_CC = 1
 
 
-PUBLISH_PROMPT = (
-    "<b>🎬 СОЗДАТЬ КРУЖОК</b>\n"
-    "━━━━━━━━━━━━━━━━━━\n\n"
-    "Выберите категорию и отправьте видеокружок (до 60 секунд).\n"
-    "Перед видео можно отправить описание обычным текстом. Чтобы добавить заголовок, "
-    "начните текст с <code>Заголовок: ...</code>, затем укажите <code>Описание: ...</code>."
-)
-
-
-def _publish_keyboard(
-    selected_category: str = DEFAULT_CATEGORY,
-    price: int = 0,
+def _category_keyboard(
+    categories: list[ContentCategory],
+    offset: int,
+    total: int,
+    *,
+    allow_none: bool = False,
 ) -> types.InlineKeyboardMarkup:
-    rows = []
-    category_items = list(CONTENT_CATEGORIES.items())
-    for offset in range(0, len(category_items), 2):
-        row = []
-        for slug, label in category_items[offset : offset + 2]:
-            marker = "✅ " if label == selected_category else ""
-            row.append(types.InlineKeyboardButton(
-                text=f"{marker}{label}",
-                callback_data=f"publish:category:{slug}",
-            ))
-        rows.append(row)
-    price_buttons = [
-        types.InlineKeyboardButton(
-            text=f"{'✅ ' if price == 0 else ''}Бесплатно",
-            callback_data="publish:price:free",
-        )
+    rows = [
+        [types.InlineKeyboardButton(
+            text=f"{category.emoji} {category.name}".strip()[:64],
+            callback_data=f"publish:category:{category.id}",
+        )]
+        for category in categories
     ]
-    price_buttons.extend(
-        types.InlineKeyboardButton(
-            text=f"{'✅ ' if price == option else ''}{option} 🪙",
-            callback_data=f"publish:price:{option}",
-        )
-        for option in PUBLISH_PRICE_OPTIONS
-    )
-    rows.append(price_buttons[:2])
-    rows.append(price_buttons[2:])
-    rows.append([
-        types.InlineKeyboardButton(
-            text="✏️ Своя цена",
-            callback_data="publish:price:custom",
-        )
-    ])
+    navigation = []
+    if offset:
+        navigation.append(types.InlineKeyboardButton(
+            text="⬅️",
+            callback_data=f"publish:page:{max(0, offset - CATEGORY_PAGE_SIZE)}",
+        ))
+    if offset + len(categories) < total:
+        navigation.append(types.InlineKeyboardButton(
+            text="➡️",
+            callback_data=f"publish:page:{offset + CATEGORY_PAGE_SIZE}",
+        ))
+    if navigation:
+        rows.append(navigation)
+    if allow_none:
+        rows.append([types.InlineKeyboardButton(
+            text="Продолжить без категории",
+            callback_data="publish:category:none",
+        )])
     rows.extend([
         [types.InlineKeyboardButton(text="◀️ Назад в ленту", callback_data="feed:new")],
         [types.InlineKeyboardButton(text="⌂ Главное меню", callback_data="menu")],
@@ -76,19 +57,14 @@ def _publish_keyboard(
     return types.InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def _publish_prompt(category: str, price: int) -> str:
-    price_label = f"{price} Circles Coin" if price > 0 else "Бесплатно"
-    commission_note = (
-        "\n<i>Автор получит 80% цены; комиссия платформы — 20%.</i>"
-        if price > 0
-        else ""
-    )
-    return (
-        f"{PUBLISH_PROMPT}\n\n"
-        f"Категория: <b>{category}</b>\n"
-        f"Цена: <b>{price_label}</b>"
-        f"{commission_note}"
-    )
+def _confirm_keyboard() -> types.InlineKeyboardMarkup:
+    return types.InlineKeyboardMarkup(inline_keyboard=[
+        [types.InlineKeyboardButton(
+            text="✅ Отправить на модерацию",
+            callback_data="publish:confirm",
+        )],
+        [types.InlineKeyboardButton(text="❌ Отмена", callback_data="publish:cancel")],
+    ])
 
 
 def _parse_metadata(text: str) -> tuple[str | None, str | None] | None:
@@ -116,112 +92,175 @@ def _parse_metadata(text: str) -> tuple[str | None, str | None] | None:
 
 
 @router.callback_query(F.data == "publish:start")
-async def publish_start(callback: types.CallbackQuery, state: FSMContext):
+async def publish_start(callback: types.CallbackQuery, state: FSMContext) -> None:
     await state.clear()
-    await state.update_data(
-        publish_category=DEFAULT_CATEGORY,
-        publish_is_paid=False,
-        publish_price=0,
+    await state.update_data(publish_owner_id=callback.from_user.id)
+    async with AsyncSessionLocal() as session:
+        categories = list((await session.scalars(
+            select(ContentCategory)
+            .where(ContentCategory.is_active.is_(True))
+            .order_by(ContentCategory.sort_order, ContentCategory.id)
+            .limit(CATEGORY_PAGE_SIZE + 1)
+        )).all())
+        total = len(categories)
+        categories = categories[:CATEGORY_PAGE_SIZE]
+    await state.update_data(publish_category_page=0)
+    await state.set_state(PublishCircle.waiting_for_category)
+    prompt = (
+        "<b>🎬 Создание кружка</b>\n"
+        "Выберите активную категорию."
+        if total
+        else "<b>🎬 Создание кружка</b>\n"
+        "Активных категорий пока нет — продолжите без категории."
     )
-    await state.set_state(PublishCircle.waiting_for_video)
     await callback.message.edit_text(
-        _publish_prompt(DEFAULT_CATEGORY, 0),
-        reply_markup=_publish_keyboard(),
+        prompt,
+        reply_markup=_category_keyboard(categories, 0, total, allow_none=not total),
     )
     await callback.answer()
 
 
 @router.message(F.text.in_({"➕ Загрузить кружок", "Публикация", "📹 Публикация"}))
-async def publish_from_keyboard(message: types.Message, state: FSMContext):
+async def publish_from_keyboard(message: types.Message, state: FSMContext) -> None:
     from app.handlers.feed import clear_feed_messages
 
     await clear_feed_messages(message, state, delete_current=False)
     await state.clear()
-    await state.update_data(
-        publish_category=DEFAULT_CATEGORY,
-        publish_is_paid=False,
-        publish_price=0,
+    await state.update_data(publish_owner_id=message.from_user.id)
+    async with AsyncSessionLocal() as session:
+        categories = list((await session.scalars(
+            select(ContentCategory)
+            .where(ContentCategory.is_active.is_(True))
+            .order_by(ContentCategory.sort_order, ContentCategory.id)
+            .limit(CATEGORY_PAGE_SIZE + 1)
+        )).all())
+        total = len(categories)
+        categories = categories[:CATEGORY_PAGE_SIZE]
+    await state.update_data(publish_category_page=0)
+    await state.set_state(PublishCircle.waiting_for_category)
+    prompt = (
+        "<b>🎬 Создание кружка</b>\n"
+        "Выберите активную категорию."
+        if total
+        else "<b>🎬 Создание кружка</b>\n"
+        "Активных категорий пока нет — продолжите без категории."
     )
-    await state.set_state(PublishCircle.waiting_for_video)
     await message.answer(
-        _publish_prompt(DEFAULT_CATEGORY, 0),
-        reply_markup=_publish_keyboard(),
+        prompt,
+        reply_markup=_category_keyboard(categories, 0, total, allow_none=not total),
     )
+
+
+@router.callback_query(F.data.startswith("publish:page:"))
+async def change_category_page(callback: types.CallbackQuery, state: FSMContext) -> None:
+    if await state.get_state() != PublishCircle.waiting_for_category.state:
+        await callback.answer("Сначала начните публикацию заново", show_alert=True)
+        return
+    offset_text = (callback.data or "").rsplit(":", 1)[-1]
+    if not offset_text.isascii() or not offset_text.isdecimal():
+        await callback.answer("Некорректная страница", show_alert=True)
+        return
+    offset = int(offset_text)
+    async with AsyncSessionLocal() as session:
+        categories = list((await session.scalars(
+            select(ContentCategory)
+            .where(ContentCategory.is_active.is_(True))
+            .order_by(ContentCategory.sort_order, ContentCategory.id)
+            .offset(offset)
+            .limit(CATEGORY_PAGE_SIZE + 1)
+        )).all())
+    if not categories and offset:
+        offset = 0
+        async with AsyncSessionLocal() as session:
+            categories = list((await session.scalars(
+                select(ContentCategory)
+                .where(ContentCategory.is_active.is_(True))
+                .order_by(ContentCategory.sort_order, ContentCategory.id)
+                .limit(CATEGORY_PAGE_SIZE + 1)
+            )).all())
+    has_next = len(categories) > CATEGORY_PAGE_SIZE
+    categories = categories[:CATEGORY_PAGE_SIZE]
+    data = await state.get_data()
+    await state.update_data(publish_category_page=offset)
+    await callback.message.edit_reply_markup(
+        reply_markup=_category_keyboard(
+            categories,
+            offset,
+            offset + len(categories) + int(has_next),
+            allow_none=offset == 0 and not categories and not has_next,
+        )
+    )
+    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("publish:category:"))
-async def select_category(callback: types.CallbackQuery, state: FSMContext):
-    slug = callback.data.rsplit(":", 1)[-1]
-    category = CONTENT_CATEGORIES.get(slug)
-    if not category or await state.get_state() != PublishCircle.waiting_for_video.state:
+async def select_category(callback: types.CallbackQuery, state: FSMContext) -> None:
+    if await state.get_state() != PublishCircle.waiting_for_category.state:
         await callback.answer("Сначала начните публикацию заново", show_alert=True)
         return
-
-    await state.update_data(publish_category=category)
-    data = await state.get_data()
-    await callback.message.edit_text(
-        _publish_prompt(category, int(data.get("publish_price", 0))),
-        reply_markup=_publish_keyboard(category, int(data.get("publish_price", 0))),
-    )
-    await callback.answer("Категория выбрана")
-
-
-@router.callback_query(F.data.startswith("publish:price:"))
-async def select_price(callback: types.CallbackQuery, state: FSMContext):
-    option = callback.data.rsplit(":", 1)[-1]
-    if await state.get_state() != PublishCircle.waiting_for_video.state:
-        await callback.answer("Сначала начните публикацию заново", show_alert=True)
-        return
-    if option == "custom":
-        await state.set_state(PublishCustomPrice.waiting_for_price)
-        await callback.message.answer(
-            f"Отправьте цену в Circles Coin целым числом от 1 до {MAX_CIRCLE_PRICE}."
-        )
-        await callback.answer()
-        return
-    if option == "free":
-        price = 0
-    elif option.isdigit() and int(option) in PUBLISH_PRICE_OPTIONS:
-        price = int(option)
+    category_value = (callback.data or "").rsplit(":", 1)[-1]
+    category_id: int | None
+    if category_value == "none":
+        async with AsyncSessionLocal() as session:
+            has_active_categories = await session.scalar(
+                select(ContentCategory.id)
+                .where(ContentCategory.is_active.is_(True))
+                .limit(1)
+            )
+        if has_active_categories:
+            await callback.answer("Выберите активную категорию из списка.", show_alert=True)
+            return
+        category_id = None
+        await state.update_data(publish_category_name=None)
+    elif category_value.isascii() and category_value.isdecimal() and int(category_value) > 0:
+        category_id = int(category_value)
+        async with AsyncSessionLocal() as session:
+            category = await session.scalar(
+                select(ContentCategory).where(
+                    ContentCategory.id == category_id,
+                    ContentCategory.is_active.is_(True),
+                )
+            )
+        if not category:
+            await callback.answer("Категория уже отключена. Обновите список.", show_alert=True)
+            return
+        await state.update_data(publish_category_name=category.name)
     else:
-        await callback.answer("Некорректная цена", show_alert=True)
+        await callback.answer("Некорректная категория", show_alert=True)
         return
 
-    await state.update_data(publish_is_paid=price > 0, publish_price=price)
-    data = await state.get_data()
-    category = data.get("publish_category", DEFAULT_CATEGORY)
+    await state.update_data(publish_category_id=category_id)
+    await state.set_state(PublishCircle.waiting_for_metadata)
     await callback.message.edit_text(
-        _publish_prompt(category, price),
-        reply_markup=_publish_keyboard(category, price),
+        "Отправьте заголовок и описание (необязательно).\n"
+        "Для заголовка начните с <code>Заголовок: ...</code>, "
+        "описание укажите со следующей строки. Можно пропустить.",
+        reply_markup=types.InlineKeyboardMarkup(inline_keyboard=[[
+            types.InlineKeyboardButton(
+                text="Пропустить",
+                callback_data="publish:metadata:skip",
+            )
+        ]]),
     )
-    await callback.answer("Цена выбрана")
+    await callback.message.answer(
+        "Стоимость просмотра после публикации: <b>1 Circle Coin</b>."
+    )
+    await callback.answer("Категория выбрана" if category_id else "Без категории")
 
 
-@router.message(PublishCustomPrice.waiting_for_price, F.text)
-async def receive_custom_price(message: types.Message, state: FSMContext):
-    value = (message.text or "").strip()
-    if not value.isascii() or not value.isdecimal():
-        await message.answer("Цена должна быть целым числом.")
+@router.callback_query(F.data == "publish:metadata:skip")
+async def skip_metadata(callback: types.CallbackQuery, state: FSMContext) -> None:
+    if await state.get_state() != PublishCircle.waiting_for_metadata.state:
+        await callback.answer("Сначала начните публикацию заново", show_alert=True)
         return
-    price = int(value)
-    if not 1 <= price <= MAX_CIRCLE_PRICE:
-        await message.answer(
-            f"Цена должна быть от 1 до {MAX_CIRCLE_PRICE} Circles Coin."
-        )
-        return
-
-    data = await state.get_data()
-    category = data.get("publish_category", DEFAULT_CATEGORY)
-    await state.update_data(publish_is_paid=True, publish_price=price)
+    await state.update_data(publish_title=None, publish_description=None)
     await state.set_state(PublishCircle.waiting_for_video)
-    await message.answer(
-        f"✅ Цена установлена: <b>{price} Circles Coin</b>. Теперь отправьте видеокружок.",
-        reply_markup=_publish_keyboard(category, price),
-    )
+    await callback.message.edit_text("Теперь отправьте видеокружок.")
+    await callback.answer()
 
 
-@router.message(PublishCircle.waiting_for_video, F.text)
-async def receive_metadata(message: types.Message, state: FSMContext):
+@router.message(PublishCircle.waiting_for_metadata, F.text)
+async def receive_metadata(message: types.Message, state: FSMContext) -> None:
     metadata = _parse_metadata(message.text or "")
     if metadata is None:
         await message.answer(
@@ -230,50 +269,134 @@ async def receive_metadata(message: types.Message, state: FSMContext):
         return
     title, description = metadata
     await state.update_data(publish_title=title, publish_description=description)
+    await state.set_state(PublishCircle.waiting_for_video)
     await message.answer("✅ Данные сохранены. Теперь отправьте видеокружок.")
 
 
 @router.message(PublishCircle.waiting_for_video, F.video_note)
-async def receive_video(message: types.Message, state: FSMContext):
+async def receive_video(message: types.Message, state: FSMContext) -> None:
     data = await state.get_data()
-    category = data.get("publish_category", DEFAULT_CATEGORY)
-    if category not in CONTENT_CATEGORIES.values():
-        category = DEFAULT_CATEGORY
-    price = data.get("publish_price", 0)
-    if not isinstance(price, int) or isinstance(price, bool) or not 0 <= price <= MAX_CIRCLE_PRICE:
-        price = 0
-    is_paid = price > 0 and data.get("publish_is_paid") is True
-    if not is_paid:
-        price = 0
+    if data.get("publish_owner_id") != message.from_user.id:
+        await state.clear()
+        await message.answer("Сценарий публикации устарел. Начните заново.")
+        return
+    await state.update_data(publish_file_id=message.video_note.file_id)
+    await state.set_state(PublishCircle.confirming)
+    title = escape(str(data.get("publish_title") or "Без заголовка"))
+    description = escape(str(data.get("publish_description") or "Описание не добавлено"))
+    category_name = escape(str(data.get("publish_category_name") or "Без категории"))
+    await message.answer(
+        f"<b>Предпросмотр публикации</b>\n"
+        f"Категория: {category_name}\n"
+        f"Заголовок: <b>{title}</b>\n"
+        f"Описание: {description}\n"
+        f"Стоимость просмотра: <b>{FIXED_CIRCLE_VIEW_PRICE_CC} Circle Coin</b>.\n\n"
+        "Отправить кружок на модерацию?",
+        reply_markup=_confirm_keyboard(),
+    )
+    await message.answer_video_note(message.video_note.file_id)
+
+
+@router.callback_query(F.data == "publish:confirm")
+async def confirm_publication(callback: types.CallbackQuery, state: FSMContext) -> None:
+    if await state.get_state() != PublishCircle.confirming.state:
+        await callback.answer("Предпросмотр публикации устарел", show_alert=True)
+        return
+    data = await state.get_data()
+    if data.get("publish_owner_id") != callback.from_user.id:
+        await state.clear()
+        await callback.answer("Публикация устарела. Начните заново.", show_alert=True)
+        return
+    file_id = data.get("publish_file_id")
+    if not isinstance(file_id, str) or not file_id:
+        await state.clear()
+        await callback.answer("Не найден файл кружка. Начните публикацию заново.", show_alert=True)
+        return
+    category_id = data.get("publish_category_id")
+    if category_id is not None and not isinstance(category_id, int):
+        await callback.answer("Категория недействительна. Выберите её заново.", show_alert=True)
+        await state.set_state(PublishCircle.waiting_for_category)
+        return
     async with AsyncSessionLocal() as session:
-        user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
+        user = await session.scalar(
+            select(User).where(User.telegram_id == callback.from_user.id)
+        )
         if not user:
             await state.clear()
-            await message.answer("Сначала откройте /start")
+            await callback.answer("Сначала откройте /start", show_alert=True)
             return
+        if category_id is not None:
+            category = await session.scalar(
+                select(ContentCategory).where(
+                    ContentCategory.id == category_id,
+                    ContentCategory.is_active.is_(True),
+                )
+            )
+            if not category:
+                await state.set_state(PublishCircle.waiting_for_category)
+                categories = list((await session.scalars(
+                    select(ContentCategory)
+                    .where(ContentCategory.is_active.is_(True))
+                    .order_by(ContentCategory.sort_order, ContentCategory.id)
+                    .limit(CATEGORY_PAGE_SIZE + 1)
+                )).all())
+                total = len(categories)
+                categories = categories[:CATEGORY_PAGE_SIZE]
+                await state.update_data(publish_category_page=0)
+                await callback.message.edit_text(
+                    "Выбранная категория отключена. Выберите актуальную категорию "
+                    "или продолжите без категории, если активных категорий больше нет.",
+                    reply_markup=_category_keyboard(
+                        categories,
+                        0,
+                        total,
+                        allow_none=not total,
+                    ),
+                )
+                await callback.answer("Категория отключена; выберите актуальную.", show_alert=True)
+                return
         await get_or_create_profile(session, user)
-        circle = VideoCircle(
+        session.add(VideoCircle(
             author_id=user.id,
-            file_id=message.video_note.file_id,
+            file_id=file_id,
             title=data.get("publish_title"),
             description=data.get("publish_description"),
-            category=category,
-            is_paid=is_paid,
-            price=price,
+            category_id=category_id,
             status="pending",
             is_moderated=False,
-        )
-        session.add(circle)
+        ))
         await session.commit()
 
     await state.clear()
-    await message.answer(
+    await callback.message.edit_text(
         "<b>✅ КРУЖОК ОТПРАВЛЕН</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
-        "Мы проверим публикацию перед размещением в общей ленте.",
+        "Публикация ожидает модерации. После одобрения она появится в случайной ленте.",
         reply_markup=back_menu(),
     )
+    await callback.answer("Отправлено на модерацию")
+
+
+@router.callback_query(F.data == "publish:cancel")
+async def cancel_publication(callback: types.CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    await callback.message.edit_text(
+        "Публикация отменена.",
+        reply_markup=back_menu(),
+    )
+    await callback.answer()
+
+
+@router.message(PublishCircle.waiting_for_category)
+async def require_category_choice(message: types.Message) -> None:
+    await message.answer("Выберите категорию кнопкой или продолжите без категории.")
+
 
 @router.message(PublishCircle.waiting_for_video)
-async def require_video(message: types.Message):
-    await message.answer("Пожалуйста, отправьте именно <b>видеокружок</b>, а не обычное видео.")
+async def require_video(message: types.Message) -> None:
+    await message.answer("Пожалуйста, отправьте именно видеокружок, а не обычное видео.")
+
+
+@router.message(PublishCircle.confirming)
+async def require_publication_confirmation(message: types.Message) -> None:
+    await message.answer("Проверьте предпросмотр и подтвердите отправку кнопкой.")

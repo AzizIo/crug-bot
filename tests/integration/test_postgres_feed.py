@@ -1,17 +1,24 @@
 import asyncio
 import os
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.exc import IntegrityError
 
 from app.handlers.admin_preview import apply_preview_action
-from app.handlers.feed import _get_feed, _mark_preview_seen, _record_unique_view
+from app.handlers import categories_admin
+from app.handlers.feed import _get_feed, _record_unique_view
 from app.models import (
     AdminActionLog,
     AdvertisingTask,
-    CreatorCollectionPurchase,
+    ContentCategory,
     CreatorProfile,
+    AuthorBundle,
+    AuthorBundlePurchase,
+    AuthorBundlePurchaseItem,
     FirstPurchaseBonusGrant,
     FirstPurchaseCampaign,
     Payment,
@@ -23,11 +30,19 @@ from app.models import (
 )
 from app.services.marketplace import (
     profile_is_public,
-    purchase_collection,
     set_profile_moderation,
     submit_profile_for_moderation,
 )
-from app.services.economy import apply_first_purchase_bonus
+from app.services.economy import (
+    apply_first_purchase_bonus,
+    charge_feed_view,
+    has_videocircle_access,
+)
+from app.services.bundles import (
+    create_author_bundle,
+    purchase_author_bundle,
+    update_author_bundle_items,
+)
 from app.services.retention import complete_advertising_task
 from app.services.users import reward_referrer_for_first_publication
 
@@ -89,33 +104,25 @@ async def test_feed_uses_real_postgres_filters_for_seen_own_blocked_and_unmodera
 
 
 @pytest.mark.asyncio
-async def test_paid_preview_is_permanently_excluded_and_promoted_to_real_view(pg_db):
+async def test_fixed_price_feed_view_charges_once_and_records_unique_view(pg_db):
     viewer_id = await pg_db.create_user(balance=100)
+    poor_viewer_id = await pg_db.create_user(balance=0)
     author_id = await pg_db.create_user()
-    circle_id = await pg_db.create_circle(
-        author_id,
-        is_paid=True,
-        price=25,
-    )
+    circle_id = await pg_db.create_circle(author_id)
+
+    with pytest.raises(ValueError, match="Недостаточно"):
+        async with pg_db.sessions.begin() as session:
+            poor_viewer = await session.get(User, poor_viewer_id)
+            await charge_feed_view(session, poor_viewer, circle_id)
 
     async with pg_db.sessions.begin() as session:
         viewer = await session.get(User, viewer_id)
         circle = await session.get(VideoCircle, circle_id)
-        await _mark_preview_seen(session, viewer, circle)
-
-    async with pg_db.sessions.begin() as session:
-        circle, total, _ = await _get_feed(
-            session,
-            mode="new",
-            user_id=viewer_id,
-        )
-        assert circle is None
-        assert total == 0
-
-    async with pg_db.sessions.begin() as session:
-        viewer = await session.get(User, viewer_id)
-        circle = await session.get(VideoCircle, circle_id)
+        first_charge = await charge_feed_view(session, viewer, circle_id)
+        duplicate_charge = await charge_feed_view(session, viewer, circle_id)
         assert await _record_unique_view(session, viewer, circle)
+        assert first_charge == (1, 99)
+        assert duplicate_charge == (0, 99)
 
     async with pg_db.sessions() as session:
         view = await session.scalar(
@@ -126,18 +133,27 @@ async def test_paid_preview_is_permanently_excluded_and_promoted_to_real_view(pg
         )
         circle = await session.get(VideoCircle, circle_id)
         author = await session.get(User, author_id)
+        poor_viewer = await session.get(User, poor_viewer_id)
+        failed_charges = await session.scalar(
+            select(func.count(Transaction.id)).where(
+                Transaction.user_id == poor_viewer_id,
+                Transaction.type == "feed_view",
+            )
+        )
 
     assert view.source == "feed"
     assert circle.views == 1
     assert circle.earnings == 1
     assert author.balance == 1
+    assert poor_viewer.balance == 0
+    assert failed_charges == 0
 
 
 @pytest.mark.asyncio
 async def test_previously_charged_feed_preview_is_excluded_for_legacy_users(pg_db):
     viewer_id = await pg_db.create_user(balance=100)
     author_id = await pg_db.create_user()
-    circle_id = await pg_db.create_circle(author_id, is_paid=True, price=25)
+    circle_id = await pg_db.create_circle(author_id)
 
     async with pg_db.sessions.begin() as session:
         session.add(Transaction(
@@ -306,9 +322,9 @@ async def test_feed_random_key_migration_backfilled_rows_and_indexes(pg_db):
 
 
 @pytest.mark.asyncio
-async def test_free_collection_purchase_records_snapshot_without_balance_changes(pg_db):
+async def test_author_bundle_purchase_preserves_snapshot_price_and_access(pg_db):
     author_id = await pg_db.create_user()
-    buyer_id = await pg_db.create_user(balance=50)
+    buyer_id = await pg_db.create_user(balance=200)
     circle_ids = [
         await pg_db.create_circle(author_id),
         await pg_db.create_circle(author_id),
@@ -320,40 +336,264 @@ async def test_free_collection_purchase_records_snapshot_without_balance_changes
             nickname="Test Author",
             description="",
             moderation_status="approved",
-            collection_price=0,
         ))
 
     async with pg_db.sessions.begin() as session:
+        bundle = await create_author_bundle(
+            session,
+            author_id,
+            name="My bundle",
+            description="A snapshot bundle",
+            cover_file_id="cover-file",
+            circle_ids=circle_ids,
+            price=15,
+        )
+        bundle_id = bundle.id
+
+    async with pg_db.sessions.begin() as session:
         buyer = await session.get(User, buyer_id)
-        purchase, purchased_ids, created = await purchase_collection(
+        with pytest.raises(ValueError, match="Цена набора изменилась"):
+            await purchase_author_bundle(
+                session,
+                buyer,
+                bundle_id,
+                expected_price=14,
+            )
+
+    async with pg_db.sessions.begin() as session:
+        buyer = await session.get(User, buyer_id)
+        purchase, purchased_items, created = await purchase_author_bundle(
             session,
             buyer,
-            author_id,
+            bundle_id,
+            expected_price=15,
         )
         assert created is True
-        assert purchase.amount == 0
-        assert set(purchased_ids) == set(circle_ids)
+        assert purchase.amount == 15
+        assert purchase.creator_amount == 12
+        assert purchase.commission_amount == 3
+        assert {item.videocircle_id for item in purchased_items} == set(circle_ids)
+
+    async with pg_db.sessions.begin() as session:
+        await update_author_bundle_items(
+            session,
+            author_id,
+            bundle_id,
+            [circle_ids[0]],
+        )
+        buyer = await session.get(User, buyer_id)
+        repeated_purchase, old_snapshot, created = await purchase_author_bundle(
+            session, buyer, bundle_id
+        )
+        assert created is False
+        assert repeated_purchase.id == purchase.id
+        assert {item.videocircle_id for item in old_snapshot} == set(circle_ids)
 
     async with pg_db.sessions() as session:
         buyer = await session.get(User, buyer_id)
         author = await session.get(User, author_id)
         purchase_count = await session.scalar(
-            select(func.count(CreatorCollectionPurchase.id)).where(
-                CreatorCollectionPurchase.buyer_id == buyer_id,
-                CreatorCollectionPurchase.author_id == author_id,
+            select(func.count(AuthorBundlePurchase.id)).where(
+                AuthorBundlePurchase.buyer_id == buyer_id,
+                AuthorBundlePurchase.author_id == author_id,
             )
         )
-    assert buyer.balance == 50
-    assert author.balance == 0
+        access = await has_videocircle_access(session, buyer, circle_ids[0])
+    assert buyer.balance == 185
+    assert author.balance == 12
     assert purchase_count == 1
+    assert access is True
 
 
 @pytest.mark.asyncio
-async def test_opposing_collection_purchases_lock_users_in_consistent_order(pg_db):
+async def test_concurrent_bundle_purchase_charges_buyer_once(pg_db):
+    author_id = await pg_db.create_user()
+    buyer_id = await pg_db.create_user(balance=100)
+    circle_id = await pg_db.create_circle(author_id)
+    async with pg_db.sessions.begin() as session:
+        session.add(CreatorProfile(
+            user_id=author_id,
+            nickname="Concurrent Bundle Author",
+            description="",
+            moderation_status="approved",
+        ))
+        bundle = await create_author_bundle(
+            session,
+            author_id,
+            name="Concurrent",
+            description="",
+            cover_file_id=None,
+            circle_ids=[circle_id],
+            price=25,
+        )
+        bundle_id = bundle.id
+
+    start_together = asyncio.Barrier(2)
+
+    async def purchase():
+        async with pg_db.sessions.begin() as session:
+            buyer = await session.get(User, buyer_id)
+            await start_together.wait()
+            result, items, created = await purchase_author_bundle(
+                session,
+                buyer,
+                bundle_id,
+                expected_price=25,
+            )
+            return result.id, len(items), created
+
+    outcomes = await asyncio.wait_for(
+        asyncio.gather(purchase(), purchase()),
+        timeout=5,
+    )
+    assert sorted(created for _, _, created in outcomes) == [False, True]
+    assert len({purchase_id for purchase_id, _, _ in outcomes}) == 1
+    assert all(item_count == 1 for _, item_count, _ in outcomes)
+
+    async with pg_db.sessions() as session:
+        buyer = await session.get(User, buyer_id)
+        purchase_count = await session.scalar(
+            select(func.count(AuthorBundlePurchase.id)).where(
+                AuthorBundlePurchase.buyer_id == buyer_id,
+                AuthorBundlePurchase.bundle_id == bundle_id,
+            )
+        )
+        charge_count = await session.scalar(
+            select(func.count(Transaction.id)).where(
+                Transaction.user_id == buyer_id,
+                Transaction.type == "author_bundle_purchase",
+            )
+        )
+    assert buyer.balance == 75
+    assert purchase_count == 1
+    assert charge_count == 1
+
+
+@pytest.mark.asyncio
+async def test_bundle_cannot_include_foreign_or_unapproved_circles(pg_db):
+    author_id = await pg_db.create_user()
+    foreign_author_id = await pg_db.create_user()
+    own_circle_id = await pg_db.create_circle(author_id)
+    foreign_circle_id = await pg_db.create_circle(foreign_author_id)
+    pending_circle_id = await pg_db.create_circle(
+        author_id,
+        status="pending",
+        is_moderated=False,
+    )
+
+    async with pg_db.sessions.begin() as session:
+        with pytest.raises(ValueError, match="только ваши одобренные"):
+            await create_author_bundle(
+                session,
+                author_id,
+                name="Invalid composition",
+                description="",
+                cover_file_id=None,
+                circle_ids=[own_circle_id, foreign_circle_id],
+                price=10,
+            )
+        with pytest.raises(ValueError, match="только ваши одобренные"):
+            await create_author_bundle(
+                session,
+                author_id,
+                name="Unapproved composition",
+                description="",
+                cover_file_id=None,
+                circle_ids=[pending_circle_id],
+                price=10,
+            )
+
+
+@pytest.mark.asyncio
+async def test_admin_category_lifecycle_is_live_and_preserves_circles(
+    pg_db,
+    monkeypatch,
+):
+    admin_id = 900000001
+    monkeypatch.setenv("ADMIN_IDS", str(admin_id))
+    monkeypatch.setattr(categories_admin, "AsyncSessionLocal", pg_db.sessions)
+
+    class State:
+        def __init__(self, data=None):
+            self.data = dict(data or {})
+
+        async def get_data(self):
+            return dict(self.data)
+
+        async def update_data(self, data=None, **kwargs):
+            self.data.update(data or {})
+            self.data.update(kwargs)
+
+        async def set_state(self, _state):
+            return None
+
+        async def clear(self):
+            self.data.clear()
+
+    message = SimpleNamespace(
+        from_user=SimpleNamespace(id=admin_id),
+        text="Space",
+        answer=AsyncMock(),
+    )
+    state = State()
+    await categories_admin.receive_category_name(message, state)
+    message.text = "For science fiction"
+    await categories_admin.receive_category_description(message, state)
+    message.text = "🚀"
+    await categories_admin.receive_category_emoji(message, state)
+
+    async with pg_db.sessions() as session:
+        category = await session.scalar(
+            select(ContentCategory).where(ContentCategory.name == "Space")
+        )
+        assert category is not None
+        assert category.description == "For science fiction"
+        assert category.emoji == "🚀"
+        assert category.is_active is True
+        category_id = category.id
+
+    author_id = await pg_db.create_user()
+    circle_id = await pg_db.create_circle(author_id, category_id=category_id)
+    await categories_admin._save_category_field(
+        message,
+        State({"category_id": category_id}),
+        field="name",
+        value="Space & Science",
+        max_length=64,
+    )
+
+    toggle_callback = SimpleNamespace(
+        data=f"admin:categories:toggle:{category_id}",
+        from_user=SimpleNamespace(id=admin_id),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+        answer=AsyncMock(),
+    )
+    await categories_admin.category_admin_select(toggle_callback, State())
+    async with pg_db.sessions() as session:
+        category = await session.get(ContentCategory, category_id)
+        assert category.name == "Space & Science"
+        assert category.is_active is False
+
+    delete_callback = SimpleNamespace(
+        data=f"admin:categories:delete-confirm:{category_id}",
+        from_user=SimpleNamespace(id=admin_id),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+        answer=AsyncMock(),
+    )
+    await categories_admin.confirm_category_delete(delete_callback)
+    async with pg_db.sessions() as session:
+        assert await session.get(ContentCategory, category_id) is None
+        circle = await session.get(VideoCircle, circle_id)
+    assert circle is not None
+    assert circle.category_id is None
+
+
+@pytest.mark.asyncio
+async def test_opposing_author_bundle_purchases_lock_users_in_consistent_order(pg_db):
     first_user_id = await pg_db.create_user(balance=100)
     second_user_id = await pg_db.create_user(balance=100)
-    await pg_db.create_circle(first_user_id)
-    await pg_db.create_circle(second_user_id)
+    first_circle_id = await pg_db.create_circle(first_user_id)
+    second_circle_id = await pg_db.create_circle(second_user_id)
     async with pg_db.sessions.begin() as session:
         session.add_all([
             CreatorProfile(
@@ -361,34 +601,53 @@ async def test_opposing_collection_purchases_lock_users_in_consistent_order(pg_d
                 nickname="First Author",
                 description="",
                 moderation_status="approved",
-                collection_price=10,
             ),
             CreatorProfile(
                 user_id=second_user_id,
                 nickname="Second Author",
                 description="",
                 moderation_status="approved",
-                collection_price=10,
             ),
         ])
+    async with pg_db.sessions.begin() as session:
+        first_bundle = await create_author_bundle(
+            session,
+            first_user_id,
+            name="First",
+            description="",
+            cover_file_id=None,
+            circle_ids=[first_circle_id],
+            price=10,
+        )
+        second_bundle = await create_author_bundle(
+            session,
+            second_user_id,
+            name="Second",
+            description="",
+            cover_file_id=None,
+            circle_ids=[second_circle_id],
+            price=10,
+        )
+        bundle_ids = {
+            first_user_id: first_bundle.id,
+            second_user_id: second_bundle.id,
+        }
 
     start_together = asyncio.Barrier(2)
 
-    async def buy_collection(buyer_id, author_id):
+    async def buy_bundle(buyer_id, author_id):
         async with pg_db.sessions.begin() as session:
             buyer = await session.get(User, buyer_id)
             await start_together.wait()
-            purchase, _, created = await purchase_collection(
-                session,
-                buyer,
-                author_id,
+            purchase, _, created = await purchase_author_bundle(
+                session, buyer, bundle_ids[author_id]
             )
             return purchase.id, created
 
     outcomes = await asyncio.wait_for(
         asyncio.gather(
-            buy_collection(first_user_id, second_user_id),
-            buy_collection(second_user_id, first_user_id),
+            buy_bundle(first_user_id, second_user_id),
+            buy_bundle(second_user_id, first_user_id),
         ),
         timeout=5,
     )
@@ -396,47 +655,36 @@ async def test_opposing_collection_purchases_lock_users_in_consistent_order(pg_d
 
 
 @pytest.mark.asyncio
-async def test_collection_purchase_charges_once_and_splits_commission(pg_db):
+async def test_category_deletion_preserves_publication_without_category(pg_db):
     author_id = await pg_db.create_user()
-    buyer_id = await pg_db.create_user(balance=200)
-    circle_id = await pg_db.create_circle(author_id)
-    async with pg_db.sessions.begin() as session:
-        session.add(CreatorProfile(
-            user_id=author_id,
-            nickname="Commission Author",
-            description="",
-            moderation_status="approved",
-            collection_price=100,
-        ))
+    category_id = await pg_db.create_category(name="Legacy category")
+    circle_id = await pg_db.create_circle(author_id, category_id=category_id)
 
     async with pg_db.sessions.begin() as session:
-        buyer = await session.get(User, buyer_id)
-        purchase, ids, created = await purchase_collection(session, buyer, author_id)
-        assert created is True
-        assert purchase.amount == 100
-        assert purchase.creator_amount == 80
-        assert purchase.commission_amount == 20
-        assert ids == [circle_id]
-
-    async with pg_db.sessions.begin() as session:
-        buyer = await session.get(User, buyer_id)
-        purchase, ids, created = await purchase_collection(session, buyer, author_id)
-        assert created is False
-        assert purchase.amount == 100
-        assert ids == [circle_id]
+        await session.execute(
+            delete(ContentCategory).where(ContentCategory.id == category_id)
+        )
 
     async with pg_db.sessions() as session:
-        buyer = await session.get(User, buyer_id)
-        author = await session.get(User, author_id)
-        sales_count = await session.scalar(
-            select(func.count(Transaction.id)).where(
-                Transaction.user_id == author_id,
-                Transaction.type == "collection_sale",
+        circle = await session.get(VideoCircle, circle_id)
+    assert circle is not None
+    assert circle.category_id is None
+
+
+@pytest.mark.asyncio
+async def test_individual_circle_prices_are_rejected_by_postgres(pg_db):
+    author_id = await pg_db.create_user()
+    circle_id = await pg_db.create_circle(author_id)
+    async with pg_db.sessions() as session:
+        with pytest.raises(IntegrityError, match="ck_videocircles_no_individual_price"):
+            await session.execute(
+                text(
+                    "UPDATE videocircles SET is_paid = true, price = 25 "
+                    "WHERE id = :circle_id"
+                ),
+                {"circle_id": circle_id},
             )
-        )
-    assert buyer.balance == 100
-    assert author.balance == 80
-    assert sales_count == 1
+        await session.rollback()
 
 
 @pytest.mark.asyncio

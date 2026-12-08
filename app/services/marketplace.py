@@ -32,38 +32,12 @@ def configured_int(name: str, default: int, *, minimum: int = 0, maximum: int = 
     return value
 
 
-def collection_discount_percent() -> int:
-    return configured_int("COLLECTION_DISCOUNT_PERCENT", 20, minimum=0, maximum=99)
-
-
-def collection_min_price_cc() -> int:
-    return configured_int("COLLECTION_MIN_PRICE_CC", 0, minimum=0)
-
-
-def collection_max_price_cc() -> int:
-    return configured_int("COLLECTION_MAX_PRICE_CC", 1_000_000, minimum=1)
-
-
-def validate_collection_price(value: int) -> int:
-    if not isinstance(value, int) or isinstance(value, bool):
-        raise ValueError("Некорректная цена коллекции")
-    minimum = collection_min_price_cc()
-    maximum = collection_max_price_cc()
-    if value < minimum or value > maximum:
-        raise ValueError(f"Цена коллекции должна быть от {minimum} до {maximum} CC")
-    return value
-
-
 def platform_commission_percent() -> int:
     return configured_int("MARKETPLACE_COMMISSION_PERCENT", 20, minimum=0, maximum=100)
 
 
 def contact_minimum_cc() -> int:
     return configured_int("CONTACT_MINIMUM_CC", 10, minimum=1)
-
-
-def contact_collection_multiplier() -> int:
-    return configured_int("CONTACT_COLLECTION_MULTIPLIER", 2, minimum=1, maximum=100)
 
 
 def validate_nickname(value: str) -> str:
@@ -200,134 +174,26 @@ async def _lock_marketplace_users(session: AsyncSession, *user_ids: int) -> dict
 
 
 async def collection_quote(session: AsyncSession, buyer: User, author_id: int) -> dict:
-    if buyer.id == author_id:
-        raise ValueError("Нельзя купить собственную коллекцию")
-    author = await session.scalar(select(User).where(User.id == author_id))
-    if not author:
-        raise ValueError("Автор не найден")
-    if author.is_blocked:
-        raise ValueError("Коллекция автора недоступна")
-
-    profile = await session.scalar(select(CreatorProfile).where(CreatorProfile.user_id == author_id))
-    if not profile:
-        raise ValueError("Коллекция автора недоступна")
-    if profile.is_hidden:
-        raise ValueError("Коллекция автора недоступна")
-    if not profile_is_public(profile):
-        raise ValueError("Профиль автора ещё не одобрен")
-    if getattr(profile, "collection_price", None) is None:
-        return {"remaining": [], "price": None, "savings": 0, "all_purchased": False, "available": False}
-
-    existing = await session.scalar(
-        select(CreatorCollectionPurchase)
-        .where(
-            CreatorCollectionPurchase.buyer_id == buyer.id,
-            CreatorCollectionPurchase.author_id == author_id,
-        )
-        .order_by(CreatorCollectionPurchase.id.desc())
-    )
-    if existing:
-        ids = list((await session.scalars(
-            select(CreatorCollectionPurchaseItem.videocircle_id)
-            .where(CreatorCollectionPurchaseItem.purchase_id == existing.id)
-        )).all())
-        return {
-            "remaining": [],
-            "price": existing.amount,
-            "savings": 0,
-            "all_purchased": True,
-            "available": True,
-            "items": ids,
-            "repeat": True,
-        }
-
-    circles = await available_author_circles(session, author_id)
-    if not circles:
-        raise ValueError("У автора нет доступных кружков")
-    price = validate_collection_price(getattr(profile, "collection_price", None))
+    del session, buyer, author_id
     return {
-        "remaining": circles,
-        "price": price,
+        "remaining": [],
+        "price": None,
         "savings": 0,
         "all_purchased": False,
-        "available": True,
-        "items": [circle.id for circle in circles],
+        "available": False,
+        "items": [],
         "repeat": False,
     }
 
 
 async def purchase_collection(session: AsyncSession, buyer: User, author_id: int) -> tuple[CreatorCollectionPurchase, list[int], bool]:
-    locked_users = await _lock_marketplace_users(session, buyer.id, author_id)
-    buyer = locked_users.get(buyer.id)
-    if not buyer:
-        raise ValueError("Покупатель не найден")
-    author_user = locked_users.get(author_id)
-    if not author_user:
-        raise ValueError("Автор не найден")
-
-    quote = await collection_quote(session, buyer, author_id)
-    remaining = quote["remaining"]
-    price = quote["price"]
-    if quote["all_purchased"]:
-        existing = await session.scalar(
-            select(CreatorCollectionPurchase)
-            .where(
-                CreatorCollectionPurchase.buyer_id == buyer.id,
-                CreatorCollectionPurchase.author_id == author_id,
-            )
-            .order_by(CreatorCollectionPurchase.id.desc())
-        )
-        if existing:
-            ids = list((await session.scalars(
-                select(CreatorCollectionPurchaseItem.videocircle_id)
-                .where(CreatorCollectionPurchaseItem.purchase_id == existing.id)
-            )).all())
-            return existing, ids, False
-        raise ValueError("Все доступные кружки уже приобретены")
-    if not quote["available"]:
-        raise ValueError("Автор ещё не установил цену коллекции")
-    if not remaining or price is None:
-        raise ValueError("Предложение коллекции недоступно")
-
-    idempotency_key = f"collection:{buyer.id}:{author_id}"
-    existing = await session.scalar(select(CreatorCollectionPurchase).where(CreatorCollectionPurchase.idempotency_key == idempotency_key))
-    if existing:
-        ids = list((await session.scalars(select(CreatorCollectionPurchaseItem.videocircle_id).where(CreatorCollectionPurchaseItem.purchase_id == existing.id))).all())
-        return existing, ids, False
-
-    if price > 0 and buyer.balance < price:
-        raise ValueError("Недостаточно Circles Coin")
-
-    commission = platform_commission_percent()
-    commission_amount = price * commission // 100
-    creator_amount = price - commission_amount
-    purchase = CreatorCollectionPurchase(
-        buyer_id=buyer.id,
-        author_id=author_id,
-        amount=price,
-        creator_amount=creator_amount,
-        commission_amount=commission_amount,
-        idempotency_key=idempotency_key,
-    )
-    session.add(purchase)
-    await session.flush()
-    for circle in remaining:
-        session.add(CreatorCollectionPurchaseItem(purchase_id=purchase.id, videocircle_id=circle.id))
-
-    if price > 0:
-        await change_balance(session, buyer, -price, "collection_purchase", f"Покупка коллекции автора #{author_id}", idempotency_key=f"{idempotency_key}:buyer")
-        await change_balance(session, author_user, creator_amount, "collection_sale", f"Продажа коллекции автору #{author_id}", idempotency_key=f"{idempotency_key}:author")
-    return purchase, [circle.id for circle in remaining], True
+    del session, buyer, author_id
+    raise ValueError("Старая общая коллекция отключена; авторские наборы продаются отдельно")
 
 
 async def contact_quote(session: AsyncSession, buyer: User, author: User) -> int:
-    profile = await session.scalar(select(CreatorProfile).where(CreatorProfile.user_id == author.id))
-    if not profile or getattr(profile, "collection_price", None) is None:
-        return contact_minimum_cc()
-    collection_price = validate_collection_price(profile.collection_price)
-    if collection_price == 0:
-        return contact_minimum_cc()
-    return max(contact_minimum_cc(), collection_price * contact_collection_multiplier())
+    del session, buyer, author
+    return contact_minimum_cc()
 
 
 async def purchase_contact(session: AsyncSession, buyer: User, author_id: int) -> tuple[CreatorContactPurchase, str, bool]:
@@ -385,8 +251,16 @@ async def purchase_contact(session: AsyncSession, buyer: User, author_id: int) -
 
 
 async def author_earnings(session: AsyncSession, author_id: int) -> dict:
-    earned = await session.scalar(select(func.coalesce(func.sum(Transaction.amount), 0)).where(Transaction.user_id == author_id, Transaction.amount > 0, Transaction.type.in_(("circle_sale", "collection_sale", "contact_sale"))))
+    from app.models.author_bundle import AuthorBundlePurchase
+
+    earned = await session.scalar(select(func.coalesce(func.sum(Transaction.amount), 0)).where(Transaction.user_id == author_id, Transaction.amount > 0, Transaction.type.in_(("circle_sale", "collection_sale", "author_bundle_sale", "contact_sale"))))
     circle_sales = await session.scalar(select(func.count()).select_from(VideoCirclePurchase).where(VideoCirclePurchase.author_id == author_id))
     collection_sales = await session.scalar(select(func.count()).select_from(CreatorCollectionPurchase).where(CreatorCollectionPurchase.author_id == author_id))
+    bundle_sales = await session.scalar(select(func.count()).select_from(AuthorBundlePurchase).where(AuthorBundlePurchase.author_id == author_id))
     contact_sales = await session.scalar(select(func.count()).select_from(CreatorContactPurchase).where(CreatorContactPurchase.author_id == author_id))
-    return {"earned": earned or 0, "circle_sales": circle_sales or 0, "collection_sales": collection_sales or 0, "contact_sales": contact_sales or 0}
+    return {
+        "earned": earned or 0,
+        "circle_sales": circle_sales or 0,
+        "bundle_sales": (collection_sales or 0) + (bundle_sales or 0),
+        "contact_sales": contact_sales or 0,
+    }

@@ -3,6 +3,8 @@ import asyncio
 from app.bot import bot, dp
 from app.handlers import (
     admin_router,
+    author_bundles_router,
+    categories_admin_router,
     feed_router,
     premium_router,
     profiles_router,
@@ -21,8 +23,10 @@ def setup_routers():
         start_router,
         feed_router,
         profiles_router,
+        author_bundles_router,
         publish_router,
         premium_router,
+        categories_admin_router,
         admin_router,
     )
     dp.message.outer_middleware(BlockedUserMiddleware())

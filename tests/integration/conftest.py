@@ -8,7 +8,13 @@ import pytest_asyncio
 from sqlalchemy import delete, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.models import AdminActionLog, User, VideoCircle, ViewRecord
+from app.models import (
+    AdminActionLog,
+    ContentCategory,
+    User,
+    VideoCircle,
+    ViewRecord,
+)
 
 
 @pytest_asyncio.fixture
@@ -23,15 +29,16 @@ async def pg_db():
     try:
         async with engine.connect() as connection:
             revision = await connection.scalar(text("SELECT version_num FROM alembic_version"))
-        if revision != "0010_profile_platform":
+        if revision != "0011_dynamic_categories_bundles":
             pytest.fail(
                 "PostgreSQL integration database must be migrated to "
-                "0010_profile_platform; current revision: "
+                "0011_dynamic_categories_bundles; current revision: "
                 f"{revision!r}"
             )
 
         user_ids = []
         circle_ids = []
+        category_ids = []
         telegram_id_counter = itertools.count()
 
         async def create_user(**overrides):
@@ -55,11 +62,9 @@ async def pg_db():
                 "file_id": f"postgres-test-{time.time_ns()}",
                 "title": "PostgreSQL integration test",
                 "description": "Disposable test fixture",
-                "category": "Разное",
+                "category_id": None,
                 "status": "approved",
                 "is_moderated": True,
-                "is_paid": False,
-                "price": 0,
                 "views": 0,
                 "likes": 0,
                 "dislikes": 0,
@@ -74,6 +79,23 @@ async def pg_db():
             circle_ids.append(circle_id)
             return circle_id
 
+        async def create_category(**overrides):
+            values = {
+                "name": f"Integration category {time.time_ns()}",
+                "description": "Integration fixture",
+                "emoji": "🎬",
+                "sort_order": 0,
+                "is_active": True,
+            }
+            values.update(overrides)
+            async with sessions.begin() as session:
+                category = ContentCategory(**values)
+                session.add(category)
+                await session.flush()
+                category_id = category.id
+            category_ids.append(category_id)
+            return category_id
+
         async def add_view(user_id, circle_id):
             async with sessions.begin() as session:
                 session.add(ViewRecord(
@@ -87,6 +109,7 @@ async def pg_db():
             sessions=sessions,
             create_user=create_user,
             create_circle=create_circle,
+            create_category=create_category,
             add_view=add_view,
         )
         yield db
@@ -104,6 +127,12 @@ async def pg_db():
                     )
                     await session.execute(
                         delete(VideoCircle).where(VideoCircle.id.in_(circle_ids))
+                    )
+                if category_ids:
+                    await session.execute(
+                    delete(ContentCategory).where(
+                        ContentCategory.id.in_(category_ids)
+                    )
                     )
                 if user_ids:
                     await session.execute(delete(User).where(User.id.in_(user_ids)))

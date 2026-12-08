@@ -76,7 +76,7 @@ jobs:
         run: |
           alembic downgrade 0007_feed_random_key
           alembic upgrade head
-          test "$(alembic current | awk '{print $1}')" = "0010_profile_platform"
+          test "$(alembic current | awk '{print $1}')" = "0011_dynamic_categories_bundles"
 
       - name: Run complete test suite
         run: pytest -q

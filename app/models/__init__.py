@@ -13,6 +13,13 @@ from .admin_action_log import AdminActionLog
 from .creator_profile import CreatorProfile
 from .creator_collection_purchase import CreatorCollectionPurchase, CreatorCollectionPurchaseItem
 from .creator_contact_purchase import CreatorContactPurchase
+from .content_category import ContentCategory
+from .author_bundle import (
+    AuthorBundle,
+    AuthorBundleItem,
+    AuthorBundlePurchase,
+    AuthorBundlePurchaseItem,
+)
 from .profile_support import (
     ProfileModerationDecision,
     ProfileView,
@@ -27,6 +34,8 @@ __all__ = [
     "Complaint", "Rating", "ViewRecord", "Payment", "SponsorChannel",
     "VideoCirclePurchase", "AdminActionLog", "CreatorProfile",
     "CreatorCollectionPurchase", "CreatorCollectionPurchaseItem", "CreatorContactPurchase",
+    "ContentCategory", "AuthorBundle", "AuthorBundleItem", "AuthorBundlePurchase",
+    "AuthorBundlePurchaseItem",
     "ProfileModerationDecision", "ProfileView", "ProfileComplaint", "AdvertisingTask", "AdvertisingTaskCompletion",
     "FirstPurchaseCampaign", "FirstPurchaseBonusGrant",
 ]

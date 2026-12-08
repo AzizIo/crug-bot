@@ -157,19 +157,17 @@ async def test_feed_view_charge_is_idempotent_across_feed_sessions(monkeypatch):
     duplicate = await charge_feed_view(session, user, 42)
     next_session = await charge_feed_view(session, user, 42)
 
-    assert first == (3, 7)
-    assert duplicate == (0, 7)
-    assert next_session == (0, 7)
+    assert first == (1, 9)
+    assert duplicate == (0, 9)
+    assert next_session == (0, 9)
     charges = [item for item in session.items if isinstance(item, Transaction)]
-    assert [item.amount for item in charges] == [-3]
+    assert [item.amount for item in charges] == [-1]
 
 
-def test_feed_view_cost_defaults_to_one_and_supports_zero(monkeypatch):
-    monkeypatch.delenv("FEED_VIEW_COST_CC", raising=False)
-    assert configured_feed_view_cost() == 1
+def test_feed_view_cost_is_fixed_and_ignores_legacy_configuration(monkeypatch):
     monkeypatch.setenv("FEED_VIEW_COST_CC", "0")
-    assert configured_feed_view_cost() == 0
-    monkeypatch.setenv("FEED_VIEW_COST_CC", "-1")
+    assert configured_feed_view_cost() == 1
+    monkeypatch.setenv("FEED_VIEW_COST_CC", "250")
     assert configured_feed_view_cost() == 1
 
 
@@ -361,90 +359,33 @@ async def test_refund_reloads_locked_payment_for_replay_safety():
 
 
 @pytest.mark.asyncio
-async def test_videocircle_purchase_deducts_pays_commission_and_grants_access():
+async def test_legacy_individual_circle_purchase_api_cannot_set_an_individual_price():
     buyer = User(id=2, telegram_id=2, balance=1_000)
-    author = User(id=1, telegram_id=1, balance=0)
     circle = VideoCircle(
         id=7,
-        author_id=author.id,
-        is_paid=True,
-        price=101,
+        author_id=1,
         status="approved",
         is_moderated=True,
-        earnings=0,
     )
-    session = FakeSession(buyer, author, circle)
-
-    purchase, created = await purchase_videocircle(session, buyer, circle.id)
-    duplicate, duplicate_created = await purchase_videocircle(session, buyer, circle.id)
-
-    assert created is True
-    assert duplicate is purchase
-    assert duplicate_created is False
-    assert buyer.balance == 899
-    assert author.balance == 81
-    assert purchase.amount == 101
-    assert purchase.creator_amount == 81
-    assert purchase.commission_amount == 20
-    assert circle.earnings == 81
-    assert await has_videocircle_access(session, buyer, circle.id)
-    assert session.locked_user_ids[:2] == [author.id, buyer.id]
+    session = FakeSession(buyer, circle)
+    with pytest.raises(ValueError, match="Индивидуальная покупка кружков отключена"):
+        await purchase_videocircle(session, buyer, circle.id)
+    assert buyer.balance == 1_000
 
 
 @pytest.mark.asyncio
-async def test_videocircle_purchase_retry_remains_idempotent_after_balance_and_premium_change():
-    buyer = User(id=1, telegram_id=1, balance=100)
-    author = User(id=2, telegram_id=2, balance=0)
-    circle = VideoCircle(
-        id=8,
-        author_id=author.id,
-        is_paid=True,
-        price=100,
-        status="approved",
-        is_moderated=True,
-        earnings=0,
-    )
-    session = FakeSession(buyer, author, circle)
-
-    purchase, created = await purchase_videocircle(session, buyer, circle.id)
-    assert created is True
-    assert buyer.balance == 0
-
-    buyer.is_premium = True
-    buyer.premium_until = datetime.now(timezone.utc) + timedelta(days=30)
-    duplicate, duplicate_created = await purchase_videocircle(
-        session, buyer, circle.id
-    )
-
-    assert duplicate is purchase
-    assert duplicate_created is False
-    assert buyer.balance == 0
-    assert author.balance == 80
-    assert circle.earnings == 80
-
-
-@pytest.mark.asyncio
-async def test_paid_videocircle_access_supports_premium_and_blocks_unpurchased_users():
+async def test_unpurchased_circle_has_no_access_until_view_or_bundle_purchase():
     buyer = User(id=1, telegram_id=1, balance=0)
-    premium_user = User(
-        id=2,
-        telegram_id=2,
-        is_premium=True,
-        premium_until=datetime.now(timezone.utc) + timedelta(days=5),
-    )
     author = User(id=3, telegram_id=3, balance=0)
     circle = VideoCircle(
         id=9,
         author_id=author.id,
-        is_paid=True,
-        price=100,
         status="approved",
         is_moderated=True,
     )
-    session = FakeSession(buyer, premium_user, author, circle)
+    session = FakeSession(buyer, author, circle)
 
     assert not await has_videocircle_access(session, buyer, circle.id)
-    assert await has_videocircle_access(session, premium_user, circle.id)
 
 
 @pytest.mark.asyncio

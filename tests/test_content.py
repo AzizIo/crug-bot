@@ -13,25 +13,22 @@ from app.handlers.feed import (
     _random_feed_candidate,
     _record_unique_view,
     _render_feed,
-    _send_paid_preview,
     feed_keyboard,
-    purchase_circle,
+    reject_legacy_circle_purchase,
     show_feed,
     show_feed_from_keyboard,
 )
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.handlers.publish import (
-    CONTENT_CATEGORIES,
     PublishCircle,
-    PublishCustomPrice,
+    _category_keyboard,
     _parse_metadata,
-    _publish_keyboard,
-    _publish_prompt,
-    receive_custom_price,
+    confirm_publication,
     receive_video,
-    select_price,
+    select_category,
 )
+from app.models.content_category import ContentCategory
 
 
 class QuerySession:
@@ -85,9 +82,14 @@ class FakeMessage:
         self.texts.append((text, kwargs))
         return SimpleNamespace(message_id=456)
 
-    async def answer_video_note(self, **kwargs):
+    async def answer_video_note(self, video_note=None, **kwargs):
+        if video_note is not None:
+            kwargs["video_note"] = video_note
         self.video_notes.append(kwargs)
         return SimpleNamespace(message_id=457)
+
+    async def edit_text(self, text, **kwargs):
+        self.texts.append((text, kwargs))
 
     async def delete_message(self, chat_id, message_id):
         self.deleted.append((chat_id, message_id))
@@ -250,43 +252,15 @@ def _navigation_circle(circle_id, *, author_id=90):
         file_id=f"file-{circle_id}",
         title=None,
         description=None,
-        category="Разное",
+        category_id=None,
+        category_record=None,
         status="approved",
         is_moderated=True,
-        is_paid=False,
-        price=0,
         views=0,
         likes=0,
         dislikes=0,
         earnings=0,
     )
-
-
-class PurchaseSession:
-    def __init__(self, scalar_values):
-        self.scalar_values = list(scalar_values)
-        self.committed = False
-        self.rolled_back = False
-        self.statements = []
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *_args):
-        return None
-
-    async def scalar(self, _statement):
-        return self.scalar_values.pop(0)
-
-    async def execute(self, statement):
-        self.statements.append(str(statement))
-        return SimpleNamespace(scalar_one_or_none=lambda: None)
-
-    async def commit(self):
-        self.committed = True
-
-    async def rollback(self):
-        self.rolled_back = True
 
 
 def test_removed_search_mode_is_rejected():
@@ -394,7 +368,12 @@ def test_admin_can_watch_own_bulk_uploaded_publication(monkeypatch):
 
     asyncio.run(show_feed_from_keyboard(message, state))
 
-    assert message.video_notes[-1]["video_note"] == "file-10"
+    assert not message.video_notes
+    assert "feed:open:10" in [
+        button.callback_data
+        for row in message.texts[-1][1]["reply_markup"].inline_keyboard
+        for button in row
+    ]
 
 
 def test_explicit_feed_refresh_prefers_unseen_publications(monkeypatch):
@@ -410,20 +389,12 @@ def test_explicit_feed_refresh_prefers_unseen_publications(monkeypatch):
     state = FakeState()
     message = FakeMessage()
 
-    async def record_unique_view(_session, _user, circle):
-        if circle.id in database.viewed:
-            return False
-        database.viewed.add(circle.id)
-        database.view_insert_count += 1
-        return True
-
-    monkeypatch.setattr(feed_handlers, "_record_unique_view", record_unique_view)
-
     asyncio.run(show_feed_from_keyboard(message, state))
 
-    assert message.video_notes[-1]["video_note"] == "file-11"
-    assert database.view_insert_count == 1
-    assert database.viewed == {10, 11}
+    assert not message.video_notes
+    assert state.data["feed_pending_circle_id"] == 11
+    assert database.view_insert_count == 0
+    assert database.viewed == {10}
 
 
 def test_random_key_selection_wraps_around_when_seek_has_no_later_candidate(
@@ -509,11 +480,11 @@ def test_removed_favorite_mode_is_not_rendered(monkeypatch):
 
     asyncio.run(show_feed_from_keyboard(message, state))
 
-    assert message.video_notes[-1]["video_note"] == "file-10"
-
+    assert not message.video_notes
+    assert state.data["feed_pending_circle_id"] == 10
     assert "feed:favorites" not in [
         button.callback_data
-        for row in message.video_notes[-1]["reply_markup"].inline_keyboard
+        for row in message.texts[-1][1]["reply_markup"].inline_keyboard
         for button in row
     ]
 
@@ -530,17 +501,6 @@ def test_random_selection_has_no_duplicate_session_ids_and_navigation_returns_hi
     ])
     monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", database.session)
     monkeypatch.setattr("app.handlers.feed.random.random", lambda: 0.5)
-    rewards = []
-
-    async def record_unique_view(_session, _user, circle):
-        if circle.id in database.viewed:
-            return False
-        database.viewed.add(circle.id)
-        database.view_insert_count += 1
-        rewards.append(circle.id)
-        return True
-
-    monkeypatch.setattr(feed_handlers, "_record_unique_view", record_unique_view)
     state = FakeState()
     message = FakeMessage()
 
@@ -555,7 +515,8 @@ def test_random_selection_has_no_duplicate_session_ids_and_navigation_returns_hi
         )
     )
     assert state.data["feed_sequence"] == [10]
-    assert message.video_notes[-1]["video_note"] == "file-10"
+    assert state.data["feed_pending_circle_id"] == 10
+    assert not message.video_notes
 
     assert asyncio.run(
         _render_feed(
@@ -569,7 +530,7 @@ def test_random_selection_has_no_duplicate_session_ids_and_navigation_returns_hi
         )
     )
     assert state.data["feed_sequence"] == [10, 11]
-    assert message.video_notes[-1]["video_note"] == "file-11"
+    assert state.data["feed_pending_circle_id"] == 11
 
     assert asyncio.run(
         _render_feed(
@@ -584,7 +545,7 @@ def test_random_selection_has_no_duplicate_session_ids_and_navigation_returns_hi
     )
     assert state.data["feed_sequence"] == [10, 11]
     assert state.data["feed_cursor"] == 0
-    assert message.video_notes[-1]["video_note"] == "file-10"
+    assert state.data["feed_pending_circle_id"] == 10
 
     assert asyncio.run(
         _render_feed(
@@ -598,7 +559,7 @@ def test_random_selection_has_no_duplicate_session_ids_and_navigation_returns_hi
         )
     )
     assert state.data["feed_cursor"] == 1
-    assert message.video_notes[-1]["video_note"] == "file-11"
+    assert state.data["feed_pending_circle_id"] == 11
     assert not asyncio.run(
         _render_feed(
             message,
@@ -611,10 +572,9 @@ def test_random_selection_has_no_duplicate_session_ids_and_navigation_returns_hi
         )
     )
 
-    assert database.viewed == {10, 11}
-    assert database.view_insert_count == 2
-    assert len(rewards) == 2
-    assert len(message.video_notes) == 4
+    assert database.viewed == set()
+    assert database.view_insert_count == 0
+    assert len(message.video_notes) == 0
     assert message.deleted == []
 
 
@@ -628,14 +588,6 @@ def test_concurrent_next_requests_are_serialized_by_user_feed_lock(monkeypatch):
     monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", database.session)
     monkeypatch.setattr("app.handlers.feed.random.random", lambda: 0.5)
 
-    async def record_unique_view(_session, _user, circle):
-        if circle.id in database.viewed:
-            return False
-        database.viewed.add(circle.id)
-        database.view_insert_count += 1
-        return True
-
-    monkeypatch.setattr(feed_handlers, "_record_unique_view", record_unique_view)
     state = FakeState()
     message = FakeMessage()
 
@@ -673,7 +625,8 @@ def test_concurrent_next_requests_are_serialized_by_user_feed_lock(monkeypatch):
 
     assert sorted(results) == [False, True]
     assert state.data["feed_sequence"] == [10, 11]
-    assert database.view_insert_count == 2
+    assert state.data["feed_pending_circle_id"] == 11
+    assert database.view_insert_count == 0
 
 
 def test_explicit_refresh_can_start_new_cycle_without_deleting_view_records(monkeypatch):
@@ -685,14 +638,6 @@ def test_explicit_refresh_can_start_new_cycle_without_deleting_view_records(monk
     monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", database.session)
     monkeypatch.setattr("app.handlers.feed.random.random", lambda: 0.5)
 
-    async def record_unique_view(_session, _user, circle):
-        if circle.id in database.viewed:
-            return False
-        database.viewed.add(circle.id)
-        database.view_insert_count += 1
-        return True
-
-    monkeypatch.setattr(feed_handlers, "_record_unique_view", record_unique_view)
     state = FakeState({
         "feed_mode": "new",
         "feed_sequence": [10],
@@ -724,27 +669,36 @@ def test_publication_metadata_supports_optional_title_and_description():
     assert _parse_metadata("x" * 513) is None
 
 
-def test_publish_keyboard_offers_category_selection():
-    keyboard = _publish_keyboard()
+def test_category_keyboard_shows_no_category_only_when_categories_are_absent():
+    categories = [
+        ContentCategory(id=14, name="Космос", emoji="🚀", sort_order=0, is_active=True),
+    ]
+    keyboard = _category_keyboard(categories, 0, 1)
     callbacks = [
         button.callback_data
         for row in keyboard.inline_keyboard
         for button in row
     ]
-    assert len(CONTENT_CATEGORIES) == 6
-    assert "publish:category:animals" in callbacks
+    assert "publish:category:14" in callbacks
+    assert "publish:category:none" not in callbacks
+    assert all("publish:price:" not in value for value in callbacks)
     assert all(len(value.encode("utf-8")) <= 64 for value in callbacks)
-    assert "publish:price:free" in callbacks
-    assert "publish:price:custom" in callbacks
-    assert "комиссия платформы — 20%" in _publish_prompt("Разное", 500)
-    assert "комиссия платформы" not in _publish_prompt("Разное", 0)
+
+    empty_keyboard = _category_keyboard([], 0, 0, allow_none=True)
+    empty_callbacks = [
+        button.callback_data
+        for row in empty_keyboard.inline_keyboard
+        for button in row
+    ]
+    assert empty_callbacks == [
+        "publish:category:none",
+        "feed:new",
+        "menu",
+    ]
 
 
-def test_receive_video_saves_selected_content_metadata(monkeypatch):
+def test_select_category_rejects_no_category_when_active_category_exists(monkeypatch):
     from app.handlers import publish as publish_handlers
-
-    saved_circles = []
-    user = SimpleNamespace(id=12)
 
     class Session:
         async def __aenter__(self):
@@ -753,168 +707,198 @@ def test_receive_video_saves_selected_content_metadata(monkeypatch):
         async def __aexit__(self, *_args):
             return None
 
-        async def scalar(self, _query):
-            return user
-
-        def add(self, circle):
-            saved_circles.append(circle)
-
-        async def commit(self):
-            return None
-
-    class State:
-        cleared = False
-
-        async def get_data(self):
-            return {
-                "publish_title": "Зимний день",
-                "publish_description": "Прогулка в парке",
-                "publish_category": "Животные",
-            }
-
-        async def clear(self):
-            self.cleared = True
-
-    class Message:
-        from_user = SimpleNamespace(id=123)
-        video_note = SimpleNamespace(file_id="telegram-file-id")
-        response = None
-
-        async def answer(self, text, **kwargs):
-            self.response = (text, kwargs)
-
-    monkeypatch.setattr(publish_handlers, "AsyncSessionLocal", Session)
-    state = State()
-    message = Message()
-
-    asyncio.run(publish_handlers.receive_video(message, state))
-
-    assert len(saved_circles) == 1
-    circle = saved_circles[0]
-    assert (circle.title, circle.description, circle.category) == (
-        "Зимний день",
-        "Прогулка в парке",
-        "Животные",
-    )
-    assert circle.status == "pending"
-    assert not circle.is_moderated
-    assert state.cleared
-
-
-def test_receive_video_saves_paid_price_selected_by_author(monkeypatch):
-    from app.handlers import publish as publish_handlers
-
-    saved_circles = []
-    user = SimpleNamespace(id=12)
-
-    class Session:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *_args):
-            return None
-
-        async def scalar(self, _query):
-            return user
-
-        def add(self, circle):
-            saved_circles.append(circle)
-
-        async def commit(self):
-            return None
-
-    class State:
-        async def get_data(self):
-            return {
-                "publish_category": "Юмор",
-                "publish_is_paid": True,
-                "publish_price": 375,
-            }
-
-        async def clear(self):
-            return None
-
-    class Message:
-        from_user = SimpleNamespace(id=123)
-        video_note = SimpleNamespace(file_id="telegram-file-id")
-
-        async def answer(self, *_args, **_kwargs):
-            return None
-
-    monkeypatch.setattr(publish_handlers, "AsyncSessionLocal", Session)
-    asyncio.run(publish_handlers.receive_video(Message(), State()))
-
-    assert len(saved_circles) == 1
-    assert saved_circles[0].is_paid
-    assert saved_circles[0].price == 375
-    assert saved_circles[0].status == "pending"
-
-
-def test_publish_price_selection_and_custom_price_validation():
-    from app.handlers import publish as publish_handlers
-
-    class PromptMessage:
-        edits = []
-
-        async def edit_text(self, text, **kwargs):
-            self.edits.append((text, kwargs))
-
-        async def answer(self, *_args, **_kwargs):
-            return SimpleNamespace(message_id=99)
+        async def scalar(self, _statement):
+            return 14
 
     class Callback:
-        data = "publish:price:500"
-        message = PromptMessage()
-        answers = []
+        data = "publish:category:none"
+        from_user = SimpleNamespace(id=123)
+        message = FakeMessage()
+        answer = AsyncMock()
 
-        async def answer(self, *args, **_kwargs):
-            self.answers.append(args)
+    state = FakeState(state=PublishCircle.waiting_for_category.state)
+    monkeypatch.setattr(publish_handlers, "AsyncSessionLocal", Session)
+    callback = Callback()
+    asyncio.run(select_category(callback, state))
 
+    callback.answer.assert_awaited_once_with(
+        "Выберите активную категорию из списка.",
+        show_alert=True,
+    )
+    assert state.current_state == PublishCircle.waiting_for_category.state
+
+
+def test_select_category_reads_the_current_active_category_from_database(monkeypatch):
+    from app.handlers import publish as publish_handlers
+
+    category = ContentCategory(id=14, name="Космос", is_active=True)
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return category
+
+    class Callback:
+        data = "publish:category:14"
+        from_user = SimpleNamespace(id=123)
+        message = FakeMessage()
+        answer = AsyncMock()
+
+    state = FakeState(state=PublishCircle.waiting_for_category.state)
+    monkeypatch.setattr(publish_handlers, "AsyncSessionLocal", Session)
+    callback = Callback()
+    asyncio.run(select_category(callback, state))
+
+    assert state.data["publish_category_id"] == 14
+    assert state.current_state == PublishCircle.waiting_for_metadata.state
+    assert any("1 Circle Coin" in text for text, _ in callback.message.texts)
+
+
+def test_receive_video_only_previews_and_waits_for_confirmation():
     state = FakeState(
-        {"publish_category": "Юмор"},
+        {
+            "publish_owner_id": 123,
+            "publish_title": "Зимний день",
+            "publish_description": "Прогулка в парке",
+            "publish_category_id": 14,
+            "publish_category_name": "Космос",
+        },
         PublishCircle.waiting_for_video.state,
     )
+    message = FakeMessage()
+    message.video_note = SimpleNamespace(file_id="telegram-file-id")
+    asyncio.run(receive_video(message, state))
+
+    assert state.data["publish_file_id"] == "telegram-file-id"
+    assert state.current_state == PublishCircle.confirming.state
+    assert any("1 Circle Coin" in text for text, _ in message.texts)
+    assert any("Категория: Космос" in text for text, _ in message.texts)
+    assert message.video_notes == [{"video_note": "telegram-file-id"}]
+
+
+def test_confirmation_creates_pending_circle_without_per_circle_price(monkeypatch):
+    from app.handlers import publish as publish_handlers
+
+    saved_circles = []
+    user = User(id=12, telegram_id=123)
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return user
+
+        def add(self, circle):
+            saved_circles.append(circle)
+
+        async def commit(self):
+            return None
+
+    class Callback:
+        from_user = SimpleNamespace(id=123)
+        message = SimpleNamespace(edit_text=AsyncMock())
+        answer = AsyncMock()
+
+    async def ensure_profile(*_args):
+        return None
+
+    monkeypatch.setattr(publish_handlers, "AsyncSessionLocal", Session)
+    monkeypatch.setattr(publish_handlers, "get_or_create_profile", ensure_profile)
+    state = FakeState(
+        {
+            "publish_owner_id": 123,
+            "publish_file_id": "file",
+            "publish_title": "Заголовок",
+            "publish_description": "Описание",
+            "publish_category_id": None,
+        },
+        PublishCircle.confirming.state,
+    )
+    asyncio.run(confirm_publication(Callback(), state))
+
+    assert len(saved_circles) == 1
+    assert saved_circles[0].category_id is None
+    assert saved_circles[0].status == "pending"
+    assert saved_circles[0].is_moderated is False
+    assert not hasattr(saved_circles[0], "price")
+    assert not hasattr(saved_circles[0], "is_paid")
+    assert state.current_state is None
+
+
+def test_confirmation_reprompts_when_selected_category_was_disabled(monkeypatch):
+    from app.handlers import publish as publish_handlers
+
+    user = User(id=12, telegram_id=123)
+    active_category = ContentCategory(
+        id=15,
+        name="Science",
+        emoji="🔭",
+        is_active=True,
+    )
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, statement):
+            if statement.column_descriptions[0].get("entity") is User:
+                return user
+            return None
+
+        async def scalars(self, _statement):
+            return SimpleNamespace(all=lambda: [active_category])
+
+    class Callback:
+        from_user = SimpleNamespace(id=123)
+        message = FakeMessage()
+        answer = AsyncMock()
+
+    monkeypatch.setattr(publish_handlers, "AsyncSessionLocal", Session)
+    state = FakeState(
+        {
+            "publish_owner_id": 123,
+            "publish_file_id": "file",
+            "publish_category_id": 14,
+        },
+        PublishCircle.confirming.state,
+    )
     callback = Callback()
-    asyncio.run(select_price(callback, state))
-    assert state.data["publish_is_paid"] is True
-    assert state.data["publish_price"] == 500
-    assert "500 Circles Coin" in callback.message.edits[-1][0]
 
-    callback.data = "publish:price:custom"
-    asyncio.run(select_price(callback, state))
-    assert state.current_state == PublishCustomPrice.waiting_for_price.state
+    asyncio.run(confirm_publication(callback, state))
 
-    class PriceMessage:
-        text = "375"
-        response = None
-
-        async def answer(self, text, **kwargs):
-            self.response = (text, kwargs)
-
-    message = PriceMessage()
-    asyncio.run(receive_custom_price(message, state))
-    assert state.data["publish_is_paid"] is True
-    assert state.data["publish_price"] == 375
-    assert state.current_state == PublishCircle.waiting_for_video.state
-
-    message.text = "0"
-    asyncio.run(receive_custom_price(message, state))
-    assert state.data["publish_price"] == 375
-    assert "от 1" in message.response[0]
+    assert state.current_state == PublishCircle.waiting_for_category.state
+    _, kwargs = callback.message.texts[-1]
+    callbacks = [
+        button.callback_data
+        for row in kwargs["reply_markup"].inline_keyboard
+        for button in row
+    ]
+    assert "publish:category:15" in callbacks
+    assert "publish:category:none" not in callbacks
 
 
-def _paid_circle(**overrides):
+def _feed_circle(**overrides):
     values = {
         "id": 31,
         "author_id": 90,
         "file_id": "private-video-file-id",
-        "title": "<Paid title>",
+        "title": "<Circle title>",
         "description": "Description & details",
-        "category": "Музыка",
+        "category_record": SimpleNamespace(name="Музыка", emoji="🎵"),
         "status": "approved",
         "is_moderated": True,
-        "is_paid": True,
-        "price": 250,
         "views": 10,
         "likes": 2,
         "dislikes": 0,
@@ -924,44 +908,45 @@ def _paid_circle(**overrides):
     return SimpleNamespace(**values)
 
 
-def test_paid_preview_displays_escaped_metadata_and_never_sends_video():
-    circle = _paid_circle()
+def test_feed_preview_shows_one_coin_cost_before_video_and_has_open_button():
+    from app.handlers.feed import _send_feed_preview
+
+    circle = _feed_circle()
     message = FakeMessage()
     state = FakeState()
 
     asyncio.run(
-        _send_paid_preview(
+        _send_feed_preview(
             message,
             circle,
             index=2,
             mode="new",
             state=state,
+            has_access=False,
             balance=100,
-            charge_amount=1,
         )
     )
 
     assert not message.video_notes
     text, kwargs = message.texts[0]
-    assert "&lt;Paid title&gt;" in text
+    assert "&lt;Circle title&gt;" in text
     assert "Description &amp; details" in text
-    assert "250 Circles Coin" in text
+    assert "Стоимость просмотра: <b>1 Circle Coin</b>" in text
     callbacks = [
         button.callback_data
         for row in kwargs["reply_markup"].inline_keyboard
         for button in row
     ]
-    assert "purchase:31" in callbacks
+    assert "feed:open:31" in callbacks
     assert "complain:31:2" in callbacks
-    assert state.data["feed_paywall_circle_id"] == 31
+    assert state.data["feed_pending_circle_id"] == 31
 
 
-def test_render_feed_hides_paid_video_without_access_and_shows_it_with_access(monkeypatch):
+def test_render_feed_only_shows_preview_and_does_not_charge_or_record_a_view(monkeypatch):
     from app.handlers import feed as feed_handlers
-    from app.services import economy
 
     user = SimpleNamespace(id=12, balance=100)
-    circle = _paid_circle(author_id=99)
+    circle = _feed_circle(author_id=99)
     feed_render_session = FeedRenderSession(user, circle)
     monkeypatch.setattr(
         feed_handlers,
@@ -972,31 +957,87 @@ def test_render_feed_hides_paid_video_without_access_and_shows_it_with_access(mo
 
     message = FakeMessage()
     state = FakeState()
-    monkeypatch.setattr(economy, "has_videocircle_access", lambda *_args: _async(False))
     rendered = asyncio.run(
         _render_feed(message, 123, "new", 0, state=state)
     )
     assert rendered
     assert not message.video_notes
     assert message.texts
-    assert any("INSERT INTO view_records" in sql for sql in feed_render_session.statements)
+    assert not any("INSERT INTO view_records" in sql for sql in feed_render_session.statements)
+    assert state.data["feed_pending_circle_id"] == circle.id
 
-    message = FakeMessage()
-    state = FakeState()
-    feed_render_session = FeedRenderSession(user, circle)
-    monkeypatch.setattr(
-        feed_handlers,
-        "AsyncSessionLocal",
-        lambda: feed_render_session,
+
+@pytest.mark.parametrize("insufficient", [False, True])
+def test_open_feed_circle_charges_before_sending_video(monkeypatch, insufficient):
+    from app.handlers import feed as feed_handlers
+
+    user = SimpleNamespace(id=12, balance=0 if insufficient else 10)
+    author = SimpleNamespace(id=90, balance=0)
+    circle = _feed_circle(author_id=author.id)
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, statement):
+            entity = statement.column_descriptions[0].get("entity")
+            if entity is User:
+                criteria = statement._where_criteria
+                if any("telegram_id" in str(item) for item in criteria):
+                    return user
+                return author
+            if entity is VideoCircle:
+                return circle
+            return None
+
+        async def execute(self, _statement):
+            return None
+
+        async def commit(self):
+            return None
+
+        async def rollback(self):
+            return None
+
+    monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", Session)
+    monkeypatch.setattr(feed_handlers, "has_videocircle_access", AsyncMock(return_value=False))
+    monkeypatch.setattr(feed_handlers, "_record_unique_view", AsyncMock(return_value=True))
+    monkeypatch.setattr(feed_handlers, "clear_feed_messages", AsyncMock())
+    render_card = AsyncMock()
+    monkeypatch.setattr(feed_handlers, "_send_circle_card", render_card)
+
+    async def charge(_session, _user, _circle_id):
+        if insufficient:
+            raise ValueError("Недостаточно Circles Coin")
+        user.balance -= 1
+        return 1, user.balance
+
+    monkeypatch.setattr(feed_handlers, "charge_feed_view", charge)
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=123),
+        message=FakeMessage(),
+        answer=AsyncMock(),
     )
-    monkeypatch.setattr(economy, "has_videocircle_access", lambda *_args: _async(True))
-    rendered = asyncio.run(
-        _render_feed(message, 123, "new", 0, state=state)
-    )
-    assert rendered
-    assert message.video_notes[0]["video_note"] == circle.file_id
-    assert any("Списано за просмотр" in text and "Осталось" in text for text, _ in message.texts)
-    assert any("INSERT INTO view_records" in sql for sql in feed_render_session.statements)
+    state = FakeState({
+        "feed_pending_circle_id": circle.id,
+        "feed_pending_has_access": False,
+        "feed_index": 0,
+        "feed_mode": "new",
+    })
+
+    asyncio.run(feed_handlers.open_feed_circle(callback, state, circle.id))
+
+    if insufficient:
+        render_card.assert_not_awaited()
+        callback.answer.assert_awaited_once()
+        assert callback.answer.await_args.kwargs["show_alert"] is True
+        assert user.balance == 0
+    else:
+        render_card.assert_awaited_once()
+        assert user.balance == 9
 
 
 def test_unique_view_insert_only_rewards_and_increments_on_first_conflict_winner(monkeypatch):
@@ -1004,7 +1045,7 @@ def test_unique_view_insert_only_rewards_and_increments_on_first_conflict_winner
 
     user = SimpleNamespace(id=12)
     author = SimpleNamespace(id=90, balance=0, xp=99, level=1)
-    circle = _paid_circle(
+    circle = _feed_circle(
         author_id=author.id,
         views=4,
         earnings=7,
@@ -1060,15 +1101,13 @@ def test_unique_view_insert_only_rewards_and_increments_on_first_conflict_winner
     assert sum("UPDATE videocircles" in sql for sql in session.statements) == 1
 
 
-def test_free_circle_keeps_first_unique_view_reward_behavior(monkeypatch):
+def test_circle_keeps_first_unique_view_reward_behavior(monkeypatch):
     from app.services import economy
 
     user = SimpleNamespace(id=12)
     author = SimpleNamespace(id=90, balance=0, xp=0, level=1)
-    circle = _paid_circle(
+    circle = _feed_circle(
         author_id=author.id,
-        is_paid=False,
-        price=0,
         views=0,
         earnings=0,
     )
@@ -1109,7 +1148,7 @@ def test_free_circle_keeps_first_unique_view_reward_behavior(monkeypatch):
 
 def test_author_self_view_does_not_increase_earnings_or_reward(monkeypatch):
     author = SimpleNamespace(id=90, balance=0, xp=12, level=1)
-    circle = _paid_circle(
+    circle = _feed_circle(
         author_id=author.id,
         views=3,
         earnings=4,
@@ -1140,72 +1179,10 @@ def test_author_self_view_does_not_increase_earnings_or_reward(monkeypatch):
     assert author.xp == 12
 
 
-def _async(value):
-    async def result(*_args, **_kwargs):
-        return value
-
-    return result()
-
-
-def test_purchase_callback_charges_through_service_then_renders_video(monkeypatch):
-    from app.handlers import feed as feed_handlers
-    from app.services import economy
-
-    buyer = SimpleNamespace(id=12, balance=500)
-    circle = _paid_circle()
-    session = PurchaseSession([buyer, circle, None, None])
-    monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", lambda: session)
-    purchase_calls = []
-    monkeypatch.setattr(
-        economy,
-        "has_videocircle_access",
-        lambda *_args: _async(False),
-    )
-
-    async def purchase(_session, _buyer, circle_id):
-        purchase_calls.append(circle_id)
-        return SimpleNamespace(id=1), True
-
-    monkeypatch.setattr(economy, "purchase_videocircle", purchase)
-    state = FakeState({
-        "feed_paywall_circle_id": circle.id,
-        "feed_index": 0,
-        "feed_mode": "new",
-        "feed_details_message_id": 456,
-    })
-
+def test_legacy_circle_purchase_callback_is_rejected():
     class Callback:
         data = "purchase:31"
-        from_user = SimpleNamespace(id=123)
-        message = FakeMessage()
-        answer_text = None
-        answer_alert = None
-
-        async def answer(self, text=None, show_alert=False):
-            self.answer_text = text
-            self.answer_alert = show_alert
-
-    callback = Callback()
-    asyncio.run(purchase_circle(callback, state))
-
-    assert purchase_calls == [circle.id]
-    assert session.committed
-    assert callback.message.video_notes[0]["video_note"] == circle.file_id
-    assert callback.message.deleted == []  # The preview stays in the chat after unlocking.
-    assert callback.answer_text == "Доступ открыт"
-    assert state.data["feed_paywall_circle_id"] is None
-
-
-def test_purchase_callback_rejects_forged_ids_and_failed_purchase(monkeypatch):
-    from app.handlers import feed as feed_handlers
-    from app.services import economy
-
-    calls = []
-
-    class Callback:
-        data = "purchase:31"
-        from_user = SimpleNamespace(id=123)
-        message = FakeMessage()
+        answer = AsyncMock()
         answer_text = None
         answer_alert = False
 
@@ -1214,31 +1191,6 @@ def test_purchase_callback_rejects_forged_ids_and_failed_purchase(monkeypatch):
             self.answer_alert = show_alert
 
     callback = Callback()
-    state = FakeState({"feed_paywall_circle_id": 999})
-    asyncio.run(purchase_circle(callback, state))
+    asyncio.run(reject_legacy_circle_purchase(callback))
     assert callback.answer_alert
-    assert not callback.message.video_notes
-
-    buyer = SimpleNamespace(id=12, balance=0)
-    circle = _paid_circle()
-    session = PurchaseSession([buyer, circle, None])
-    monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", lambda: session)
-
-    async def no_access(*_args):
-        return False
-
-    async def reject_purchase(*_args):
-        calls.append("purchase")
-        raise ValueError("Недостаточно Circles Coin")
-
-    monkeypatch.setattr(economy, "has_videocircle_access", no_access)
-    monkeypatch.setattr(economy, "purchase_videocircle", reject_purchase)
-    callback = Callback()
-    state = FakeState({"feed_paywall_circle_id": circle.id})
-    asyncio.run(purchase_circle(callback, state))
-
-    assert calls == ["purchase"]
-    assert session.rolled_back
-    assert not callback.message.video_notes
-    assert callback.answer_alert
-    assert callback.answer_text == "Недостаточно Circles Coin"
+    assert "1 CC" in callback.answer_text

@@ -10,13 +10,16 @@ from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.db import AsyncSessionLocal
-from app.handlers.publish import CONTENT_CATEGORIES
 from app.models.rating import Rating
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.models.viewrecord import ViewRecord
-from app.services.economy import charge_feed_view, configured_feed_view_cost
+from app.services.economy import (
+    charge_feed_view,
+    configured_feed_view_cost,
+    has_videocircle_access,
+)
 from app.utils.ui import FEED_BUTTON_TEXT, format_number
 
 router = Router(name="feed")
@@ -100,11 +103,17 @@ def _feed_browse_keyboard() -> types.InlineKeyboardMarkup:
     ])
 
 
-def _paid_preview_keyboard(circle_id: int, index: int, mode: str) -> types.InlineKeyboardMarkup:
+def _feed_preview_keyboard(
+    circle_id: int,
+    index: int,
+    mode: str,
+    *,
+    has_access: bool,
+) -> types.InlineKeyboardMarkup:
     return types.InlineKeyboardMarkup(inline_keyboard=[
         [types.InlineKeyboardButton(
-            text="🪙 Купить за Circles Coin",
-            callback_data=f"purchase:{circle_id}",
+            text="▶️ Открыть кружок" if has_access else "▶️ Открыть за 1 Circle Coin",
+            callback_data=f"feed:open:{circle_id}",
             style=ButtonStyle.SUCCESS,
         )],
         [types.InlineKeyboardButton(
@@ -189,20 +198,6 @@ async def _record_unique_view(session, user: User, circle: VideoCircle) -> bool:
         if author.xp >= author.level * 100:
             author.level += 1
     return True
-
-
-async def _mark_preview_seen(session, user: User, circle: VideoCircle) -> None:
-    await session.execute(
-        pg_insert(ViewRecord)
-        .values(
-            user_id=user.id,
-            videocircle_id=circle.id,
-            source="preview",
-        )
-        .on_conflict_do_nothing(
-            index_elements=[ViewRecord.user_id, ViewRecord.videocircle_id]
-        )
-    )
 
 
 async def _get_feed(
@@ -304,6 +299,13 @@ async def _random_feed_candidate(session, filters: list) -> VideoCircle | None:
 async def show_feed(callback: types.CallbackQuery, state: FSMContext):
     parts = callback.data.split(":")
     action = parts[1] if len(parts) > 1 else "new"
+    if action == "open":
+        circle_id_text = parts[2] if len(parts) > 2 else ""
+        if not circle_id_text.isascii() or not circle_id_text.isdecimal():
+            await callback.answer("Кружок не найден", show_alert=True)
+            return
+        await open_feed_circle(callback, state, int(circle_id_text))
+        return
     navigation_action = None
     reset_session = True
     if action in {"next", "prev"}:
@@ -378,12 +380,6 @@ async def _render_feed(
     reset_session: bool = False,
     requested_circle_id: int | None = None,
 ) -> bool:
-    paywalled = False
-    insufficient_balance: tuple[int, int] | None = None
-    charge_amount = 0
-    balance_after: int | None = None
-    charge_note: str | None = None
-
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
         if not user:
@@ -431,7 +427,7 @@ async def _render_feed(
             elif navigation_action == "prev":
                 return False
 
-        circle, total, index = await _get_feed(
+        circle, _, _ = await _get_feed(
             session,
             mode,
             user.id,
@@ -450,43 +446,7 @@ async def _render_feed(
             await session.commit()
             return False
 
-        if circle.is_paid:
-            from app.services.economy import has_videocircle_access
-
-            paywalled = not await has_videocircle_access(session, user, circle.id)
-
-        if not is_revisiting:
-            try:
-                charge_amount, balance_after = await charge_feed_view(
-                    session,
-                    user,
-                    circle.id,
-                )
-            except ValueError as error:
-                if "Недостаточно" not in str(error):
-                    raise
-                insufficient_balance = (configured_feed_view_cost(), user.balance)
-                await session.commit()
-
-        if insufficient_balance is None:
-            user_rating = await session.scalar(
-                select(Rating.value).where(
-                    Rating.user_id == user.id,
-                    Rating.videocircle_id == circle.id,
-                )
-            )
-            if is_revisiting:
-                balance_after = user.balance
-                charge_note = "Этот кружок уже был открыт в текущей ленте — повторного списания нет."
-            if not paywalled:
-                await _record_unique_view(session, user, circle)
-            else:
-                await _mark_preview_seen(session, user, circle)
-
-        from app.models.creator_profile import CreatorProfile
-        author_profile = await session.scalar(select(CreatorProfile).where(CreatorProfile.user_id == circle.author_id))
-        author = await session.scalar(select(User).where(User.id == circle.author_id))
-        allow_contact = bool(author_profile and author_profile.allow_contact_purchase and author and author.username)
+        has_access = await has_videocircle_access(session, user, circle.id)
         if reuse_circle_id is None or navigation_action is None:
             sequence.append(circle.id)
             cursor = len(sequence) - 1
@@ -495,19 +455,10 @@ async def _render_feed(
             feed_sequence=sequence,
             feed_cursor=cursor,
             feed_index=cursor,
+            feed_pending_circle_id=circle.id,
+            feed_pending_has_access=has_access,
         )
         await session.commit()
-
-    if insufficient_balance is not None:
-        required, available = insufficient_balance
-        await message.answer(
-            "🪙 <b>Недостаточно Circles Coin</b>\n\n"
-            f"Для просмотра нужно: <b>{format_number(required)} CC</b>\n"
-            f"На балансе: <b>{format_number(available)} CC</b>\n\n"
-            "Пополните баланс или заберите ежедневный бонус — видео пока не открыто.",
-            reply_markup=_insufficient_balance_keyboard(),
-        )
-        return True
 
     await clear_feed_messages(
         message,
@@ -516,102 +467,81 @@ async def _render_feed(
         preserve_cards=navigation_action is not None,
     )
 
-    if paywalled:
-        await _send_paid_preview(
-            message,
-            circle,
-            index=cursor,
-            mode=mode,
-            state=state,
-            balance=balance_after if balance_after is not None else user.balance,
-            charge_amount=charge_amount,
-            charge_note=charge_note,
-        )
-    else:
-        await _send_circle_card(
-            message,
-            circle,
-            index=cursor,
-            total=total,
-            mode=mode,
-            state=state,
-            rating=user_rating or 0,
-            author_id=circle.author_id,
-            allow_contact=allow_contact,
-            charge_amount=charge_amount,
-            balance_after=balance_after if balance_after is not None else user.balance,
-            charge_note=charge_note,
-        )
+    await _send_feed_preview(
+        message,
+        circle,
+        index=cursor,
+        mode=mode,
+        state=state,
+        has_access=has_access,
+        balance=user.balance,
+        charge_note=(
+            "Вы уже видели этот кружок в текущей ленте."
+            if is_revisiting
+            else None
+        ),
+    )
     return True
 
-async def _send_paid_preview(
+async def _send_feed_preview(
     message: types.Message,
     circle: VideoCircle,
     *,
     index: int,
     mode: str,
     state: FSMContext,
-    balance: int = 0,
-    charge_amount: int = 0,
+    has_access: bool,
+    balance: int,
     charge_note: str | None = None,
 ) -> None:
     title = escape(circle.title or f"Кружок #{circle.id}")
     description = escape(circle.description or "Описание не добавлено.")
-    if circle.price > 0:
-        price_text = f"<b>{format_number(circle.price)} Circles Coin</b>"
-        keyboard = _paid_preview_keyboard(circle.id, index, mode)
-    else:
-        price_text = "<b>Цена сейчас недоступна</b>"
-        keyboard = types.InlineKeyboardMarkup(inline_keyboard=[
-            [types.InlineKeyboardButton(
-                text="⚠️ Жалоба",
-                callback_data=f"complain:{circle.id}:{index}",
-                style=ButtonStyle.DANGER,
-            )],
-            [
-                types.InlineKeyboardButton(
-                    text="◀️",
-                    callback_data=f"feed:prev:{index}:{mode}",
-                    style=ButtonStyle.PRIMARY,
-                ),
-                types.InlineKeyboardButton(
-                    text="Следующий ▶️",
-                    callback_data=f"feed:next:{index}:{mode}",
-                    style=ButtonStyle.PRIMARY,
-                ),
-            ],
-            [types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")],
-        ])
-    remaining_line = (
-        f"💰 Осталось после просмотра: <b>{format_number(balance)} CC</b>"
+    category_name = (
+        f"{circle.category_record.emoji} {circle.category_record.name}".strip()
+        if circle.category_record
+        else "Без категории"
     )
-    charge_line = f"🪙 Списано за просмотр: <b>−{format_number(charge_amount)} CC</b>"
+    access_message = (
+        "У вас уже есть доступ к этому кружку — повторного списания не будет."
+        if has_access
+        else "Стоимость просмотра: <b>1 Circle Coin</b>."
+    )
     preview_text = (
-        f"🔒 <b>{title}</b>\n\n{description}\n\nЦена покупки: {price_text}\n"
-        f"{charge_line}\n{remaining_line}"
+        f"<b>{title}</b>\n"
+        f"Категория: {escape(category_name)}\n\n"
+        f"{description}\n\n"
+        f"{access_message}\n"
+        f"Баланс: <b>{format_number(balance)} CC</b>"
     )
     if charge_note:
         preview_text += f"\n<i>{escape(charge_note)}</i>"
-    preview = await message.answer(preview_text, reply_markup=keyboard)
+    preview = await message.answer(
+        preview_text,
+        reply_markup=_feed_preview_keyboard(
+            circle.id,
+            index,
+            mode,
+            has_access=has_access,
+        ),
+    )
     await state.update_data(
         feed_video_message_id=None,
         feed_details_message_id=preview.message_id,
         feed_index=index,
         feed_mode=mode,
-        feed_paywall_circle_id=circle.id,
+        feed_pending_circle_id=circle.id,
+        feed_pending_has_access=has_access,
     )
 
 
-@router.callback_query(F.data.startswith("purchase:"))
-async def purchase_circle(callback: types.CallbackQuery, state: FSMContext):
-    circle_text = callback.data.split(":", 1)[1]
-    if not circle_text.isdigit() or int(circle_text) <= 0:
-        await callback.answer("Некорректный кружок", show_alert=True)
-        return
-    circle_id = int(circle_text)
+async def open_feed_circle(
+    callback: types.CallbackQuery,
+    state: FSMContext,
+    circle_id: int,
+) -> None:
     data = await state.get_data()
-    if data.get("feed_paywall_circle_id") != circle_id:
-        await callback.answer("Покупка недоступна из этого сообщения", show_alert=True)
+    if data.get("feed_pending_circle_id") != circle_id:
+        await callback.answer("Открытие недоступно из этого сообщения", show_alert=True)
         return
 
     mode = str(data.get("feed_mode", "new"))
@@ -621,10 +551,8 @@ async def purchase_circle(callback: types.CallbackQuery, state: FSMContext):
     if not isinstance(index, int):
         index = 0
 
-    from app.services.economy import has_videocircle_access, purchase_videocircle
-
-    purchase_amount = 0
-
+    charge_amount = 0
+    insufficient_balance: tuple[int, int] | None = None
     async with AsyncSessionLocal() as session:
         user = await session.scalar(
             select(User).where(User.telegram_id == callback.from_user.id)
@@ -638,37 +566,50 @@ async def purchase_circle(callback: types.CallbackQuery, state: FSMContext):
             await callback.answer("Кружок больше недоступен", show_alert=True)
             return
 
+        await session.execute(select(func.pg_advisory_xact_lock(184227, user.id)))
         has_access = await has_videocircle_access(session, user, circle.id)
         if not has_access:
-            if not circle.is_paid or circle.price <= 0:
-                await callback.answer("Покупка этого кружка недоступна", show_alert=True)
-                return
             try:
-                _purchase, created = await purchase_videocircle(session, user, circle.id)
-                has_access = True
-                if created:
-                    purchase_amount = circle.price
+                charge_amount, _ = await charge_feed_view(session, user, circle.id)
             except ValueError as error:
-                # Another request may have completed the purchase after this
-                # callback's initial access check.
-                has_access = await has_videocircle_access(session, user, circle.id)
-                if not has_access:
-                    await session.rollback()
-                    await callback.answer(str(error), show_alert=True)
-                    return
+                if "Недостаточно" not in str(error):
+                    raise
+                insufficient_balance = (configured_feed_view_cost(), user.balance)
 
-        rating = await session.scalar(select(Rating.value).where(
-            Rating.user_id == user.id,
-            Rating.videocircle_id == circle.id,
-        ))
-        await _record_unique_view(session, user, circle)
-        await session.commit()
+        if insufficient_balance is not None:
+            await session.rollback()
+        else:
+            await _record_unique_view(session, user, circle)
+            rating = await session.scalar(select(Rating.value).where(
+                Rating.user_id == user.id,
+                Rating.videocircle_id == circle.id,
+            ))
+            from app.models.creator_profile import CreatorProfile
+
+            author_profile = await session.scalar(
+                select(CreatorProfile).where(CreatorProfile.user_id == circle.author_id)
+            )
+            author = await session.scalar(select(User).where(User.id == circle.author_id))
+            allow_contact = bool(
+                author_profile
+                and author_profile.allow_contact_purchase
+                and author
+                and author.username
+            )
+            await session.commit()
+
+    if insufficient_balance is not None:
+        required, available = insufficient_balance
+        await callback.answer(
+            f"Нужно {format_number(required)} CC; на балансе {format_number(available)} CC.",
+            show_alert=True,
+        )
+        return
 
     await clear_feed_messages(
         callback.message,
         state,
         delete_current=True,
-        preserve_cards=True,
     )
     await _send_circle_card(
         callback.message,
@@ -678,11 +619,22 @@ async def purchase_circle(callback: types.CallbackQuery, state: FSMContext):
         mode=mode,
         state=state,
         rating=rating or 0,
-        charge_amount=purchase_amount,
+        author_id=circle.author_id,
+        allow_contact=allow_contact,
+        charge_amount=charge_amount,
         balance_after=user.balance,
-        charge_label="Списано за покупку",
     )
-    await callback.answer("Доступ открыт")
+    await callback.answer(
+        "Доступ уже был оплачен" if charge_amount == 0 else "Кружок открыт"
+    )
+
+
+@router.callback_query(F.data.startswith("purchase:"))
+async def reject_legacy_circle_purchase(callback: types.CallbackQuery) -> None:
+    await callback.answer(
+        "Индивидуальные цены отключены. Стоимость нового просмотра — 1 CC.",
+        show_alert=True,
+    )
 
 
 async def _send_circle_card(
@@ -730,7 +682,8 @@ async def _send_circle_card(
         feed_details_message_id=details_message_id,
         feed_index=index,
         feed_mode=mode,
-        feed_paywall_circle_id=None,
+        feed_pending_circle_id=None,
+        feed_pending_has_access=False,
     )
 
 
@@ -829,8 +782,12 @@ async def circle_tags(callback: types.CallbackQuery):
     if not circle:
         await callback.answer("Кружок не найден", show_alert=True)
         return
-    tags = [tag.strip() for tag in (circle.category or "").split(",") if tag.strip()]
-    text = "🏷 <b>Теги</b>" + (": " + ", ".join(f"#{tag}" for tag in tags) if tags else ": теги не указаны")
+    category_name = (
+        f"{circle.category_record.emoji} {circle.category_record.name}".strip()
+        if circle.category_record
+        else "Категория не выбрана"
+    )
+    text = f"📂 <b>Категория</b>: {escape(category_name)}"
     await callback.message.answer(text)
     await callback.answer()
 

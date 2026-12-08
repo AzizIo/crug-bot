@@ -1,49 +1,27 @@
 from app.services.economy import configured_first_purchase_bonus, first_purchase_bonus_preview
 from app.services.marketplace import (
-    collection_max_price_cc,
-    collection_min_price_cc,
     default_profile_nickname,
-    validate_collection_price,
 )
+from app.services.bundles import validate_bundle_price
 
 
 def test_default_profile_nickname_falls_back_when_legacy_name_is_invalid():
     assert default_profile_nickname(".", 12345) == "Автор 12345"
 
 
-def test_collection_price_validation_is_configurable(monkeypatch):
-    monkeypatch.setenv("COLLECTION_MIN_PRICE_CC", "10")
-    monkeypatch.setenv("COLLECTION_MAX_PRICE_CC", "500")
-    assert collection_min_price_cc() == 10
-    assert collection_max_price_cc() == 500
-    assert validate_collection_price(10) == 10
-    assert validate_collection_price(500) == 500
+def test_author_bundle_price_is_set_by_the_creator():
+    assert validate_bundle_price(15) == 15
+    assert validate_bundle_price(0) == 0
 
 
-def test_collection_price_rejects_negative_and_out_of_range(monkeypatch):
-    monkeypatch.setenv("COLLECTION_MIN_PRICE_CC", "0")
-    monkeypatch.setenv("COLLECTION_MAX_PRICE_CC", "100")
-    for value in (-1, 101, "bad"):
+def test_author_bundle_price_rejects_invalid_values():
+    for value in (-1, True, 1.5, "12"):
         try:
-            validate_collection_price(value)
+            validate_bundle_price(value)
         except ValueError:
             pass
         else:
-            raise AssertionError("Invalid collection price was accepted")
-
-
-def test_collection_price_rejects_non_integer_values():
-    for value in (True, 1.5, "12"):
-        try:
-            validate_collection_price(value)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("Non-integer collection price was accepted")
-
-
-def test_zero_collection_price_is_free():
-    assert validate_collection_price(0) == 0
+            raise AssertionError("Invalid author bundle price was accepted")
 
 
 def test_first_purchase_bonus_preview(monkeypatch):

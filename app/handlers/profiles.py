@@ -8,23 +8,21 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.db import AsyncSessionLocal
 from app.handlers.states import CreatorProfileEdit
+from app.models.author_bundle import AuthorBundle
 from app.models.creator_profile import CreatorProfile
 from app.models.profile_support import ProfileView
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.services.marketplace import (
     author_earnings,
-    collection_quote,
-    contact_quote,
     get_or_create_profile,
-    purchase_collection,
     purchase_contact,
     profile_is_public,
     submit_profile_for_moderation,
-    validate_collection_price,
     validate_description,
     validate_nickname,
 )
+from app.services.bundles import list_author_bundles
 
 router = Router(name="profiles")
 
@@ -36,7 +34,7 @@ def profile_keyboard(profile: CreatorProfile, own: bool = False) -> types.Inline
             [types.InlineKeyboardButton(text="✏️ Никнейм", callback_data="profile_edit:nickname")],
             [types.InlineKeyboardButton(text="📝 Описание", callback_data="profile_edit:description")],
             [types.InlineKeyboardButton(text="📷 Фотография", callback_data="profile_edit:photo")],
-            [types.InlineKeyboardButton(text="💰 Цена коллекции", callback_data="profile_edit:collection_price")],
+            [types.InlineKeyboardButton(text="🎁 Мои наборы", callback_data="author_bundle:list")],
             [types.InlineKeyboardButton(text="🔐 Приватность", callback_data="profile_privacy")],
             [types.InlineKeyboardButton(text="🎬 Мои кружки", callback_data="profile_mycircles")],
             [types.InlineKeyboardButton(text="➕ Загрузить кружок", callback_data="publish:start")],
@@ -48,6 +46,12 @@ def profile_keyboard(profile: CreatorProfile, own: bool = False) -> types.Inline
 async def public_profile_text(profile: CreatorProfile, user: User, own: bool = False) -> str:
     async with AsyncSessionLocal() as session:
         count = await session.scalar(select(func.count()).select_from(VideoCircle).where(VideoCircle.author_id == user.id, VideoCircle.status == "approved", VideoCircle.is_moderated.is_(True)))
+        bundle_count = await session.scalar(
+            select(func.count()).select_from(AuthorBundle).where(
+                AuthorBundle.author_id == user.id,
+                AuthorBundle.is_active.is_(True),
+            )
+        )
         stats = await author_earnings(session, user.id) if own else None
     parts = [
         "<b>👤 ПРОФИЛЬ АВТОРА</b>",
@@ -57,15 +61,10 @@ async def public_profile_text(profile: CreatorProfile, user: User, own: bool = F
     if profile.description:
         parts.append(escape(profile.description[:300]))
     parts.append(f"🎬 Опубликовано: <b>{count or 0}</b>")
-    if getattr(profile, "collection_price", None) is None:
-        parts.append("💰 Коллекция: <b>не установлена</b>")
-    elif profile.collection_price == 0:
-        parts.append("💰 Коллекция: <b>бесплатно</b>")
-    else:
-        parts.append(f"💰 Коллекция: <b>{profile.collection_price} CC</b>")
+    parts.append(f"🎁 Доступных наборов: <b>{bundle_count or 0}</b>")
     if own:
         parts.append(f"💰 Заработано: <b>{stats['earned']}</b> CC")
-        parts.append(f"📦 Коллекций куплено: <b>{stats['collection_sales']}</b>")
+        parts.append(f"📦 Авторских наборов куплено: <b>{stats['bundle_sales']}</b>")
         parts.append(f"🔓 Контактов открыто: <b>{stats['contact_sales']}</b>")
         if profile.moderation_status == "pending":
             parts.append("⏳ Изменения профиля отправлены на модерацию.")
@@ -113,12 +112,19 @@ async def show_public_profile(callback: types.CallbackQuery):
         if not profile_is_public(profile) or profile.is_hidden or user.is_blocked:
             await callback.answer("Профиль ещё не одобрен", show_alert=True)
             return
+        bundles = await list_author_bundles(
+            session,
+            author_id,
+            active_only=True,
+        )
         await session.commit()
         text = await public_profile_text(profile, user)
     rows = []
-    if profile.moderation_status == "approved" and profile.collection_price is not None:
-        price_label = "бесплатно" if profile.collection_price == 0 else f"{profile.collection_price} CC"
-        rows.append([types.InlineKeyboardButton(text=f"🎁 Купить коллекцию · {price_label}", callback_data=f"collection_confirm:{author_id}")])
+    for bundle in bundles:
+        rows.append([types.InlineKeyboardButton(
+            text=f"🎁 {bundle.name[:40]} · {bundle.price} CC",
+            callback_data=f"author_bundle:buy:{bundle.id}",
+        )])
     if profile.allow_contact_purchase and user.username:
         rows.append([types.InlineKeyboardButton(text="🔓 Открыть контакт", callback_data=f"contact_buy:{author_id}")])
     rows.append([types.InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu")])
@@ -138,9 +144,6 @@ async def begin_profile_edit(callback: types.CallbackQuery, state: FSMContext):
     elif field == "photo":
         await state.set_state(CreatorProfileEdit.photo)
         await callback.message.answer("Отправьте фотографию для профиля.")
-    elif field == "collection_price":
-        await state.set_state(CreatorProfileEdit.collection_price)
-        await callback.message.answer("Введите цену всей коллекции в CC. 0 — бесплатно.")
     await callback.answer()
 
 
@@ -198,28 +201,6 @@ async def edit_photo(message: types.Message, state: FSMContext):
         await session.commit()
     await state.clear()
     await message.answer("Фотография отправлена на модерацию.")
-
-
-@router.message(CreatorProfileEdit.collection_price, F.text)
-async def edit_collection_price(message: types.Message, state: FSMContext):
-    try:
-        raw_value = (message.text or "").strip()
-        if not raw_value.isascii() or not raw_value.isdecimal():
-            raise ValueError("Введите целое неотрицательное число")
-        value = validate_collection_price(int(raw_value))
-    except (TypeError, ValueError) as exc:
-        await message.answer(str(exc) if str(exc) else "Некорректная цена коллекции")
-        return
-    async with AsyncSessionLocal() as session:
-        user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
-        if not user:
-            await message.answer("Сначала откройте /start")
-            return
-        profile = await get_or_create_profile(session, user)
-        profile.collection_price = value
-        await session.commit()
-    await state.clear()
-    await message.answer("Цена коллекции обновлена: 0 — бесплатно." if value == 0 else f"Цена коллекции обновлена: {value} CC.")
 
 
 @router.callback_query(F.data == "profile_privacy")
@@ -331,9 +312,21 @@ async def show_my_circle(callback: types.CallbackQuery):
             return
     await callback.answer()
     await callback.message.answer_video_note(circle.file_id)
+    status_labels = {
+        "approved": "опубликован",
+        "pending": "ожидает модерации",
+        "rejected": "отклонён",
+    }
+    category_name = (
+        f"{circle.category_record.emoji} {circle.category_record.name}".strip()
+        if circle.category_record
+        else "Без категории"
+    )
     await callback.message.answer(
         f"<b>{escape(circle.title or f'Кружок #{circle.id}')}</b>\n"
-        f"Статус: <b>{escape(circle.status)}</b>\n"
+        f"Категория: {escape(category_name)}\n"
+        f"Стоимость просмотра: <b>1 Circle Coin</b>\n"
+        f"Статус: <b>{status_labels.get(circle.status, escape(circle.status))}</b>\n"
         f"Просмотры: <b>{circle.views}</b>"
     )
 
@@ -391,16 +384,17 @@ async def _next_profile_card(message: types.Message, viewer_telegram_id: int, st
         f"{escape(profile.description[:300]) if profile.description else 'Описание не указано'}\n"
         f"🎬 Кружков: <b>{count or 0}</b>"
     )
-    if getattr(profile, "collection_price", None) is None:
-        text += "\n💰 Коллекция: <b>недоступна</b>"
-    elif profile.collection_price == 0:
-        text += "\n💰 Коллекция: <b>бесплатно</b>"
-    else:
-        text += f"\n💰 Коллекция: <b>{profile.collection_price} CC</b>"
+    async with AsyncSessionLocal() as session:
+        bundles = await list_author_bundles(
+            session,
+            profile.user_id,
+            active_only=True,
+        )
+    text += f"\n🎁 Доступных наборов: <b>{len(bundles)}</b>"
 
     rows = [[
         types.InlineKeyboardButton(text="👤 Профиль", callback_data=f"profile_author:{profile.user_id}"),
-        types.InlineKeyboardButton(text="🎁 Коллекция", callback_data=f"collection_confirm:{profile.user_id}"),
+        types.InlineKeyboardButton(text="🎁 Наборы", callback_data=f"author_bundle:public:{profile.user_id}"),
     ], [
         types.InlineKeyboardButton(text="Следующая анкета ▶️", callback_data="profile_feed:next"),
         types.InlineKeyboardButton(text="🚫 Жалоба", callback_data=f"profile_complain:{profile.id}"),
@@ -430,62 +424,12 @@ async def next_profile_feed(callback: types.CallbackQuery, state: FSMContext):
         await callback.answer()
 
 
-@router.callback_query(F.data.startswith("collection_confirm:"))
-async def confirm_collection(callback: types.CallbackQuery):
-    author_id = int(callback.data.rsplit(":", 1)[1])
-    async with AsyncSessionLocal() as session:
-        buyer = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
-        try:
-            quote = await collection_quote(session, buyer, author_id)
-        except (ValueError, AttributeError) as exc:
-            await callback.answer(str(exc), show_alert=True)
-            return
-    if not quote["available"]:
-        await callback.answer("Коллекция ещё недоступна", show_alert=True)
-        return
-    if quote["repeat"]:
-        await callback.answer("Коллекция уже приобретена", show_alert=True)
-        return
-    price = quote["price"]
-    price_text = "бесплатно" if price == 0 else f"<b>{price} CC</b>"
-    keyboard = types.InlineKeyboardMarkup(inline_keyboard=[
-        [types.InlineKeyboardButton(text="✅ Подтвердить покупку", callback_data=f"collection_buy:{author_id}")],
-        [types.InlineKeyboardButton(text="Отмена", callback_data=f"profile_author:{author_id}")],
-    ])
-    await callback.message.answer(
-        f"<b>Подтверждение покупки коллекции</b>\nКружков: <b>{len(quote['items'])}</b>\nЦена: {price_text}",
-        reply_markup=keyboard,
+@router.callback_query(F.data.startswith(("collection_confirm:", "collection_buy:")))
+async def reject_legacy_collection_callbacks(callback: types.CallbackQuery) -> None:
+    await callback.answer(
+        "Покупка старой общей коллекции отключена. Откройте авторские наборы.",
+        show_alert=True,
     )
-    await callback.answer()
-
-
-@router.callback_query(F.data.startswith("collection_buy:"))
-async def buy_collection(callback: types.CallbackQuery):
-    author_id = int(callback.data.rsplit(":", 1)[1])
-    async with AsyncSessionLocal() as session:
-        buyer = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
-        if not buyer:
-            await callback.answer("Сначала откройте /start", show_alert=True)
-            return
-        try:
-            quote = await collection_quote(session, buyer, author_id)
-            if not quote["available"]:
-                await callback.answer("Коллекция недоступна", show_alert=True)
-                return
-            if quote["repeat"]:
-                await callback.answer("Коллекция уже приобретена", show_alert=True)
-                return
-            purchase, ids, created = await purchase_collection(session, buyer, author_id)
-            await session.commit()
-        except ValueError as exc:
-            await session.rollback()
-            await callback.answer(str(exc), show_alert=True)
-            return
-    await callback.message.answer(
-        f"<b>Коллекция куплена</b>\nОткрыто кружков: <b>{len(ids)}</b>\n"
-        f"Потрачено: <b>{purchase.amount}</b> CC\nНовый баланс: <b>{buyer.balance}</b> CC"
-    )
-    await callback.answer("Покупка завершена")
 
 
 @router.callback_query(F.data.startswith("profile_complain:"))
