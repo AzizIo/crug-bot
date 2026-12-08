@@ -485,6 +485,22 @@ async def refund_payment(
             idempotency_key=f"stars-pack-refund:{charge_id}",
             allow_negative=True,
         )
+        bonus_grant = await session.scalar(
+            select(FirstPurchaseBonusGrant).where(
+                FirstPurchaseBonusGrant.user_id == user.id,
+                FirstPurchaseBonusGrant.payment_id == payment.id,
+            )
+        )
+        if bonus_grant:
+            await change_balance(
+                session,
+                user,
+                -bonus_grant.amount,
+                "first_purchase_bonus_refund",
+                "Сторно бонуса первой покупки после возврата платежа",
+                idempotency_key=f"first-purchase-bonus-refund:{charge_id}",
+                allow_negative=True,
+            )
     elif payment.kind == "premium":
         subscription = await session.scalar(
             select(PremiumSubscription).where(PremiumSubscription.payment_id == payment.id)
