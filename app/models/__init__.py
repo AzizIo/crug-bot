@@ -20,6 +20,7 @@ from .profile_support import (
     AdvertisingTask,
     AdvertisingTaskCompletion,
 )
+from .promotion import FirstPurchaseCampaign, FirstPurchaseBonusGrant
 
 __all__ = [
     "Base", "User", "VideoCircle", "Transaction", "PremiumSubscription",
@@ -27,4 +28,5 @@ __all__ = [
     "VideoCirclePurchase", "AdminActionLog", "CreatorProfile",
     "CreatorCollectionPurchase", "CreatorCollectionPurchaseItem", "CreatorContactPurchase",
     "ProfileModerationDecision", "ProfileView", "ProfileComplaint", "AdvertisingTask", "AdvertisingTaskCompletion",
+    "FirstPurchaseCampaign", "FirstPurchaseBonusGrant",
 ]

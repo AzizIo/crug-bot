@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.payment import Payment
 from app.models.premium import PremiumSubscription
+from app.models.promotion import FirstPurchaseBonusGrant, FirstPurchaseCampaign
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.videocircle import VideoCircle
@@ -396,17 +397,52 @@ async def apply_first_purchase_bonus(
     base_amount: int,
     idempotency_key: str,
 ) -> dict:
-    preview = first_purchase_bonus_preview(base_amount)
-    if not preview["enabled"] or preview["bonus"] <= 0:
-        return preview
-
+    if not isinstance(base_amount, int) or isinstance(base_amount, bool) or base_amount < 0:
+        raise ValueError("Некорректная сумма покупки")
+    user = await _lock_user(session, user)
+    grant_key = f"{idempotency_key}:bonus"
     existing = await session.scalar(
-        select(Transaction).where(Transaction.idempotency_key == f"{idempotency_key}:bonus")
+        select(FirstPurchaseBonusGrant).where(
+            FirstPurchaseBonusGrant.user_id == user.id
+        )
     )
     if existing:
-        return {**preview, "applied": False, "bonus": existing.amount}
+        return {
+            "enabled": False,
+            "applied": False,
+            "bonus": existing.amount,
+            "total": base_amount + existing.amount,
+            "hours": 0,
+        }
 
+    if not idempotency_key.startswith("stars-pack-first:"):
+        raise ValueError("Некорректный ключ покупки")
     charge_id = idempotency_key.removeprefix("stars-pack-first:")
+    if not charge_id:
+        raise ValueError("Некорректный идентификатор платежа")
+    now = datetime.now(timezone.utc)
+    campaign = await session.scalar(
+        select(FirstPurchaseCampaign)
+        .where(
+            FirstPurchaseCampaign.is_active.is_(True),
+            FirstPurchaseCampaign.expires_at > now,
+        )
+        .order_by(FirstPurchaseCampaign.id.desc())
+        .limit(1)
+        .with_for_update()
+    )
+    if not campaign:
+        return {"enabled": False, "applied": False, "bonus": 0, "total": base_amount, "hours": 0}
+
+    payment = await session.scalar(
+        select(Payment).where(
+            Payment.user_id == user.id,
+            Payment.telegram_charge_id == charge_id,
+            Payment.status == "completed",
+        )
+    )
+    if not payment:
+        raise ValueError("Оплаченный платёж не найден")
     previous = await session.scalar(
         select(Payment.id).where(
             Payment.user_id == user.id,
@@ -415,17 +451,46 @@ async def apply_first_purchase_bonus(
         ).limit(1)
     )
     if previous:
-        return {**preview, "enabled": False, "applied": False, "bonus": 0, "total": base_amount}
+        return {
+            "enabled": False,
+            "applied": False,
+            "bonus": 0,
+            "total": base_amount,
+            "hours": campaign.duration_hours,
+        }
 
+    bonus = base_amount * campaign.percent // 100
+    if bonus <= 0:
+        return {
+            "enabled": True,
+            "applied": False,
+            "bonus": 0,
+            "total": base_amount,
+            "hours": campaign.duration_hours,
+        }
     await change_balance(
         session,
         user,
-        preview["bonus"],
+        bonus,
         "first_purchase_bonus",
         "Бонус за первую покупку",
-        idempotency_key=f"{idempotency_key}:bonus",
+        idempotency_key=grant_key,
     )
-    return {**preview, "applied": True}
+    session.add(FirstPurchaseBonusGrant(
+        user_id=user.id,
+        payment_id=payment.id,
+        campaign_id=campaign.id,
+        amount=bonus,
+        idempotency_key=grant_key,
+    ))
+    await session.flush()
+    return {
+        "enabled": True,
+        "applied": True,
+        "bonus": bonus,
+        "total": base_amount + bonus,
+        "hours": campaign.duration_hours,
+    }
 
 
 async def refund_payment(

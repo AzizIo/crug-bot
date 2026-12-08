@@ -24,6 +24,52 @@ def upgrade() -> None:
         "AND reward.idempotency_key = 'referral:' || referred.id::text"
         ")"
     )
+    op.create_table(
+        "first_purchase_campaigns",
+        sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
+        sa.Column("percent", sa.Integer(), nullable=False),
+        sa.Column("duration_hours", sa.Integer(), nullable=False),
+        sa.Column("started_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("is_active", sa.Boolean(), server_default=sa.text("true"), nullable=False),
+        sa.Column("created_by", sa.Integer(), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.CheckConstraint("percent BETWEEN 1 AND 1000", name="ck_first_purchase_campaign_percent"),
+        sa.CheckConstraint("duration_hours BETWEEN 1 AND 720", name="ck_first_purchase_campaign_duration"),
+        sa.ForeignKeyConstraint(["created_by"], ["users.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index("ix_first_purchase_campaigns_expires_at", "first_purchase_campaigns", ["expires_at"])
+    op.create_index("ix_first_purchase_campaigns_is_active", "first_purchase_campaigns", ["is_active"])
+
+    op.create_table(
+        "first_purchase_bonus_grants",
+        sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
+        sa.Column("user_id", sa.Integer(), nullable=False),
+        sa.Column("payment_id", sa.Integer(), nullable=True),
+        sa.Column("campaign_id", sa.Integer(), nullable=True),
+        sa.Column("amount", sa.Integer(), nullable=False),
+        sa.Column("idempotency_key", sa.String(length=128), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["payment_id"], ["payments.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["campaign_id"], ["first_purchase_campaigns.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("user_id", name="uq_first_purchase_bonus_user"),
+        sa.UniqueConstraint("payment_id", name="uq_first_purchase_bonus_payment"),
+        sa.UniqueConstraint("idempotency_key", name="uq_first_purchase_bonus_idempotency"),
+    )
+    op.execute(
+        "INSERT INTO first_purchase_bonus_grants "
+        "(user_id, payment_id, campaign_id, amount, idempotency_key, created_at) "
+        "SELECT reward.user_id, payment.id, NULL, reward.amount, "
+        "reward.idempotency_key, reward.created_at "
+        "FROM transactions AS reward "
+        "LEFT JOIN payments AS payment ON payment.telegram_charge_id = "
+        "split_part(reward.idempotency_key, ':', 2) "
+        "WHERE reward.type = 'first_purchase_bonus' "
+        "ON CONFLICT DO NOTHING"
+    )
 
     op.drop_constraint("ck_collection_purchase_amounts", "creator_collection_purchases", type_="check")
     op.create_check_constraint(
@@ -118,6 +164,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_table("first_purchase_bonus_grants")
+    op.drop_index("ix_first_purchase_campaigns_is_active", table_name="first_purchase_campaigns")
+    op.drop_index("ix_first_purchase_campaigns_expires_at", table_name="first_purchase_campaigns")
+    op.drop_table("first_purchase_campaigns")
     op.drop_table("advertising_task_completions")
     op.drop_table("advertising_tasks")
     op.drop_table("profile_complaints")

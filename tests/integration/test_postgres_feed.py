@@ -1,5 +1,6 @@
 import asyncio
 import os
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import func, select, text
@@ -11,6 +12,9 @@ from app.models import (
     AdvertisingTask,
     CreatorCollectionPurchase,
     CreatorProfile,
+    FirstPurchaseBonusGrant,
+    FirstPurchaseCampaign,
+    Payment,
     ProfileModerationDecision,
     Transaction,
     User,
@@ -23,6 +27,7 @@ from app.services.marketplace import (
     set_profile_moderation,
     submit_profile_for_moderation,
 )
+from app.services.economy import apply_first_purchase_bonus
 from app.services.retention import complete_advertising_task
 from app.services.users import reward_referrer_for_first_publication
 
@@ -462,3 +467,112 @@ async def test_referral_reward_is_paid_once_after_first_approved_publication(
     assert referrer.balance == 30
     assert referred.referral_rewarded_at is not None
     assert referral_transactions == 1
+
+
+@pytest.mark.asyncio
+async def test_first_purchase_campaign_is_time_limited_and_granted_once(pg_db):
+    user_id = await pg_db.create_user()
+    charge_id = f"campaign-test-{user_id}"
+    now = datetime.now(timezone.utc)
+    async with pg_db.sessions.begin() as session:
+        campaign = FirstPurchaseCampaign(
+            percent=50,
+            duration_hours=24,
+            started_at=now,
+            expires_at=now + timedelta(hours=24),
+            is_active=True,
+        )
+        session.add_all([
+            campaign,
+            Payment(
+                user_id=user_id,
+                telegram_charge_id=charge_id,
+                stars=100,
+                kind="currency_pack",
+                payload="coins:small",
+                status="completed",
+            ),
+        ])
+        await session.flush()
+        campaign_id = campaign.id
+
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        result = await apply_first_purchase_bonus(
+            session,
+            user,
+            100,
+            f"stars-pack-first:{charge_id}",
+        )
+        assert result["applied"] is True
+        assert result["bonus"] == 50
+
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        result = await apply_first_purchase_bonus(
+            session,
+            user,
+            100,
+            f"stars-pack-first:{charge_id}",
+        )
+        campaign = await session.get(FirstPurchaseCampaign, campaign_id)
+        campaign.is_active = False
+        assert result["applied"] is False
+        assert result["bonus"] == 50
+
+    async with pg_db.sessions() as session:
+        user = await session.get(User, user_id)
+        grants = await session.scalar(
+            select(func.count(FirstPurchaseBonusGrant.id)).where(
+                FirstPurchaseBonusGrant.user_id == user_id,
+            )
+        )
+    assert user.balance == 50
+    assert grants == 1
+
+
+@pytest.mark.asyncio
+async def test_expired_first_purchase_campaign_does_not_grant_bonus(pg_db):
+    user_id = await pg_db.create_user()
+    charge_id = f"expired-campaign-{user_id}"
+    now = datetime.now(timezone.utc)
+    async with pg_db.sessions.begin() as session:
+        campaign = FirstPurchaseCampaign(
+            percent=50,
+            duration_hours=24,
+            started_at=now - timedelta(days=2),
+            expires_at=now - timedelta(days=1),
+            is_active=True,
+        )
+        session.add_all([
+            campaign,
+            Payment(
+                user_id=user_id,
+                telegram_charge_id=charge_id,
+                stars=100,
+                kind="currency_pack",
+                payload="coins:small",
+                status="completed",
+            ),
+        ])
+
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        result = await apply_first_purchase_bonus(
+            session,
+            user,
+            100,
+            f"stars-pack-first:{charge_id}",
+        )
+        assert result["applied"] is False
+        assert result["bonus"] == 0
+
+    async with pg_db.sessions() as session:
+        user = await session.get(User, user_id)
+        grant_count = await session.scalar(
+            select(func.count(FirstPurchaseBonusGrant.id)).where(
+                FirstPurchaseBonusGrant.user_id == user_id,
+            )
+        )
+    assert user.balance == 0
+    assert grant_count == 0
