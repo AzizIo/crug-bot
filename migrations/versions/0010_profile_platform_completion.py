@@ -14,12 +14,34 @@ depends_on = None
 
 def upgrade() -> None:
     op.add_column("users", sa.Column("disable_ads", sa.Boolean(), server_default=sa.text("false"), nullable=False))
+    op.add_column("users", sa.Column("referral_rewarded_at", sa.DateTime(timezone=True), nullable=True))
+    op.execute(
+        "UPDATE users AS referred "
+        "SET referral_rewarded_at = referred.created_at "
+        "WHERE referred.referrer_id IS NOT NULL AND EXISTS ("
+        "SELECT 1 FROM transactions AS reward "
+        "WHERE reward.user_id = referred.referrer_id "
+        "AND reward.idempotency_key = 'referral:' || referred.id::text"
+        ")"
+    )
+
+    op.drop_constraint("ck_collection_purchase_amounts", "creator_collection_purchases", type_="check")
+    op.create_check_constraint(
+        "ck_collection_purchase_amounts",
+        "creator_collection_purchases",
+        "amount >= 0 AND creator_amount >= 0 AND commission_amount >= 0 AND creator_amount + commission_amount = amount",
+    )
 
     op.add_column("creator_profiles", sa.Column("collection_price", sa.Integer(), nullable=True))
     op.add_column("creator_profiles", sa.Column("moderation_status", sa.String(length=16), server_default="approved", nullable=False))
+    op.add_column("creator_profiles", sa.Column("has_approved_version", sa.Boolean(), server_default=sa.true(), nullable=False))
+    op.alter_column("creator_profiles", "has_approved_version", server_default=sa.false())
     op.add_column("creator_profiles", sa.Column("moderation_note", sa.String(length=300), nullable=True))
     op.add_column("creator_profiles", sa.Column("submitted_at", sa.DateTime(timezone=True), nullable=True))
     op.add_column("creator_profiles", sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=True))
+    op.add_column("creator_profiles", sa.Column("pending_nickname", sa.String(length=32), nullable=True))
+    op.add_column("creator_profiles", sa.Column("pending_description", sa.String(length=300), nullable=True))
+    op.add_column("creator_profiles", sa.Column("pending_photo_file_id", sa.String(length=256), nullable=True))
     op.create_check_constraint("ck_creator_profile_collection_price", "creator_profiles", "collection_price IS NULL OR collection_price >= 0")
     op.create_check_constraint("ck_creator_profile_moderation_status", "creator_profiles", "moderation_status IN ('draft', 'pending', 'approved', 'rejected', 'suspended')")
     op.create_index("ix_creator_profiles_moderation_status", "creator_profiles", ["moderation_status"], unique=False)
@@ -61,6 +83,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["complainer_id"], ["users.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["profile_id"], ["creator_profiles.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("complainer_id", "profile_id", name="uq_profile_complaint_by_user"),
     )
 
     op.create_table(
@@ -70,6 +93,7 @@ def upgrade() -> None:
         sa.Column("title", sa.String(length=128), nullable=False),
         sa.Column("description", sa.String(length=300), nullable=False),
         sa.Column("url", sa.String(length=512), nullable=False),
+        sa.Column("channel_id", sa.String(length=128), nullable=True),
         sa.Column("reward_kind", sa.String(length=16), server_default="cc", nullable=False),
         sa.Column("reward_amount", sa.Integer(), server_default="0", nullable=False),
         sa.Column("is_active", sa.Boolean(), server_default=sa.text("true"), nullable=False),
@@ -102,9 +126,20 @@ def downgrade() -> None:
     op.drop_index("ix_creator_profiles_moderation_status", table_name="creator_profiles")
     op.drop_constraint("ck_creator_profile_moderation_status", "creator_profiles", type_="check")
     op.drop_constraint("ck_creator_profile_collection_price", "creator_profiles", type_="check")
+    op.drop_column("creator_profiles", "pending_photo_file_id")
+    op.drop_column("creator_profiles", "pending_description")
+    op.drop_column("creator_profiles", "pending_nickname")
     op.drop_column("creator_profiles", "reviewed_at")
     op.drop_column("creator_profiles", "submitted_at")
     op.drop_column("creator_profiles", "moderation_note")
+    op.drop_column("creator_profiles", "has_approved_version")
     op.drop_column("creator_profiles", "moderation_status")
     op.drop_column("creator_profiles", "collection_price")
     op.drop_column("users", "disable_ads")
+    op.drop_column("users", "referral_rewarded_at")
+    op.drop_constraint("ck_collection_purchase_amounts", "creator_collection_purchases", type_="check")
+    op.create_check_constraint(
+        "ck_collection_purchase_amounts",
+        "creator_collection_purchases",
+        "amount >= 0 AND creator_amount >= 0 AND commission_amount >= 0 AND creator_amount + commission_amount = amount",
+    )

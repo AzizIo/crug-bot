@@ -74,17 +74,7 @@ async def get_or_create_user(
             idempotency_key=f"welcome:{user.id}",
         )
     if referrer:
-        referral_bonus = configured_reward("REFERRAL_BONUS_CC", 25)
         referral_welcome_bonus = configured_reward("REFERRAL_WELCOME_BONUS_CC", 10)
-        if referral_bonus:
-            await change_balance(
-                session,
-                referrer,
-                referral_bonus,
-                "referral",
-                "Бонус за приглашенного друга",
-                idempotency_key=f"referral:{user.id}",
-            )
         if referral_welcome_bonus:
             await change_balance(
                 session,
@@ -95,3 +85,42 @@ async def get_or_create_user(
                 idempotency_key=f"referral-welcome:{user.id}",
             )
     return user
+
+
+async def reward_referrer_for_first_publication(
+    session: AsyncSession,
+    referred_user_id: int,
+) -> bool:
+    referred = await session.get(User, referred_user_id)
+    if not referred or not referred.referrer_id:
+        return False
+
+    user_ids = sorted({referred_user_id, referred.referrer_id})
+    locked_users = await session.scalars(
+        select(User)
+        .where(User.id.in_(user_ids))
+        .order_by(User.id.asc())
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    users_by_id = {user.id: user for user in locked_users}
+    referred = users_by_id.get(referred_user_id)
+    referrer = users_by_id.get(referred.referrer_id) if referred else None
+    if not referred or not referrer or referred.referral_rewarded_at:
+        return False
+
+    referred.referral_rewarded_at = datetime.now(timezone.utc)
+    reward = configured_reward("REFERRAL_BONUS_CC", 25)
+    if reward:
+        from app.services.economy import change_balance
+
+        await change_balance(
+            session,
+            referrer,
+            reward,
+            "referral",
+            "Бонус за первую одобренную публикацию приглашенного друга",
+            idempotency_key=f"referral:{referred.id}",
+        )
+    await session.flush()
+    return reward > 0

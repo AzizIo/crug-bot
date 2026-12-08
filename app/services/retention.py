@@ -6,7 +6,16 @@ from app.models.user import User
 from app.services.economy import change_balance
 
 
-async def complete_advertising_task(session: AsyncSession, user: User, task_code: str) -> tuple[AdvertisingTask, bool]:
+async def complete_advertising_task(
+    session: AsyncSession,
+    user: User,
+    task_code: str,
+    *,
+    membership_verified: bool = False,
+) -> tuple[AdvertisingTask, bool]:
+    if user.disable_ads:
+        raise ValueError("Рекламные задания отключены")
+
     task = await session.scalar(
         select(AdvertisingTask).where(
             AdvertisingTask.code == task_code,
@@ -15,6 +24,8 @@ async def complete_advertising_task(session: AsyncSession, user: User, task_code
     )
     if not task:
         raise ValueError("Задание недоступно")
+    if not task.channel_id or not membership_verified:
+        raise ValueError("Не удалось подтвердить подписку на канал")
 
     idempotency_key = f"advertising-task:{user.id}:{task.code}"
     existing = await session.scalar(

@@ -1,11 +1,12 @@
-from html import escape
-
 from aiogram import F, Router, types
+from aiogram.enums import ChatMemberStatus
+from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
 from sqlalchemy import select
 
 from app.db import AsyncSessionLocal
+from app.models.profile_support import AdvertisingTask
 from app.services.users import configured_reward, get_or_create_user
 from app.services.economy import daily_reward
 from app.services.sponsors import (
@@ -16,6 +17,15 @@ from app.services.sponsors import (
 from app.utils.ui import LOGO, NAME, back_menu, main_menu
 
 router = Router(name="start")
+
+
+def _daily_keyboard() -> types.InlineKeyboardMarkup:
+    return types.InlineKeyboardMarkup(inline_keyboard=[
+        [types.InlineKeyboardButton(text="📢 Рекламные задания", callback_data="ads:list")],
+        [types.InlineKeyboardButton(text="🚫 Отключить задания", callback_data="ads:disable")],
+        [types.InlineKeyboardButton(text="◀️ Назад в ленту", callback_data="feed:new")],
+        [types.InlineKeyboardButton(text="⌂ Главное меню", callback_data="menu")],
+    ])
 
 
 WELCOME = (
@@ -133,53 +143,6 @@ async def removed_more_message(message: types.Message):
     await message.answer("Дополнительный раздел удалён")
 
 
-async def _profile_text(telegram_id: int) -> str | None:
-    async with AsyncSessionLocal() as session:
-        from sqlalchemy import select, func
-        from app.models.user import User
-        from app.models.videocircle import VideoCircle
-        user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
-        if not user:
-            return None
-        published = await session.scalar(select(func.count()).select_from(VideoCircle).where(VideoCircle.author_id == user.id))
-        views = await session.scalar(select(func.coalesce(func.sum(VideoCircle.views), 0)).where(VideoCircle.author_id == user.id))
-
-    from app.utils.ui import format_number, progress_bar
-
-    premium = "💎 ACTIVE" if user.is_premium else "○ Стандарт"
-    xp_needed = user.level * 100
-    text = (
-        f"<b>👤 ЛИЧНЫЙ ПРОФИЛЬ</b>\n"
-        f"━━━━━━━━━━━━━━━━━━\n"
-        f"<b>{escape(user.full_name or 'Автор Circle Nova')}</b>"
-        f"{' · @' + escape(user.username) if user.username else ''}\n"
-        f"{premium}\n\n"
-        f"💰 <b>{format_number(user.balance)}</b>  CC\n"
-        f"⭐ Уровень <b>{user.level}</b>  ·  XP {format_number(user.xp)}/{xp_needed}\n"
-        f"{progress_bar(min(user.xp, xp_needed), xp_needed)}\n\n"
-        f"🎬 Кружков  <b>{format_number(published or 0)}</b>\n"
-        f"👁 Просмотров  <b>{format_number(views or 0)}</b>\n"
-        f"🔥 Серия  <b>{user.daily_streak} дн.</b>"
-    )
-
-    return text
-
-
-@router.callback_query(F.data == "profile")
-async def removed_profile_callback(callback: types.CallbackQuery):
-    await callback.answer("Профиль доступен в разделе «Мой профиль»", show_alert=True)
-
-
-@router.message(F.text.in_({"👤 Профиль", "Профиль"}))
-async def profile_from_keyboard(message: types.Message, state: FSMContext):
-    await _clear_feed(message, state)
-    text = await _profile_text(message.from_user.id)
-    if text is None:
-        await message.answer("Сначала откройте /start")
-        return
-    await message.answer(text)
-
-
 async def _claim_daily(telegram_id: int) -> tuple[int, int]:
     async with AsyncSessionLocal() as session:
         from sqlalchemy import select
@@ -211,7 +174,7 @@ async def claim_daily(callback: types.CallbackQuery):
         return
     await callback.message.edit_text(
         _daily_text(reward, streak),
-        reply_markup=back_menu(),
+        reply_markup=_daily_keyboard(),
     )
     await callback.answer()
 
@@ -224,7 +187,7 @@ async def claim_daily_from_keyboard(message: types.Message, state: FSMContext):
     except (ValueError, LookupError) as exc:
         await message.answer(str(exc))
         return
-    await message.answer(_daily_text(reward, streak))
+    await message.answer(_daily_text(reward, streak), reply_markup=_daily_keyboard())
 
 
 async def _clear_feed(
@@ -252,9 +215,93 @@ async def disable_ads(callback: types.CallbackQuery):
     await callback.answer("Рекламные задания отключены навсегда", show_alert=True)
 
 
+@router.callback_query(F.data == "ads:list")
+async def list_ad_tasks(callback: types.CallbackQuery):
+    async with AsyncSessionLocal() as session:
+        from app.models.user import User
+
+        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        if not user:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+        if user.disable_ads:
+            await callback.answer("Рекламные задания отключены", show_alert=True)
+            return
+        tasks = list((await session.scalars(
+            select(AdvertisingTask)
+            .where(
+                AdvertisingTask.is_active.is_(True),
+                AdvertisingTask.channel_id.is_not(None),
+                AdvertisingTask.reward_kind == "cc",
+                AdvertisingTask.reward_amount > 0,
+            )
+            .order_by(AdvertisingTask.id.asc())
+        )).all())
+
+    rows = []
+    for task in tasks:
+        rows.append([types.InlineKeyboardButton(
+            text=f"📢 {task.title[:50]} · {task.reward_amount} CC",
+            url=task.url,
+        )])
+        rows.append([types.InlineKeyboardButton(
+            text=f"✅ Проверить · {task.title[:40]}",
+            callback_data=f"ads:check:{task.code}",
+        )])
+    rows.extend([
+        [types.InlineKeyboardButton(text="🚫 Отключить задания", callback_data="ads:disable")],
+        [types.InlineKeyboardButton(text="◀️ Назад", callback_data="daily")],
+    ])
+    await callback.message.edit_text(
+        "<b>📢 Рекламные задания</b>\n\n"
+        + ("Выберите задание, подпишитесь на канал и нажмите «Проверить»." if tasks else "Активных заданий пока нет."),
+        reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await callback.answer()
+
+
 @router.callback_query(F.data.startswith("ads:check:"))
 async def check_ad_task(callback: types.CallbackQuery):
     code = callback.data.rsplit(":", 1)[1]
+    async with AsyncSessionLocal() as session:
+        from app.models.user import User
+
+        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        task = await session.scalar(select(AdvertisingTask).where(
+            AdvertisingTask.code == code,
+            AdvertisingTask.is_active.is_(True),
+        ))
+        if not user:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+        if user.disable_ads:
+            await callback.answer("Рекламные задания отключены", show_alert=True)
+            return
+        if not task or not task.channel_id:
+            await callback.answer("Задание недоступно для проверки", show_alert=True)
+            return
+        channel_id = task.channel_id
+
+    try:
+        member = await callback.bot.get_chat_member(
+            chat_id=channel_id,
+            user_id=callback.from_user.id,
+        )
+    except TelegramAPIError:
+        await callback.answer(
+            "Не удалось проверить подписку. Попробуйте позже.",
+            show_alert=True,
+        )
+        return
+    subscribed = member.status in {
+        ChatMemberStatus.MEMBER,
+        ChatMemberStatus.ADMINISTRATOR,
+        ChatMemberStatus.CREATOR,
+    } or bool(getattr(member, "is_member", False))
+    if not subscribed:
+        await callback.answer("Сначала подпишитесь на канал задания", show_alert=True)
+        return
+
     async with AsyncSessionLocal() as session:
         from app.models.user import User
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
@@ -263,7 +310,12 @@ async def check_ad_task(callback: types.CallbackQuery):
             return
         from app.services.retention import complete_advertising_task
         try:
-            task, created = await complete_advertising_task(session, user, code)
+            task, created = await complete_advertising_task(
+                session,
+                user,
+                code,
+                membership_verified=True,
+            )
             await session.commit()
         except ValueError as exc:
             await session.rollback()
@@ -285,11 +337,11 @@ async def referral(callback: types.CallbackQuery):
     await callback.message.edit_text(
         "<b>🔗 ПРИГЛАСИ ДРУГА</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
-        f"<b>Ваш бонус:</b> {inviter_reward} CC за друга\n"
+        f"<b>Ваш бонус:</b> {inviter_reward} CC за первую одобренную публикацию друга\n"
         f"<b>Бонус друга:</b> {start_bonus + friend_reward} CC при входе\n\n"
         "Поделитесь персональной ссылкой:\n"
         f"<code>{link}</code>\n\n"
-        "<i>Один раз за каждого нового пользователя.</i>",
+        "<i>Бонус за приглашённого начисляется один раз после первой одобренной публикации.</i>",
         reply_markup=back_menu(),
     )
     await callback.answer()

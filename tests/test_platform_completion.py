@@ -1,6 +1,3 @@
-import asyncio
-from types import SimpleNamespace
-
 from app.services.economy import configured_first_purchase_bonus, first_purchase_bonus_preview
 from app.services.marketplace import (
     collection_max_price_cc,
@@ -28,6 +25,16 @@ def test_collection_price_rejects_negative_and_out_of_range(monkeypatch):
             pass
         else:
             raise AssertionError("Invalid collection price was accepted")
+
+
+def test_collection_price_rejects_non_integer_values():
+    for value in (True, 1.5, "12"):
+        try:
+            validate_collection_price(value)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Non-integer collection price was accepted")
 
 
 def test_zero_collection_price_is_free():

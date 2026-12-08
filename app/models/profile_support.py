@@ -28,6 +28,9 @@ class ProfileView(Base):
 
 class ProfileComplaint(Base):
     __tablename__ = "profile_complaints"
+    __table_args__ = (
+        UniqueConstraint("complainer_id", "profile_id", name="uq_profile_complaint_by_user"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     complainer_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
@@ -45,6 +48,7 @@ class AdvertisingTask(Base):
     title: Mapped[str] = mapped_column(String(128), nullable=False)
     description: Mapped[str] = mapped_column(String(300), nullable=False)
     url: Mapped[str] = mapped_column(String(512), nullable=False)
+    channel_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     reward_kind: Mapped[str] = mapped_column(String(16), default="cc", nullable=False)
     reward_amount: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

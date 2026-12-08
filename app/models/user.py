@@ -19,6 +19,7 @@ class User(Base):
     daily_streak: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     last_daily_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     referrer_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    referral_rewarded_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     role: Mapped[str] = mapped_column(String(16), default="user", nullable=False)
     created_at: Mapped[DateTime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     is_blocked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

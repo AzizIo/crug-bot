@@ -80,7 +80,7 @@ async def test_new_user_cannot_refer_themselves(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_referral_rewards_are_configurable_and_idempotent(monkeypatch):
+async def test_referral_registration_awards_only_welcome_bonus(monkeypatch):
     monkeypatch.setenv("START_BONUS_CC", "100")
     monkeypatch.setenv("REFERRAL_BONUS_CC", "25")
     monkeypatch.setenv("REFERRAL_WELCOME_BONUS_CC", "10")
@@ -97,11 +97,10 @@ async def test_referral_rewards_are_configurable_and_idempotent(monkeypatch):
 
     user = await get_or_create_user(session, telegram_user, referrer_id=referrer.telegram_id)
 
-    assert referrer.balance == 25
+    assert referrer.balance == 0
     assert user.balance == 110
     assert user.referrer_id == referrer.id
     assert {reward[3] for reward in rewards} == {
         "welcome:2",
-        "referral:2",
         "referral-welcome:2",
     }

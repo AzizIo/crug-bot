@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import re
 from html import escape
 from urllib.parse import urlsplit
 
@@ -24,6 +25,7 @@ from aiogram.types import (
     Message,
 )
 from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import selectinload
 
 from app.db import AsyncSessionLocal
@@ -33,6 +35,7 @@ from app.handlers.admin_preview import (
 )
 from app.handlers.states import (
     AdminBalanceChange,
+    AdminAdvertisingTask,
     AdminBulkAddCircles,
     AdminCampaign,
     AdminSponsor,
@@ -45,6 +48,7 @@ from app.models.sponsor import SponsorChannel
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.creator_profile import CreatorProfile
+from app.models.profile_support import AdvertisingTask, ProfileComplaint
 from app.models.videocircle import VideoCircle
 from app.models.videocircle_purchase import VideoCirclePurchase
 from app.services.economy import MAX_BALANCE, change_balance
@@ -67,12 +71,17 @@ def _admin_keyboard() -> InlineKeyboardMarkup:
             InlineKeyboardButton(text="📨 Рассылка", callback_data="admin:broadcast", style=ButtonStyle.PRIMARY),
             InlineKeyboardButton(text="📢 Реклама", callback_data="admin:ad", style=ButtonStyle.SUCCESS),
         ],
+        [InlineKeyboardButton(text="📋 Рекламные задания", callback_data="admin:advertising_tasks", style=ButtonStyle.PRIMARY)],
         [InlineKeyboardButton(text="🤝 Каналы спонсоров", callback_data="admin:sponsors", style=ButtonStyle.PRIMARY)],
         [
             InlineKeyboardButton(text="➕ Добавить кружки", callback_data="admin:add_circles", style=ButtonStyle.SUCCESS),
             InlineKeyboardButton(text="🗑 Удалить кружки", callback_data="admin:delete_circles", style=ButtonStyle.DANGER),
         ],
         [InlineKeyboardButton(text="🎬 Модерация", callback_data="admin:moderation", style=ButtonStyle.PRIMARY)],
+        [
+            InlineKeyboardButton(text="👤 Модерация анкет", callback_data="admin:profile_queue", style=ButtonStyle.PRIMARY),
+            InlineKeyboardButton(text="⚠️ Жалобы на анкеты", callback_data="admin:profile_complaints", style=ButtonStyle.DANGER),
+        ],
         [InlineKeyboardButton(text="👁 Предпросмотр кружков", callback_data="admin:preview:filters", style=ButtonStyle.PRIMARY)],
         [InlineKeyboardButton(text="⚠️ Жалобы", callback_data="admin:complaints", style=ButtonStyle.DANGER)],
         [InlineKeyboardButton(text="📊 Аналитика", callback_data="admin:stats", style=ButtonStyle.PRIMARY)],
@@ -501,14 +510,61 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         status = {"approve": "approved", "reject": "rejected", "suspend": "suspended", "pending": "pending"}[action]
         async with AsyncSessionLocal() as session:
             actor = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
-            profile = await session.scalar(select(CreatorProfile).where(CreatorProfile.id == int(profile_id_text)))
-            if not actor or actor.role != "admin" or not profile:
-                await callback.answer("Нет доступа", show_alert=True)
+            profile = await session.scalar(
+                select(CreatorProfile)
+                .where(CreatorProfile.id == int(profile_id_text))
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if not profile or profile.moderation_status != "pending":
+                await callback.answer("Анкета больше не ожидает модерации", show_alert=True)
                 return
             from app.services.marketplace import set_profile_moderation
-            await set_profile_moderation(session, profile, status, actor_id=actor.id)
+            await set_profile_moderation(
+                session,
+                profile,
+                status,
+                actor_id=actor.id if actor else None,
+            )
             await session.commit()
         await callback.answer("Статус профиля обновлён")
+        return
+    if data == "admin:profile_queue":
+        await _show_profile_queue(callback)
+        return
+    if data == "admin:advertising_tasks":
+        await _show_advertising_tasks(callback)
+        return
+    if data == "admin:advertising_task_create":
+        await state.set_state(AdminAdvertisingTask.waiting_for_code)
+        await callback.message.edit_text(
+            "Введите уникальный код задания (3–64 символа: латиница, цифры, _ или -). "
+            "Для отмены отправьте /cancel."
+        )
+        await callback.answer()
+        return
+    if data.startswith("admin:advertising_task_toggle:"):
+        await _toggle_advertising_task(callback, data.rsplit(":", 1)[1])
+        return
+    if data.startswith("admin:profile_review:"):
+        await _show_profile_review(callback, data.rsplit(":", 1)[1])
+        return
+    if data == "admin:profile_complaints":
+        await _show_profile_complaints(callback)
+        return
+    if data.startswith("admin:profile_complaint:"):
+        await _show_profile_complaint(callback, data.rsplit(":", 1)[1])
+        return
+    if data.startswith("admin:profile_complaint_action:"):
+        parts = data.split(":")
+        if len(parts) != 4 or parts[2] not in {"suspend", "dismiss"}:
+            await callback.answer("Некорректное действие с жалобой", show_alert=True)
+            return
+        await _act_on_profile_complaint(
+            callback,
+            parts[3],
+            suspend=parts[2] == "suspend",
+        )
         return
     if data.startswith("admin:balance_add:") or data.startswith("admin:balance_remove:"):
         target_user_id = data.rsplit(":", 1)[1]
@@ -1210,10 +1266,13 @@ async def _send_admin_campaign(
             InlineKeyboardButton(text="Подробнее", url=button_url)
         ]])
 
+    recipient_filters = [User.is_blocked.is_(False)]
+    if campaign_type == "ad":
+        recipient_filters.append(User.disable_ads.is_(False))
     async with AsyncSessionLocal() as session:
         recipients = list((await session.scalars(
             select(User.telegram_id)
-            .where(User.is_blocked.is_(False))
+            .where(*recipient_filters)
             .order_by(User.id)
         )).all())
     await state.clear()
@@ -1523,6 +1582,385 @@ async def _show_pending_queue(callback: CallbackQuery) -> None:
     await callback.answer()
 
 
+async def _show_profile_queue(callback: CallbackQuery) -> None:
+    async with AsyncSessionLocal() as session:
+        profiles = list((await session.scalars(
+            select(CreatorProfile)
+            .where(CreatorProfile.moderation_status == "pending")
+            .order_by(CreatorProfile.submitted_at.asc(), CreatorProfile.id.asc())
+            .limit(25)
+        )).all())
+    if not profiles:
+        await callback.message.edit_text(
+            "Очередь модерации анкет пуста.",
+            reply_markup=_admin_keyboard(),
+        )
+        await callback.answer()
+        return
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text=f"👤 Анкета #{profile.id}",
+            callback_data=f"admin:profile_review:{profile.id}",
+            style=ButtonStyle.PRIMARY,
+        )]
+        for profile in profiles
+    ] + [[InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")]])
+    await callback.message.edit_text(
+        f"👤 <b>Анкеты на модерации</b>\nОжидают проверки: <b>{len(profiles)}</b>",
+        reply_markup=keyboard,
+    )
+    await callback.answer()
+
+
+async def _show_profile_review(callback: CallbackQuery, profile_id_text: str) -> None:
+    if not profile_id_text.isdigit():
+        await callback.answer("Некорректная анкета", show_alert=True)
+        return
+    async with AsyncSessionLocal() as session:
+        profile = await session.scalar(
+            select(CreatorProfile).where(CreatorProfile.id == int(profile_id_text))
+        )
+        user = await session.scalar(
+            select(User).where(User.id == profile.user_id)
+        ) if profile else None
+        if not profile or not user or profile.moderation_status != "pending":
+            await callback.answer("Анкета больше не ожидает модерации", show_alert=True)
+            return
+        nickname = profile.pending_nickname or profile.nickname
+        description = (
+            profile.pending_description
+            if profile.pending_description is not None
+            else profile.description
+        )
+        photo_file_id = profile.pending_photo_file_id or profile.photo_file_id
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(
+                text="✅ Одобрить",
+                callback_data=f"admin:profile:approve:{profile_id_text}",
+                style=ButtonStyle.SUCCESS,
+            ),
+            InlineKeyboardButton(
+                text="❌ Отклонить",
+                callback_data=f"admin:profile:reject:{profile_id_text}",
+                style=ButtonStyle.DANGER,
+            ),
+        ],
+        [InlineKeyboardButton(text="⬅️ К очереди", callback_data="admin:profile_queue")],
+    ])
+    await callback.message.edit_text(
+        f"👤 <b>Проверка анкеты #{profile.id}</b>\n"
+        f"Автор: {escape(user.full_name or f'User {user.id}')}\n"
+        f"Никнейм: <b>{escape(nickname)}</b>\n\n"
+        f"{escape(description or 'Описание не указано')}",
+        reply_markup=keyboard,
+    )
+    if photo_file_id:
+        await callback.message.answer_photo(photo_file_id)
+    await callback.answer()
+
+
+async def _show_profile_complaints(callback: CallbackQuery) -> None:
+    async with AsyncSessionLocal() as session:
+        complaints = list((await session.scalars(
+            select(ProfileComplaint)
+            .where(ProfileComplaint.status == "open")
+            .order_by(ProfileComplaint.created_at.asc(), ProfileComplaint.id.asc())
+            .limit(25)
+        )).all())
+    if not complaints:
+        await callback.message.edit_text(
+            "Открытых жалоб на анкеты нет.",
+            reply_markup=_admin_keyboard(),
+        )
+        await callback.answer()
+        return
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text=f"⚠️ Жалоба #{complaint.id} · анкета #{complaint.profile_id}",
+            callback_data=f"admin:profile_complaint:{complaint.id}",
+            style=ButtonStyle.DANGER,
+        )]
+        for complaint in complaints
+    ] + [[InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")]])
+    await callback.message.edit_text(
+        f"⚠️ <b>Открытые жалобы на анкеты</b>\nОжидают рассмотрения: <b>{len(complaints)}</b>",
+        reply_markup=keyboard,
+    )
+    await callback.answer()
+
+
+async def _show_advertising_tasks(callback: CallbackQuery) -> None:
+    async with AsyncSessionLocal() as session:
+        tasks = list((await session.scalars(
+            select(AdvertisingTask)
+            .order_by(AdvertisingTask.id.desc())
+            .limit(25)
+        )).all())
+    rows = [[InlineKeyboardButton(
+        text=f"{'🟢' if task.is_active else '⚪'} {task.title[:36]} · {task.reward_amount} CC",
+        callback_data=f"admin:advertising_task_toggle:{task.id}",
+    )] for task in tasks]
+    rows.extend([
+        [InlineKeyboardButton(
+            text="➕ Создать задание",
+            callback_data="admin:advertising_task_create",
+            style=ButtonStyle.SUCCESS,
+        )],
+        [InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")],
+    ])
+    await callback.message.edit_text(
+        "<b>📋 Рекламные задания</b>\n"
+        "Нажмите на задание, чтобы переключить его активность.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await callback.answer()
+
+
+async def _toggle_advertising_task(callback: CallbackQuery, task_id_text: str) -> None:
+    if not task_id_text.isdigit():
+        await callback.answer("Некорректное задание", show_alert=True)
+        return
+    async with AsyncSessionLocal() as session:
+        task = await session.scalar(
+            select(AdvertisingTask)
+            .where(AdvertisingTask.id == int(task_id_text))
+            .with_for_update()
+        )
+        if not task:
+            await callback.answer("Задание не найдено", show_alert=True)
+            return
+        task.is_active = not task.is_active
+        await session.commit()
+    await _show_advertising_tasks(callback)
+
+
+@router.message(AdminAdvertisingTask.waiting_for_code, F.text)
+async def receive_advertising_task_code(message: Message, state: FSMContext) -> None:
+    if not await _ensure_admin_message(message, state):
+        return
+    if await _cancel_admin_flow_if_requested(message, state):
+        return
+    code = (message.text or "").strip().lower()
+    if not re.fullmatch(r"[a-z0-9_-]{3,64}", code):
+        await message.answer("Код может содержать 3–64 символа: латиница, цифры, _ или -.")
+        return
+    await state.update_data(advertising_task_code=code)
+    await state.set_state(AdminAdvertisingTask.waiting_for_title)
+    await message.answer("Введите название задания (2–128 символов).")
+
+
+@router.message(AdminAdvertisingTask.waiting_for_title, F.text)
+async def receive_advertising_task_title(message: Message, state: FSMContext) -> None:
+    if not await _ensure_admin_message(message, state):
+        return
+    if await _cancel_admin_flow_if_requested(message, state):
+        return
+    title = (message.text or "").strip()
+    if not 2 <= len(title) <= 128:
+        await message.answer("Название должно содержать 2–128 символов.")
+        return
+    await state.update_data(advertising_task_title=title)
+    await state.set_state(AdminAdvertisingTask.waiting_for_description)
+    await message.answer("Введите описание задания (до 300 символов).")
+
+
+@router.message(AdminAdvertisingTask.waiting_for_description, F.text)
+async def receive_advertising_task_description(message: Message, state: FSMContext) -> None:
+    if not await _ensure_admin_message(message, state):
+        return
+    if await _cancel_admin_flow_if_requested(message, state):
+        return
+    description = (message.text or "").strip()
+    if not description or len(description) > 300:
+        await message.answer("Описание должно содержать 1–300 символов.")
+        return
+    await state.update_data(advertising_task_description=description)
+    await state.set_state(AdminAdvertisingTask.waiting_for_channel)
+    await message.answer(
+        "Введите @username канала или его числовой chat ID. "
+        "Бот должен иметь доступ к списку участников."
+    )
+
+
+@router.message(AdminAdvertisingTask.waiting_for_channel, F.text)
+async def receive_advertising_task_channel(message: Message, state: FSMContext) -> None:
+    if not await _ensure_admin_message(message, state):
+        return
+    if await _cancel_admin_flow_if_requested(message, state):
+        return
+    channel_id = (message.text or "").strip()
+    if re.fullmatch(r"[A-Za-z0-9_]{5,32}", channel_id):
+        channel_id = f"@{channel_id}"
+    elif not re.fullmatch(r"-100[0-9]{6,13}", channel_id):
+        await message.answer("Введите @username канала или ID вида -1001234567890.")
+        return
+    await state.update_data(advertising_task_channel_id=channel_id)
+    await state.set_state(AdminAdvertisingTask.waiting_for_url)
+    await message.answer("Введите ссылку на канал или публикацию (https://t.me/...).")
+
+
+@router.message(AdminAdvertisingTask.waiting_for_url, F.text)
+async def receive_advertising_task_url(message: Message, state: FSMContext) -> None:
+    if not await _ensure_admin_message(message, state):
+        return
+    if await _cancel_admin_flow_if_requested(message, state):
+        return
+    url = (message.text or "").strip()
+    parsed_url = urlsplit(url)
+    if (
+        parsed_url.scheme != "https"
+        or parsed_url.netloc.lower() not in {"t.me", "www.t.me", "telegram.me"}
+        or not parsed_url.path.strip("/")
+        or len(url) > 512
+    ):
+        await message.answer("Введите корректную ссылку https://t.me/... длиной до 512 символов.")
+        return
+    await state.update_data(advertising_task_url=url)
+    await state.set_state(AdminAdvertisingTask.waiting_for_reward)
+    await message.answer("Введите целую награду от 1 до 1000000 CC.")
+
+
+@router.message(AdminAdvertisingTask.waiting_for_reward, F.text)
+async def receive_advertising_task_reward(message: Message, state: FSMContext) -> None:
+    if not await _ensure_admin_message(message, state):
+        return
+    if await _cancel_admin_flow_if_requested(message, state):
+        return
+    raw_reward = (message.text or "").strip()
+    if not raw_reward.isascii() or not raw_reward.isdecimal():
+        await message.answer("Введите целое число от 1 до 1000000.")
+        return
+    reward = int(raw_reward)
+    if not 1 <= reward <= 1_000_000:
+        await message.answer("Награда должна быть от 1 до 1000000 CC.")
+        return
+    data = await state.get_data()
+    async with AsyncSessionLocal() as session:
+        inserted_id = await session.scalar(
+            pg_insert(AdvertisingTask)
+            .values(
+                code=data["advertising_task_code"],
+                title=data["advertising_task_title"],
+                description=data["advertising_task_description"],
+                channel_id=data["advertising_task_channel_id"],
+                url=data["advertising_task_url"],
+                reward_kind="cc",
+                reward_amount=reward,
+                is_active=True,
+            )
+            .on_conflict_do_nothing(constraint="uq_advertising_task_code")
+            .returning(AdvertisingTask.id)
+        )
+        if inserted_id is None:
+            await state.clear()
+            await message.answer(
+                "Такой код уже используется. Создайте задание заново с другим кодом.",
+                reply_markup=_admin_keyboard(),
+            )
+            return
+        await session.commit()
+    await state.clear()
+    await message.answer("Рекламное задание создано.", reply_markup=_admin_keyboard())
+
+
+async def _show_profile_complaint(callback: CallbackQuery, complaint_id_text: str) -> None:
+    if not complaint_id_text.isdigit():
+        await callback.answer("Некорректная жалоба", show_alert=True)
+        return
+    async with AsyncSessionLocal() as session:
+        complaint = await session.scalar(
+            select(ProfileComplaint).where(ProfileComplaint.id == int(complaint_id_text))
+        )
+        profile = await session.scalar(
+            select(CreatorProfile).where(CreatorProfile.id == complaint.profile_id)
+        ) if complaint else None
+        owner = await session.scalar(
+            select(User).where(User.id == profile.user_id)
+        ) if profile else None
+        if not complaint or complaint.status != "open" or not profile:
+            await callback.answer("Жалоба уже закрыта или анкета удалена", show_alert=True)
+            return
+        nickname = profile.nickname
+        description = profile.description
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(
+                text="⛔ Приостановить анкету",
+                callback_data=f"admin:profile_complaint_action:suspend:{complaint_id_text}",
+                style=ButtonStyle.DANGER,
+            ),
+            InlineKeyboardButton(
+                text="✅ Отклонить жалобу",
+                callback_data=f"admin:profile_complaint_action:dismiss:{complaint_id_text}",
+                style=ButtonStyle.SUCCESS,
+            ),
+        ],
+        [InlineKeyboardButton(text="⬅️ К жалобам", callback_data="admin:profile_complaints")],
+    ])
+    await callback.message.edit_text(
+        f"⚠️ <b>Жалоба #{complaint.id}</b>\n"
+        f"Анкета #{profile.id} · автор {escape(owner.full_name or f'User {owner.id}') if owner else 'не найден'}\n"
+        f"Статус профиля: <b>{escape(profile.moderation_status)}</b>\n\n"
+        f"<b>{escape(nickname)}</b>\n{escape(description or 'Описание не указано')}",
+        reply_markup=keyboard,
+    )
+    await callback.answer()
+
+
+async def _act_on_profile_complaint(
+    callback: CallbackQuery,
+    complaint_id_text: str,
+    *,
+    suspend: bool,
+) -> None:
+    if not complaint_id_text.isdigit():
+        await callback.answer("Некорректная жалоба", show_alert=True)
+        return
+    async with AsyncSessionLocal() as session:
+        complaint = await session.scalar(
+            select(ProfileComplaint)
+            .where(ProfileComplaint.id == int(complaint_id_text))
+            .with_for_update()
+        )
+        if not complaint or complaint.status != "open":
+            await callback.answer("Жалоба уже рассмотрена", show_alert=True)
+            return
+        if suspend:
+            profile = await session.scalar(
+                select(CreatorProfile)
+                .where(CreatorProfile.id == complaint.profile_id)
+                .with_for_update()
+            )
+            if not profile:
+                await callback.answer("Анкета не найдена", show_alert=True)
+                return
+            actor = await session.scalar(
+                select(User).where(User.telegram_id == callback.from_user.id)
+            )
+            from app.services.marketplace import set_profile_moderation
+
+            await set_profile_moderation(
+                session,
+                profile,
+                "suspended",
+                actor_id=actor.id if actor else None,
+                reason=f"Profile complaint #{complaint.id}",
+            )
+            complaint.status = "actioned"
+        else:
+            complaint.status = "dismissed"
+        await session.commit()
+    await callback.message.edit_text(
+        "Анкета приостановлена." if suspend else "Жалоба отклонена.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="⬅️ К жалобам", callback_data="admin:profile_complaints")],
+            [InlineKeyboardButton(text="⌂ Панель администратора", callback_data="admin:main")],
+        ]),
+    )
+    await callback.answer("Решение сохранено")
+
+
 async def _show_complaint_queue(callback: CallbackQuery) -> None:
     async with AsyncSessionLocal() as session:
         counts = dict((await session.execute(
@@ -1669,6 +2107,10 @@ async def _moderate_pending_circle(
             return
         circle.status = "approved" if approve else "rejected"
         circle.is_moderated = True
+        if approve:
+            from app.services.users import reward_referrer_for_first_publication
+
+            await reward_referrer_for_first_publication(session, circle.author_id)
         session.add(AdminActionLog(
             admin_telegram_id=callback.from_user.id,
             action="approve" if approve else "reject",

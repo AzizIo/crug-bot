@@ -19,6 +19,15 @@ class AdminCampaign(StatesGroup):
     confirming = State()
 
 
+class AdminAdvertisingTask(StatesGroup):
+    waiting_for_code = State()
+    waiting_for_title = State()
+    waiting_for_description = State()
+    waiting_for_channel = State()
+    waiting_for_url = State()
+    waiting_for_reward = State()
+
+
 class AdminSponsor(StatesGroup):
     waiting_for_channel = State()
 

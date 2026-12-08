@@ -3,7 +3,8 @@ from html import escape
 
 from aiogram import F, Router, types
 from aiogram.fsm.context import FSMContext
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.db import AsyncSessionLocal
 from app.handlers.states import CreatorProfileEdit
@@ -18,6 +19,7 @@ from app.services.marketplace import (
     get_or_create_profile,
     purchase_collection,
     purchase_contact,
+    profile_is_public,
     submit_profile_for_moderation,
     validate_collection_price,
     validate_description,
@@ -65,6 +67,10 @@ async def public_profile_text(profile: CreatorProfile, user: User, own: bool = F
         parts.append(f"💰 Заработано: <b>{stats['earned']}</b> CC")
         parts.append(f"📦 Коллекций куплено: <b>{stats['collection_sales']}</b>")
         parts.append(f"🔓 Контактов открыто: <b>{stats['contact_sales']}</b>")
+        if profile.moderation_status == "pending":
+            parts.append("⏳ Изменения профиля отправлены на модерацию.")
+        elif profile.moderation_status in {"draft", "rejected"}:
+            parts.append("📝 Профиль не опубликован. Отправьте изменения на модерацию.")
     return "\n".join(parts)
 
 
@@ -104,7 +110,7 @@ async def show_public_profile(callback: types.CallbackQuery):
             await callback.answer("Автор не найден", show_alert=True)
             return
         profile = await get_or_create_profile(session, user)
-        if profile.moderation_status != "approved":
+        if not profile_is_public(profile) or profile.is_hidden or user.is_blocked:
             await callback.answer("Профиль ещё не одобрен", show_alert=True)
             return
         await session.commit()
@@ -147,12 +153,14 @@ async def edit_nickname(message: types.Message, state: FSMContext):
         return
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
+        if not user:
+            await message.answer("Сначала откройте /start")
+            return
         profile = await get_or_create_profile(session, user)
-        profile.nickname = value
-        await submit_profile_for_moderation(profile)
+        await submit_profile_for_moderation(session, profile, nickname=value)
         await session.commit()
     await state.clear()
-    await message.answer("Никнейм обновлён.")
+    await message.answer("Никнейм отправлен на модерацию.")
 
 
 @router.message(CreatorProfileEdit.description, F.text)
@@ -164,30 +172,41 @@ async def edit_description(message: types.Message, state: FSMContext):
         return
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
+        if not user:
+            await message.answer("Сначала откройте /start")
+            return
         profile = await get_or_create_profile(session, user)
-        profile.description = value
-        await submit_profile_for_moderation(profile)
+        await submit_profile_for_moderation(session, profile, description=value)
         await session.commit()
     await state.clear()
-    await message.answer("Описание обновлено.")
+    await message.answer("Описание отправлено на модерацию.")
 
 
 @router.message(CreatorProfileEdit.photo, F.photo)
 async def edit_photo(message: types.Message, state: FSMContext):
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
+        if not user:
+            await message.answer("Сначала откройте /start")
+            return
         profile = await get_or_create_profile(session, user)
-        profile.photo_file_id = message.photo[-1].file_id
-        await submit_profile_for_moderation(profile)
+        await submit_profile_for_moderation(
+            session,
+            profile,
+            photo_file_id=message.photo[-1].file_id,
+        )
         await session.commit()
     await state.clear()
-    await message.answer("Фотография профиля обновлена.")
+    await message.answer("Фотография отправлена на модерацию.")
 
 
 @router.message(CreatorProfileEdit.collection_price, F.text)
 async def edit_collection_price(message: types.Message, state: FSMContext):
     try:
-        value = validate_collection_price(int((message.text or "").strip()))
+        raw_value = (message.text or "").strip()
+        if not raw_value.isascii() or not raw_value.isdecimal():
+            raise ValueError("Введите целое неотрицательное число")
+        value = validate_collection_price(int(raw_value))
     except (TypeError, ValueError) as exc:
         await message.answer(str(exc) if str(exc) else "Некорректная цена коллекции")
         return
@@ -250,7 +269,13 @@ async def _next_profile_card(message: types.Message, viewer_telegram_id: int, st
             .join(User, User.id == CreatorProfile.user_id)
             .where(
                 CreatorProfile.user_id != viewer.id,
-                CreatorProfile.moderation_status == "approved",
+                or_(
+                    CreatorProfile.moderation_status == "approved",
+                    and_(
+                        CreatorProfile.has_approved_version.is_(True),
+                        CreatorProfile.moderation_status.in_(("pending", "rejected")),
+                    ),
+                ),
                 CreatorProfile.is_hidden.is_(False),
                 User.is_blocked.is_(False),
                 ~CreatorProfile.id.in_(viewed_ids) if viewed_ids else True,
@@ -391,11 +416,27 @@ async def complain_profile(callback: types.CallbackQuery):
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
         profile = await session.scalar(select(CreatorProfile).where(CreatorProfile.id == profile_id))
-        if not profile:
+        if (
+            not profile
+            or profile.user_id == complainer.id
+            or profile.moderation_status != "approved"
+            or profile.is_hidden
+        ):
             await callback.answer("Анкета не найдена", show_alert=True)
             return
         from app.models.profile_support import ProfileComplaint
-        session.add(ProfileComplaint(complainer_id=complainer.id, profile_id=profile.id, reason="other"))
+        result = await session.execute(
+            pg_insert(ProfileComplaint)
+            .values(
+                complainer_id=complainer.id,
+                profile_id=profile.id,
+                reason="other",
+            )
+            .on_conflict_do_nothing(constraint="uq_profile_complaint_by_user")
+        )
+        if not result.rowcount:
+            await callback.answer("Вы уже отправили жалобу на эту анкету", show_alert=True)
+            return
         await session.commit()
     await callback.answer("Жалоба отправлена", show_alert=True)
 
