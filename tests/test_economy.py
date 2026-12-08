@@ -148,20 +148,20 @@ async def test_change_balance_rejects_balance_overflow():
 
 
 @pytest.mark.asyncio
-async def test_feed_view_charge_is_idempotent_within_feed_session(monkeypatch):
+async def test_feed_view_charge_is_idempotent_across_feed_sessions(monkeypatch):
     monkeypatch.setenv("FEED_VIEW_COST_CC", "3")
     user = User(id=1, telegram_id=1, balance=10)
     session = FakeSession(user)
 
-    first = await charge_feed_view(session, user, 42, "feed-session-a")
-    duplicate = await charge_feed_view(session, user, 42, "feed-session-a")
-    next_session = await charge_feed_view(session, user, 42, "feed-session-b")
+    first = await charge_feed_view(session, user, 42)
+    duplicate = await charge_feed_view(session, user, 42)
+    next_session = await charge_feed_view(session, user, 42)
 
     assert first == (3, 7)
-    assert duplicate == (3, 7)
-    assert next_session == (3, 4)
+    assert duplicate == (0, 7)
+    assert next_session == (0, 7)
     charges = [item for item in session.items if isinstance(item, Transaction)]
-    assert [item.amount for item in charges] == [-3, -3]
+    assert [item.amount for item in charges] == [-3]
 
 
 def test_feed_view_cost_defaults_to_one_and_supports_zero(monkeypatch):

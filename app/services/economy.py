@@ -139,18 +139,20 @@ async def charge_feed_view(
     session: AsyncSession,
     user: User,
     videocircle_id: int,
-    feed_session_id: str,
 ) -> tuple[int, int]:
     cost = configured_feed_view_cost()
     if cost:
+        balance_before = user.balance
         await change_balance(
             session,
             user,
             -cost,
             "feed_view",
             f"Просмотр кружка #{videocircle_id}",
-            idempotency_key=f"feed-view:{user.id}:{feed_session_id}:{videocircle_id}",
+            idempotency_key=f"feed-view:{user.id}:{videocircle_id}",
         )
+        if user.balance == balance_before:
+            return 0, user.balance
     return cost, user.balance
 
 

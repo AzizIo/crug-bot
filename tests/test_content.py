@@ -212,7 +212,7 @@ class NavigationSession:
             self.locked = True
             return SimpleNamespace(scalar_one_or_none=lambda: None)
         if query.startswith("INSERT INTO view_records"):
-            match = re.search(r"VALUES \((\d+), (\d+), 'feed'\)", query)
+            match = re.search(r"VALUES \((\d+), (\d+), '([^']+)'\)", query)
             if match:
                 circle_id = int(match.group(2))
                 if circle_id in self.database.viewed:
@@ -267,6 +267,7 @@ class PurchaseSession:
         self.scalar_values = list(scalar_values)
         self.committed = False
         self.rolled_back = False
+        self.statements = []
 
     async def __aenter__(self):
         return self
@@ -276,6 +277,10 @@ class PurchaseSession:
 
     async def scalar(self, _statement):
         return self.scalar_values.pop(0)
+
+    async def execute(self, statement):
+        self.statements.append(str(statement))
+        return SimpleNamespace(scalar_one_or_none=lambda: None)
 
     async def commit(self):
         self.committed = True
@@ -309,35 +314,16 @@ def test_removed_popular_mode_is_rejected():
     assert session.statements == []
 
 
-def test_random_feed_empty_query_returns_none_and_explicit_refresh_bypasses_history(
-    monkeypatch,
-):
-    empty_session = QuerySession()
-    empty_session.circle = None
+def test_random_feed_always_excludes_previously_seen_circles(monkeypatch):
+    session = QuerySession()
     values = iter([0.5, 0.25])
     monkeypatch.setattr("app.handlers.feed.random.random", lambda: next(values))
 
-    circle, total, _ = asyncio.run(
-        _get_feed(empty_session, "new", user_id=12, exclude_ids=[])
-    )
+    asyncio.run(_get_feed(session, "new", user_id=12, exclude_ids=[]))
 
-    assert circle is None
-    assert total == 0
-    assert "view_records.user_id = 12" in empty_session.statements[0]
-
-    refresh_session = QuerySession()
-    values = iter([0.5, 0.25])
-    monkeypatch.setattr("app.handlers.feed.random.random", lambda: next(values))
-    asyncio.run(
-        _get_feed(
-            refresh_session,
-            "new",
-            user_id=12,
-            exclude_ids=[],
-            allow_seen=True,
-        )
-    )
-    assert "view_records.user_id = 12" not in refresh_session.statements[0]
+    query = session.statements[0]
+    assert "view_records.user_id = 12" in query
+    assert "transactions.user_id = 12" in query
 
 
 def test_admin_feed_does_not_exclude_admin_authored_publications(monkeypatch):
@@ -356,7 +342,7 @@ def test_admin_feed_does_not_exclude_admin_authored_publications(monkeypatch):
     ("is_admin", "author_id"),
     [(False, 90), (True, 12)],
 )
-def test_feed_entry_with_only_viewed_publications_replays_video_without_reward(
+def test_feed_entry_never_replays_previously_viewed_publications(
     monkeypatch,
     is_admin,
     author_id,
@@ -373,7 +359,8 @@ def test_feed_entry_with_only_viewed_publications_replays_video_without_reward(
 
     asyncio.run(show_feed_from_keyboard(message, state))
 
-    assert message.video_notes[-1]["video_note"] == "file-10"
+    assert not message.video_notes
+    assert message.texts
     assert database.view_insert_count == 0
     assert database.viewed == {10}
 
@@ -721,11 +708,12 @@ def test_explicit_refresh_can_start_new_cycle_without_deleting_view_records(monk
     )
     asyncio.run(show_feed(callback, state))
 
-    assert state.data["feed_allow_seen"] is True
-    assert message.video_notes[-1]["video_note"] == "file-10"
+    assert "feed_allow_seen" not in state.data
+    assert not message.video_notes
+    assert message.texts
     assert database.viewed == {10}
     assert database.view_insert_count == 1
-    assert state.data["feed_sequence"] == [10]
+    assert state.data["feed_sequence"] == []
 
 
 def test_publication_metadata_supports_optional_title_and_description():
@@ -991,7 +979,7 @@ def test_render_feed_hides_paid_video_without_access_and_shows_it_with_access(mo
     assert rendered
     assert not message.video_notes
     assert message.texts
-    assert not any("INSERT INTO view_records" in sql for sql in feed_render_session.statements)
+    assert any("INSERT INTO view_records" in sql for sql in feed_render_session.statements)
 
     message = FakeMessage()
     state = FakeState()
