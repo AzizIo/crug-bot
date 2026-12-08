@@ -35,8 +35,10 @@ from app.services.marketplace import (
 )
 from app.services.economy import (
     apply_first_purchase_bonus,
+    apply_stars_pack_payment,
     charge_feed_view,
     has_videocircle_access,
+    refund_payment,
 )
 from app.services.bundles import (
     create_author_bundle,
@@ -861,6 +863,78 @@ async def test_first_purchase_campaign_is_time_limited_and_granted_once(pg_db):
         )
     assert user.balance == 50
     assert grants == 1
+
+
+@pytest.mark.asyncio
+async def test_refunding_currency_pack_reverses_first_purchase_bonus_atomically(pg_db):
+    user_id = await pg_db.create_user()
+    charge_id = f"refund-bonus-{user_id}"
+    now = datetime.now(timezone.utc)
+    async with pg_db.sessions.begin() as session:
+        campaign = FirstPurchaseCampaign(
+            percent=50,
+            duration_hours=24,
+            started_at=now,
+            expires_at=now + timedelta(hours=24),
+            is_active=True,
+        )
+        session.add(campaign)
+        await session.flush()
+        campaign_id = campaign.id
+
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        payment, created = await apply_stars_pack_payment(
+            session,
+            user,
+            charge_id,
+            "small",
+            100,
+        )
+        assert created is True
+        assert payment.status == "completed"
+        assert user.balance == 1_500
+        campaign = await session.get(FirstPurchaseCampaign, campaign_id)
+        campaign.is_active = False
+
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        assert await refund_payment(session, user, charge_id, now)
+
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        payment = await session.scalar(
+            select(Payment).where(Payment.telegram_charge_id == charge_id)
+        )
+        grant = await session.scalar(
+            select(FirstPurchaseBonusGrant).where(
+                FirstPurchaseBonusGrant.user_id == user_id,
+                FirstPurchaseBonusGrant.payment_id == payment.id,
+            )
+        )
+        transactions = list((await session.scalars(
+            select(Transaction)
+            .where(
+                Transaction.user_id == user_id,
+                Transaction.idempotency_key.in_(
+                    (
+                        f"stars-pack-refund:{charge_id}",
+                        f"first-purchase-bonus-refund:{charge_id}",
+                    )
+                ),
+            )
+            .order_by(Transaction.id)
+        )).all())
+        assert not await refund_payment(session, user, charge_id, now)
+
+    assert user.balance == 0
+    assert payment.status == "refunded"
+    assert grant is not None
+    assert grant.amount == 500
+    assert [(item.type, item.amount) for item in transactions] == [
+        ("stars_pack_refund", -1_000),
+        ("first_purchase_bonus_refund", -500),
+    ]
 
 
 @pytest.mark.asyncio
