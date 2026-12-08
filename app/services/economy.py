@@ -11,6 +11,7 @@ from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.models.videocircle_purchase import VideoCirclePurchase
+from app.models.viewrecord import ViewRecord
 
 
 # Prices are in Telegram Stars; values are the Circles Coin credited to the buyer.
@@ -125,14 +126,7 @@ async def change_balance(
 
 
 def configured_feed_view_cost() -> int:
-    raw_value = os.getenv("FEED_VIEW_COST_CC", str(DEFAULT_FEED_VIEW_COST_CC)).strip()
-    try:
-        value = int(raw_value)
-    except ValueError:
-        return DEFAULT_FEED_VIEW_COST_CC
-    if value < 0 or value > MAX_BALANCE:
-        return DEFAULT_FEED_VIEW_COST_CC
-    return value
+    return DEFAULT_FEED_VIEW_COST_CC
 
 
 async def charge_feed_view(
@@ -276,85 +270,8 @@ async def purchase_videocircle(
     *,
     commission_percent: int = PLATFORM_COMMISSION_PERCENT,
 ) -> tuple[VideoCirclePurchase, bool]:
-    if not 0 <= commission_percent <= 100:
-        raise ValueError("Некорректная комиссия")
-
-    circle = await session.scalar(
-        select(VideoCircle)
-        .where(VideoCircle.id == videocircle_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if not circle or not circle.is_paid or circle.price <= 0:
-        raise ValueError("Платный кружок не найден")
-
-    existing = await session.scalar(
-        select(VideoCirclePurchase).where(
-            VideoCirclePurchase.buyer_id == buyer.id,
-            VideoCirclePurchase.videocircle_id == circle.id,
-        )
-    )
-    if existing:
-        return existing, False
-
-    if circle.status != "approved" or not circle.is_moderated:
-        raise ValueError("Кружок ещё не опубликован")
-    if buyer.id == circle.author_id:
-        raise ValueError("Нельзя купить собственный кружок")
-
-    locked_users: dict[int, User] = {}
-    for user_id in sorted({buyer.id, circle.author_id}):
-        locked_user = await session.scalar(
-            select(User)
-            .where(User.id == user_id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-        if locked_user:
-            locked_users[user_id] = locked_user
-    buyer = locked_users.get(buyer.id, buyer)
-    author = locked_users.get(circle.author_id)
-    if not author:
-        raise ValueError("Автор кружка не найден")
-
-    if premium_is_active(buyer):
-        raise ValueError("Premium уже открывает доступ к этому кружку")
-    if buyer.balance < circle.price:
-        raise ValueError("Недостаточно Circles Coin")
-
-    commission = circle.price * commission_percent // 100
-    author_amount = circle.price - commission
-    purchase = VideoCirclePurchase(
-        buyer_id=buyer.id,
-        author_id=author.id,
-        videocircle_id=circle.id,
-        amount=circle.price,
-        creator_amount=author_amount,
-        commission_amount=commission,
-    )
-    session.add(purchase)
-    await session.flush()
-
-    purchase_key = f"circle-purchase:{circle.id}:{buyer.id}"
-    await change_balance(
-        session,
-        buyer,
-        -circle.price,
-        "circle_purchase",
-        f"Покупка платного кружка #{circle.id}",
-        idempotency_key=f"{purchase_key}:buyer",
-    )
-    await change_balance(
-        session,
-        author,
-        author_amount,
-        "circle_sale",
-        f"Продажа кружка #{circle.id}",
-        idempotency_key=f"{purchase_key}:author",
-    )
-    circle.earnings += author_amount
-    await session.flush()
-    return purchase, True
+    del session, buyer, videocircle_id, commission_percent
+    raise ValueError("Индивидуальная покупка кружков отключена; просмотр стоит 1 CC")
 
 
 async def has_videocircle_access(
@@ -367,7 +284,7 @@ async def has_videocircle_access(
     )
     if not circle:
         return False
-    if not circle.is_paid or user.id == circle.author_id or premium_is_active(user):
+    if user.id == circle.author_id:
         return True
 
     individual = await session.scalar(
@@ -381,16 +298,54 @@ async def has_videocircle_access(
 
     from app.models.creator_collection_purchase import CreatorCollectionPurchase, CreatorCollectionPurchaseItem
 
-    return bool(
-        await session.scalar(
-            select(CreatorCollectionPurchaseItem.id)
-            .join(CreatorCollectionPurchase, CreatorCollectionPurchase.id == CreatorCollectionPurchaseItem.purchase_id)
-            .where(
-                CreatorCollectionPurchase.buyer_id == user.id,
-                CreatorCollectionPurchaseItem.videocircle_id == circle.id,
-            )
+    legacy_collection_access = await session.scalar(
+        select(CreatorCollectionPurchaseItem.id)
+        .join(
+            CreatorCollectionPurchase,
+            CreatorCollectionPurchase.id == CreatorCollectionPurchaseItem.purchase_id,
+        )
+        .where(
+            CreatorCollectionPurchase.buyer_id == user.id,
+            CreatorCollectionPurchaseItem.videocircle_id == circle.id,
         )
     )
+    if legacy_collection_access:
+        return True
+
+    from app.models.author_bundle import AuthorBundlePurchase, AuthorBundlePurchaseItem
+
+    bundle_access = await session.scalar(
+        select(AuthorBundlePurchaseItem.id).where(
+            AuthorBundlePurchaseItem.videocircle_id == circle.id,
+            AuthorBundlePurchaseItem.purchase_id.in_(
+                select(AuthorBundlePurchase.id).where(AuthorBundlePurchase.buyer_id == user.id)
+            ),
+        )
+    )
+    if bundle_access:
+        return True
+
+    existing_view = await session.scalar(
+        select(ViewRecord.id).where(
+            ViewRecord.user_id == user.id,
+            ViewRecord.videocircle_id == circle.id,
+        )
+    )
+    if existing_view:
+        return True
+
+    # Keep already charged views from deployments that used per-session keys.
+    prior_charge = await session.scalar(
+        select(Transaction.id).where(
+            Transaction.user_id == user.id,
+            Transaction.type == "feed_view",
+            or_(
+                Transaction.idempotency_key == f"feed-view:{user.id}:{circle.id}",
+                Transaction.description == f"Просмотр кружка #{circle.id}",
+            ),
+        ).limit(1)
+    )
+    return prior_charge is not None
 
 
 async def apply_first_purchase_bonus(

@@ -2,11 +2,20 @@ from aiogram.fsm.state import State, StatesGroup
 
 
 class PublishCircle(StatesGroup):
+    waiting_for_category = State()
+    waiting_for_metadata = State()
     waiting_for_video = State()
+    confirming = State()
 
 
-class PublishCustomPrice(StatesGroup):
-    waiting_for_price = State()
+class AdminCategory(StatesGroup):
+    creating_name = State()
+    creating_description = State()
+    creating_emoji = State()
+    editing_name = State()
+    editing_description = State()
+    editing_emoji = State()
+    changing_order = State()
 
 
 class AdminBulkAddCircles(StatesGroup):
@@ -53,7 +62,18 @@ class CreatorProfileEdit(StatesGroup):
     nickname = State()
     description = State()
     photo = State()
-    collection_price = State()
+
+
+class CreatorBundle(StatesGroup):
+    name = State()
+    description = State()
+    cover = State()
+    circles = State()
+    price = State()
+    edit_name = State()
+    edit_description = State()
+    edit_cover = State()
+    edit_price = State()
 
 
 class ProfileFeed(StatesGroup):

@@ -81,6 +81,7 @@ def _admin_keyboard() -> InlineKeyboardMarkup:
             InlineKeyboardButton(text="🗑 Удалить кружки", callback_data="admin:delete_circles", style=ButtonStyle.DANGER),
         ],
         [InlineKeyboardButton(text="🎬 Модерация", callback_data="admin:moderation", style=ButtonStyle.PRIMARY)],
+        [InlineKeyboardButton(text="📂 Управление категориями", callback_data="admin:categories", style=ButtonStyle.PRIMARY)],
         [
             InlineKeyboardButton(text="👤 Модерация анкет", callback_data="admin:profile_queue", style=ButtonStyle.PRIMARY),
             InlineKeyboardButton(text="⚠️ Жалобы на анкеты", callback_data="admin:profile_complaints", style=ButtonStyle.DANGER),
@@ -2199,7 +2200,7 @@ async def _moderate_pending_circle(
             select(VideoCircle)
             .options(selectinload(VideoCircle.author))
             .where(VideoCircle.id == int(circle_id_text))
-            .with_for_update()
+            .with_for_update(of=VideoCircle)
         )
         if not circle or circle.status != "pending" or circle.is_moderated:
             await callback.answer("Кружок уже обработан или не найден", show_alert=True)
@@ -2249,7 +2250,7 @@ async def _remove_reported_circle(callback: CallbackQuery, circle_id_text: str) 
             select(VideoCircle)
             .options(selectinload(VideoCircle.author))
             .where(VideoCircle.id == int(circle_id_text))
-            .with_for_update()
+            .with_for_update(of=VideoCircle)
         )
         if not circle or circle.status != "approved" or not circle.is_moderated:
             await callback.answer("Кружок уже обработан или не найден", show_alert=True)

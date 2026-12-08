@@ -14,11 +14,12 @@ from app.handlers.states import (
     AdminCampaign,
     AdminCircleDeleteConfirmation,
     AdminCircleRejectReason,
+    AdminCategory,
     AdminSponsor,
     AdminUserSearch,
     CreatorProfileEdit,
+    CreatorBundle,
     PublishCircle,
-    PublishCustomPrice,
 )
 from app.models.user import User
 from app.services.sponsors import (
@@ -61,17 +62,31 @@ class PublishNavigationMiddleware(BaseMiddleware):
         state = data.get("state")
         active_state = await state.get_state() if state else None
         should_clear = (
-            active_state == PublishCircle.waiting_for_video.state
-            and self._is_navigation(event)
-        ) or (
-            active_state == PublishCustomPrice.waiting_for_price.state
+            active_state in {
+                PublishCircle.waiting_for_category.state,
+                PublishCircle.waiting_for_metadata.state,
+                PublishCircle.waiting_for_video.state,
+                PublishCircle.confirming.state,
+            }
             and self._is_navigation(event)
         ) or (
             active_state in {
                 CreatorProfileEdit.nickname.state,
                 CreatorProfileEdit.description.state,
                 CreatorProfileEdit.photo.state,
-                CreatorProfileEdit.collection_price.state,
+            }
+            and self._is_navigation(event)
+        ) or (
+            active_state in {
+                CreatorBundle.name.state,
+                CreatorBundle.description.state,
+                CreatorBundle.cover.state,
+                CreatorBundle.circles.state,
+                CreatorBundle.price.state,
+                CreatorBundle.edit_name.state,
+                CreatorBundle.edit_description.state,
+                CreatorBundle.edit_cover.state,
+                CreatorBundle.edit_price.state,
             }
             and self._is_navigation(event)
         ) or (
@@ -89,6 +104,13 @@ class PublishNavigationMiddleware(BaseMiddleware):
                 AdminBalanceChange.waiting_for_reason.state,
                 AdminCircleRejectReason.waiting_for_reason.state,
                 AdminCircleDeleteConfirmation.waiting_for_confirmation.state,
+                AdminCategory.creating_name.state,
+                AdminCategory.creating_description.state,
+                AdminCategory.creating_emoji.state,
+                AdminCategory.editing_name.state,
+                AdminCategory.editing_description.state,
+                AdminCategory.editing_emoji.state,
+                AdminCategory.changing_order.state,
             }
             and self._is_admin_flow_navigation(event, active_state)
         )

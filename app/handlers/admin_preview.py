@@ -273,7 +273,7 @@ async def apply_preview_action(
     circle = await session.scalar(
         select(VideoCircle)
         .where(VideoCircle.id == circle_id)
-        .with_for_update()
+        .with_for_update(of=VideoCircle)
     )
     if not circle:
         raise ValueError("Публикация не найдена")
@@ -364,19 +364,22 @@ def _card_text(card: PreviewCard) -> str:
         else "—"
     )
     description = escape(circle.description or "—")
-    category = escape(circle.category or "—")
-    price = f"{circle.price} CC" if circle.is_paid else "Бесплатно"
+    category = (
+        f"{circle.category_record.emoji} {circle.category_record.name}".strip()
+        if circle.category_record
+        else "—"
+    )
     text = (
         f"<b>Предпросмотр публикации #{circle.id}</b>\n"
         f"Автор: <code>{telegram_id}</code> · {username}\n"
         f"Создано: {created_at}\n"
         f"Описание: {description}\n"
-        f"Категория: {category} · Цена: {price}\n"
+        f"Категория: {escape(category)} · Просмотр: 1 CC\n"
         f"Статус: {_status_text(circle)}\n"
         f"Просмотры: {circle.views} · 👍 {circle.likes} · 👎 {circle.dislikes}\n"
         f"Жалобы: {card.complaint_count}"
     )
-    if circle.is_paid:
+    if card.purchase_count:
         text += (
             f"\nПокупки: {card.purchase_count} · "
             f"оборот {card.purchase_total} CC · автору {card.creator_total} CC"

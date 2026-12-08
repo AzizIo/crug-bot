@@ -96,11 +96,10 @@ def _circle(*, circle_id=17, status="pending", moderated=False, file_id="stored-
         file_id=file_id,
         title="title",
         description="description",
-        category="Юмор",
+        category_id=None,
+        category_record=None,
         status=status,
         is_moderated=moderated,
-        is_paid=True,
-        price=25,
         views=4,
         likes=3,
         dislikes=1,
@@ -277,7 +276,7 @@ async def test_opening_publication_sends_video_and_edits_existing_admin_card(mon
     callback.message.edit_text.assert_awaited_once()
     card_text = callback.message.edit_text.await_args.args[0]
     assert "Предпросмотр публикации #17" in card_text
-    assert "Категория: Юмор · Цена: 25 CC" in card_text
+    assert "Категория: — · Просмотр: 1 CC" in card_text
     assert state.data["preview_video_message_id"] == 501
     assert database.logs[0].action == "preview"
 

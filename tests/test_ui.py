@@ -128,7 +128,7 @@ def test_admin_circle_details_hide_description_and_category():
     circle = VideoCircle(
         id=1,
         description="Служебное старое описание",
-        category="Старая категория",
+        category_id=None,
     )
     details = _circle_details(circle, "ПРОВЕРКА ПУБЛИКАЦИИ")
     assert "Служебное старое описание" not in details
@@ -348,7 +348,7 @@ def test_publish_navigation_does_not_cancel_for_regular_text():
     assert result == PublishCircle.waiting_for_video.state
 
 
-def test_navigation_clears_custom_publish_and_admin_user_fsm_states():
+def test_navigation_clears_dynamic_publish_and_admin_user_fsm_states():
     import asyncio
     from datetime import datetime, timezone
 
@@ -357,7 +357,7 @@ def test_navigation_clears_custom_publish_and_admin_user_fsm_states():
     from app.handlers.states import (
         AdminBalanceChange,
         AdminUserSearch,
-        PublishCustomPrice,
+        PublishCircle,
     )
     from app.middleware import PublishNavigationMiddleware
 
@@ -372,7 +372,8 @@ def test_navigation_clears_custom_publish_and_admin_user_fsm_states():
             self.current = None
 
     cases = [
-        (PublishCustomPrice.waiting_for_price.state, "👀 Смотреть кружки"),
+        (PublishCircle.waiting_for_category.state, "👀 Смотреть кружки"),
+        (PublishCircle.waiting_for_metadata.state, "/cancel"),
         (AdminUserSearch.waiting_for_query.state, "/admin"),
         (AdminBalanceChange.waiting_for_reason.state, "/cancel"),
     ]
@@ -393,6 +394,28 @@ def test_navigation_clears_custom_publish_and_admin_user_fsm_states():
             PublishNavigationMiddleware()(handler, message, {"state": state})
         )
         assert result is None
+
+
+def test_main_registers_author_bundle_and_category_routers(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    monkeypatch.setenv("BOT_TOKEN", "123:test-token")
+    import app.__main__ as app_main
+    from app.handlers import author_bundles_router, categories_admin_router
+
+    dispatcher = SimpleNamespace(
+        include_routers=Mock(),
+        message=SimpleNamespace(outer_middleware=Mock()),
+        callback_query=SimpleNamespace(outer_middleware=Mock()),
+    )
+    monkeypatch.setattr(app_main, "dp", dispatcher)
+
+    app_main.setup_routers()
+
+    routers = dispatcher.include_routers.call_args.args
+    assert author_bundles_router in routers
+    assert categories_admin_router in routers
 
 
 def test_admin_panel_has_circle_import_and_delete_actions():

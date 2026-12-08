@@ -47,14 +47,14 @@ class VideoCircle(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     author_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    category_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("content_categories.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     file_id: Mapped[str] = mapped_column(String(256), nullable=False)
     title: Mapped[str | None] = mapped_column(String(128), nullable=True)
     description: Mapped[str | None] = mapped_column(String(512), nullable=True)
-    category: Mapped[str] = mapped_column(String(64), default="Разное", nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False, index=True)
     is_moderated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    is_paid: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    price: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[DateTime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
     random_key: Mapped[float] = mapped_column(
         Float,
@@ -66,3 +66,4 @@ class VideoCircle(Base):
     dislikes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     earnings: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     author = relationship("User", foreign_keys=[author_id], backref="videocircles")
+    category_record = relationship("ContentCategory", lazy="joined")
