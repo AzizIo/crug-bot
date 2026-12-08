@@ -226,8 +226,17 @@ async def edit_collection_price(message: types.Message, state: FSMContext):
 async def privacy(callback: types.CallbackQuery):
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        if not user:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
         profile = await get_or_create_profile(session, user)
         await session.commit()
+    text, keyboard = _privacy_content(profile)
+    await callback.message.edit_text(text, reply_markup=keyboard)
+    await callback.answer()
+
+
+def _privacy_content(profile: CreatorProfile) -> tuple[str, types.InlineKeyboardMarkup]:
     text = (
         "<b>Настройки приватности</b>\n\n"
         "Переключатель платного открытия username: "
@@ -237,24 +246,25 @@ async def privacy(callback: types.CallbackQuery):
         text="Отключить" if profile.allow_contact_purchase else "Включить",
         callback_data="privacy_contact_toggle",
     )], [types.InlineKeyboardButton(text="◀️ Назад", callback_data="profile")]]
-    await callback.message.edit_text(text, reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows))
-    await callback.answer()
+    return text, types.InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 @router.callback_query(F.data == "privacy_contact_toggle")
 async def privacy_toggle(callback: types.CallbackQuery):
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        if not user:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
         profile = await get_or_create_profile(session, user)
-        if not profile.allow_contact_purchase:
-            profile.allow_contact_purchase = True
-            await session.commit()
-            await callback.answer("Согласие сохранено")
-        else:
-            profile.allow_contact_purchase = False
-            await session.commit()
-            await callback.answer("Платное раскрытие отключено")
-    await privacy(callback)
+        profile.allow_contact_purchase = not profile.allow_contact_purchase
+        enabled = profile.allow_contact_purchase
+        await session.commit()
+    text, keyboard = _privacy_content(profile)
+    await callback.message.edit_text(text, reply_markup=keyboard)
+    await callback.answer(
+        "Согласие сохранено" if enabled else "Платное раскрытие отключено"
+    )
 
 
 @router.callback_query(F.data == "profile_mycircles")
