@@ -72,9 +72,9 @@ jobs:
       - name: Run real PostgreSQL integration checks
         run: pytest -q tests/integration
 
-      - name: Verify downgrade and re-upgrade of migration 0007
+      - name: Verify downgrade and re-upgrade of currency migration 0008
         run: |
-          alembic downgrade 0006_admin_action_log
+          alembic downgrade 0007_feed_random_key
           alembic upgrade head
 
       - name: Run complete test suite

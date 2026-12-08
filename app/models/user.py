@@ -13,7 +13,7 @@ class User(Base):
     full_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
     is_premium: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     premium_until: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    balance: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    balance: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     xp: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     level: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     daily_streak: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

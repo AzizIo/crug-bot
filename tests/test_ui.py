@@ -7,6 +7,7 @@ def test_format_number():
     assert format_number(999) == "999"
     assert format_number(1500) == "1.5K"
     assert format_number(2_000_000) == "2M"
+    assert format_number(9_223_372_036_854_775_807) == "9223372036854.8M"
 
 
 def test_progress_bar():
@@ -805,3 +806,44 @@ def test_admin_campaign_preview_and_delivery_counts_failures(monkeypatch):
     assert "📢 <b>Реклама</b>" in callback.bot.campaign_texts[0]
     assert "&lt;Не HTML&gt;" in callback.bot.campaign_texts[0]
     assert "Готово. Доставлено: 2 из 3. Не удалось: 1." == callback.bot.progress.text
+
+
+def test_clear_feed_messages_keeps_video_and_details_when_navigating():
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.handlers.feed import clear_feed_messages
+
+    class State:
+        def __init__(self):
+            self.data = {
+                "feed_video_message_id": 10,
+                "feed_details_message_id": 11,
+                "feed_prompt_message_id": 12,
+            }
+
+        async def get_data(self):
+            return dict(self.data)
+
+        async def update_data(self, **kwargs):
+            self.data.update(kwargs)
+
+    state = State()
+    bot = SimpleNamespace(delete_message=AsyncMock())
+    message = SimpleNamespace(
+        message_id=10,
+        chat=SimpleNamespace(id=500),
+        bot=bot,
+    )
+
+    asyncio.run(clear_feed_messages(
+        message,
+        state,
+        delete_current=True,
+        preserve_cards=True,
+    ))
+
+    bot.delete_message.assert_awaited_once_with(500, 12)
+    assert state.data["feed_video_message_id"] is None
+    assert state.data["feed_details_message_id"] is None
