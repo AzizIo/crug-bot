@@ -2,8 +2,13 @@ from app.services.economy import configured_first_purchase_bonus, first_purchase
 from app.services.marketplace import (
     collection_max_price_cc,
     collection_min_price_cc,
+    default_profile_nickname,
     validate_collection_price,
 )
+
+
+def test_default_profile_nickname_falls_back_when_legacy_name_is_invalid():
+    assert default_profile_nickname(".", 12345) == "Автор 12345"
 
 
 def test_collection_price_validation_is_configurable(monkeypatch):

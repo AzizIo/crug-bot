@@ -33,6 +33,19 @@ from app.services.users import reward_referrer_for_first_publication
 
 
 @pytest.mark.asyncio
+async def test_migration_uses_fallback_nickname_for_punctuation_only_legacy_name(pg_db):
+    async with pg_db.sessions() as session:
+        profile = await session.scalar(
+            select(CreatorProfile)
+            .join(User, User.id == CreatorProfile.user_id)
+            .where(User.username == "migration-benchmark")
+        )
+
+    assert profile is not None
+    assert profile.nickname == "Автор"
+
+
+@pytest.mark.asyncio
 async def test_feed_uses_real_postgres_filters_for_seen_own_blocked_and_unmoderated(
     pg_db,
     monkeypatch,

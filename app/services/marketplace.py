@@ -75,6 +75,14 @@ def validate_nickname(value: str) -> str:
     return value
 
 
+def default_profile_nickname(full_name: str | None, telegram_id: int) -> str:
+    candidate = (full_name or "")[:32]
+    try:
+        return validate_nickname(candidate)
+    except ValueError:
+        return f"Автор {telegram_id}"
+
+
 def validate_description(value: str) -> str:
     value = (value or "").strip()
     if len(value) > 300:
@@ -99,7 +107,7 @@ async def get_or_create_profile(session: AsyncSession, user: User) -> CreatorPro
         return profile
     profile = CreatorProfile(
         user_id=user.id,
-        nickname=validate_nickname(user.full_name or f"Автор {user.telegram_id}"),
+        nickname=default_profile_nickname(user.full_name, user.telegram_id),
         description="",
         moderation_status="draft",
     )

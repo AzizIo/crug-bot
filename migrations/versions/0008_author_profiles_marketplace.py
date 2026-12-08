@@ -36,11 +36,25 @@ def upgrade() -> None:
 
     op.execute("""
         INSERT INTO creator_profiles (user_id, nickname, description)
-        SELECT id,
-               LEFT(REGEXP_REPLACE(COALESCE(NULLIF(full_name, ''), 'Автор ' || telegram_id::text), '[<>@/\\n\\r]', '', 'g'), 32),
+        SELECT normalized_users.id,
+               CASE
+                   WHEN char_length(normalized_users.nickname) < 2 THEN 'Автор'
+                   ELSE normalized_users.nickname
+               END,
                ''
-        FROM users
-        WHERE NOT EXISTS (SELECT 1 FROM creator_profiles cp WHERE cp.user_id = users.id)
+        FROM (
+            SELECT id,
+                   LEFT(REGEXP_REPLACE(
+                       COALESCE(NULLIF(full_name, ''), 'Автор ' || telegram_id::text),
+                       '[<>@/\\n\\r]', '', 'g'
+                   ), 32) AS nickname
+            FROM users
+        ) AS normalized_users
+        WHERE NOT EXISTS (
+            SELECT 1
+            FROM creator_profiles cp
+            WHERE cp.user_id = normalized_users.id
+        )
     """)
     op.execute("UPDATE creator_profiles SET nickname = 'Автор' WHERE char_length(nickname) < 2")
 
