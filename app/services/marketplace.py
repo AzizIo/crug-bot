@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import os
 import re
 
@@ -33,6 +34,28 @@ def configured_int(name: str, default: int, *, minimum: int = 0, maximum: int = 
 
 def collection_discount_percent() -> int:
     return configured_int("COLLECTION_DISCOUNT_PERCENT", 20, minimum=0, maximum=99)
+
+
+def collection_min_price_cc() -> int:
+    return configured_int("COLLECTION_MIN_PRICE_CC", 0, minimum=0)
+
+
+def collection_max_price_cc() -> int:
+    return configured_int("COLLECTION_MAX_PRICE_CC", 1_000_000, minimum=1)
+
+
+def validate_collection_price(value: int) -> int:
+    if isinstance(value, bool):
+        raise ValueError("Некорректная цена коллекции")
+    try:
+        price = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Некорректная цена коллекции") from exc
+    minimum = collection_min_price_cc()
+    maximum = collection_max_price_cc()
+    if price < minimum or price > maximum:
+        raise ValueError(f"Цена коллекции должна быть от {minimum} до {maximum} CC")
+    return price
 
 
 def platform_commission_percent() -> int:
@@ -75,10 +98,45 @@ async def get_or_create_profile(session: AsyncSession, user: User) -> CreatorPro
         user_id=user.id,
         nickname=validate_nickname(user.full_name or f"Автор {user.telegram_id}"),
         description="",
+        moderation_status="draft",
     )
     session.add(profile)
     await session.flush()
     return profile
+
+
+async def set_profile_moderation(
+    session: AsyncSession,
+    profile: CreatorProfile,
+    status: str,
+    *,
+    actor_id: int | None = None,
+    reason: str | None = None,
+) -> None:
+    if status not in {"draft", "pending", "approved", "rejected", "suspended"}:
+        raise ValueError("Некорректный статус профиля")
+    from app.models.profile_support import ProfileModerationDecision
+
+    from_status = profile.moderation_status
+    profile.moderation_status = status
+    profile.moderation_note = reason
+    profile.reviewed_at = datetime.now(timezone.utc)
+    if status == "pending":
+        profile.submitted_at = datetime.now(timezone.utc)
+    session.add(ProfileModerationDecision(
+        profile_id=profile.id,
+        actor_id=actor_id,
+        from_status=from_status,
+        to_status=status,
+        reason=reason,
+    ))
+    await session.flush()
+
+
+async def submit_profile_for_moderation(profile: CreatorProfile) -> None:
+    profile.moderation_status = "pending"
+    profile.submitted_at = datetime.now(timezone.utc)
+    profile.reviewed_at = None
 
 
 async def available_author_circles(session: AsyncSession, author_id: int) -> list[VideoCircle]:
@@ -100,36 +158,51 @@ async def collection_quote(session: AsyncSession, buyer: User, author_id: int) -
     author = await session.scalar(select(User).where(User.id == author_id).with_for_update())
     if not author:
         raise ValueError("Автор не найден")
+
+    profile = await session.scalar(select(CreatorProfile).where(CreatorProfile.user_id == author_id))
+    if not profile:
+        raise ValueError("Коллекция автора недоступна")
+    if getattr(profile, "moderation_status", "approved") != "approved":
+        raise ValueError("Профиль автора ещё не одобрен")
+    if getattr(profile, "collection_price", None) is None:
+        return {"remaining": [], "price": None, "savings": 0, "all_purchased": False, "available": False}
+
+    existing = await session.scalar(
+        select(CreatorCollectionPurchase)
+        .where(
+            CreatorCollectionPurchase.buyer_id == buyer.id,
+            CreatorCollectionPurchase.author_id == author_id,
+        )
+        .order_by(CreatorCollectionPurchase.id.desc())
+    )
+    if existing:
+        ids = list((await session.scalars(
+            select(CreatorCollectionPurchaseItem.videocircle_id)
+            .where(CreatorCollectionPurchaseItem.purchase_id == existing.id)
+        )).all())
+        return {
+            "remaining": [],
+            "price": existing.amount,
+            "savings": 0,
+            "all_purchased": True,
+            "available": True,
+            "items": ids,
+            "repeat": True,
+        }
+
     circles = await available_author_circles(session, author_id)
     if not circles:
         raise ValueError("У автора нет доступных кружков")
-
-    circle_ids = [circle.id for circle in circles]
-    purchased = set((await session.scalars(
-        select(VideoCirclePurchase.videocircle_id).where(
-            VideoCirclePurchase.buyer_id == buyer.id,
-            VideoCirclePurchase.videocircle_id.in_(circle_ids),
-        )
-    )).all())
-    purchased.update((await session.scalars(
-        select(CreatorCollectionPurchaseItem.videocircle_id)
-        .join(CreatorCollectionPurchase, CreatorCollectionPurchase.id == CreatorCollectionPurchaseItem.purchase_id)
-        .where(
-            CreatorCollectionPurchase.buyer_id == buyer.id,
-            CreatorCollectionPurchaseItem.videocircle_id.in_(circle_ids),
-        )
-    )).all())
-    remaining = [circle for circle in circles if circle.id not in purchased]
-    if len(remaining) <= 1:
-        return {"remaining": remaining, "price": 0, "savings": 0, "all_purchased": not remaining}
-
-    full_price = sum(max(0, circle.price) for circle in remaining)
-    if full_price <= 0:
-        return {"remaining": remaining, "price": 0, "savings": 0, "all_purchased": False}
-    discount = collection_discount_percent()
-    price = max(1, full_price * (100 - discount) // 100)
-    savings = full_price - price
-    return {"remaining": remaining, "price": price, "savings": savings, "all_purchased": False}
+    price = validate_collection_price(getattr(profile, "collection_price", None))
+    return {
+        "remaining": circles,
+        "price": price,
+        "savings": 0,
+        "all_purchased": False,
+        "available": True,
+        "items": [circle.id for circle in circles],
+        "repeat": False,
+    }
 
 
 async def purchase_collection(session: AsyncSession, buyer: User, author_id: int) -> tuple[CreatorCollectionPurchase, list[int], bool]:
@@ -141,21 +214,33 @@ async def purchase_collection(session: AsyncSession, buyer: User, author_id: int
     remaining = quote["remaining"]
     price = quote["price"]
     if quote["all_purchased"]:
-        existing = await session.scalar(select(CreatorCollectionPurchase).where(CreatorCollectionPurchase.buyer_id == buyer.id, CreatorCollectionPurchase.author_id == author_id).order_by(CreatorCollectionPurchase.id.desc()))
+        existing = await session.scalar(
+            select(CreatorCollectionPurchase)
+            .where(
+                CreatorCollectionPurchase.buyer_id == buyer.id,
+                CreatorCollectionPurchase.author_id == author_id,
+            )
+            .order_by(CreatorCollectionPurchase.id.desc())
+        )
         if existing:
-            ids = list((await session.scalars(select(CreatorCollectionPurchaseItem.videocircle_id).where(CreatorCollectionPurchaseItem.purchase_id == existing.id))).all())
+            ids = list((await session.scalars(
+                select(CreatorCollectionPurchaseItem.videocircle_id)
+                .where(CreatorCollectionPurchaseItem.purchase_id == existing.id)
+            )).all())
             return existing, ids, False
         raise ValueError("Все доступные кружки уже приобретены")
-    if not remaining or price <= 0:
+    if not quote["available"]:
+        raise ValueError("Автор ещё не установил цену коллекции")
+    if not remaining or price is None:
         raise ValueError("Предложение коллекции недоступно")
 
-    idempotency_key = f"collection:{buyer.id}:{author_id}:{','.join(str(item.id) for item in remaining)}"
+    idempotency_key = f"collection:{buyer.id}:{author_id}"
     existing = await session.scalar(select(CreatorCollectionPurchase).where(CreatorCollectionPurchase.idempotency_key == idempotency_key))
     if existing:
         ids = list((await session.scalars(select(CreatorCollectionPurchaseItem.videocircle_id).where(CreatorCollectionPurchaseItem.purchase_id == existing.id))).all())
         return existing, ids, False
 
-    if buyer.balance < price:
+    if price > 0 and buyer.balance < price:
         raise ValueError("Недостаточно Circles Coin")
 
     commission = platform_commission_percent()
@@ -174,15 +259,21 @@ async def purchase_collection(session: AsyncSession, buyer: User, author_id: int
     for circle in remaining:
         session.add(CreatorCollectionPurchaseItem(purchase_id=purchase.id, videocircle_id=circle.id))
 
-    await change_balance(session, buyer, -price, "collection_purchase", f"Покупка коллекции автора #{author_id}", idempotency_key=f"{idempotency_key}:buyer")
-    await change_balance(session, await session.scalar(select(User).where(User.id == author_id).with_for_update()), creator_amount, "collection_sale", f"Продажа коллекции автору #{author_id}", idempotency_key=f"{idempotency_key}:author")
+    if price > 0:
+        await change_balance(session, buyer, -price, "collection_purchase", f"Покупка коллекции автора #{author_id}", idempotency_key=f"{idempotency_key}:buyer")
+        author_user = await session.scalar(select(User).where(User.id == author_id).with_for_update())
+        if author_user:
+            await change_balance(session, author_user, creator_amount, "collection_sale", f"Продажа коллекции автору #{author_id}", idempotency_key=f"{idempotency_key}:author")
     return purchase, [circle.id for circle in remaining], True
 
 
 async def contact_quote(session: AsyncSession, buyer: User, author: User) -> int:
-    circles = await available_author_circles(session, author.id)
-    full_price = sum(max(0, circle.price) for circle in circles)
-    collection_price = max(1, full_price * (100 - collection_discount_percent()) // 100) if full_price else 0
+    profile = await session.scalar(select(CreatorProfile).where(CreatorProfile.user_id == author.id))
+    if not profile or getattr(profile, "collection_price", None) is None:
+        return contact_minimum_cc()
+    collection_price = validate_collection_price(profile.collection_price)
+    if collection_price == 0:
+        return contact_minimum_cc()
     return max(contact_minimum_cc(), collection_price * contact_collection_multiplier())
 
 

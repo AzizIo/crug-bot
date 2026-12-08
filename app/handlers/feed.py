@@ -58,7 +58,7 @@ def feed_keyboard(
     if author_id:
         rows.append([
             types.InlineKeyboardButton(text="👤 Профиль автора", callback_data=f"profile_author:{author_id}"),
-            types.InlineKeyboardButton(text="🎁 Купить коллекцию", callback_data=f"collection_buy:{author_id}"),
+            types.InlineKeyboardButton(text="🏷 Теги", callback_data=f"circle_tags:{circle_id}"),
         ])
         if allow_contact:
             rows.append([types.InlineKeyboardButton(text="🔓 Открыть контакт", callback_data=f"contact_buy:{author_id}")])
@@ -812,6 +812,20 @@ async def _refresh_card_keyboard(
             allow_contact=False,
         )
     )
+
+
+@router.callback_query(F.data.startswith("circle_tags:"))
+async def circle_tags(callback: types.CallbackQuery):
+    circle_id = int(callback.data.rsplit(":", 1)[1])
+    async with AsyncSessionLocal() as session:
+        circle = await session.scalar(select(VideoCircle).where(VideoCircle.id == circle_id))
+    if not circle:
+        await callback.answer("Кружок не найден", show_alert=True)
+        return
+    tags = [tag.strip() for tag in (circle.category or "").split(",") if tag.strip()]
+    text = "🏷 <b>Теги</b>" + (": " + ", ".join(f"#{tag}" for tag in tags) if tags else ": теги не указаны")
+    await callback.message.answer(text)
+    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("complain:"))

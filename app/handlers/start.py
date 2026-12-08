@@ -216,7 +216,7 @@ async def claim_daily(callback: types.CallbackQuery):
     await callback.answer()
 
 
-@router.message(F.text.in_({"🎁 Бонус", "Бонус"}))
+@router.message(F.text.in_({"🎁 Бонусы", "🎁 Бонус", "Бонусы", "Бонус"}))
 async def claim_daily_from_keyboard(message: types.Message, state: FSMContext):
     await _clear_feed(message, state)
     try:
@@ -236,6 +236,43 @@ async def _clear_feed(
     from app.handlers.feed import clear_feed_messages
 
     await clear_feed_messages(message, state, delete_current=delete_current)
+
+
+@router.callback_query(F.data == "ads:disable")
+async def disable_ads(callback: types.CallbackQuery):
+    async with AsyncSessionLocal() as session:
+        from app.models.user import User
+        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        if not user:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+        from app.services.retention import disable_advertising_forever
+        await disable_advertising_forever(session, user)
+        await session.commit()
+    await callback.answer("Рекламные задания отключены навсегда", show_alert=True)
+
+
+@router.callback_query(F.data.startswith("ads:check:"))
+async def check_ad_task(callback: types.CallbackQuery):
+    code = callback.data.rsplit(":", 1)[1]
+    async with AsyncSessionLocal() as session:
+        from app.models.user import User
+        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        if not user:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+        from app.services.retention import complete_advertising_task
+        try:
+            task, created = await complete_advertising_task(session, user, code)
+            await session.commit()
+        except ValueError as exc:
+            await session.rollback()
+            await callback.answer(str(exc), show_alert=True)
+            return
+    if not created:
+        await callback.answer("Награда за это задание уже получена", show_alert=True)
+        return
+    await callback.answer(f"Начислено {task.reward_amount} CC", show_alert=True)
 
 
 @router.callback_query(F.data == "referral")

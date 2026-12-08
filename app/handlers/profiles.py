@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from html import escape
 
 from aiogram import F, Router, types
@@ -7,6 +8,7 @@ from sqlalchemy import func, select
 from app.db import AsyncSessionLocal
 from app.handlers.states import CreatorProfileEdit
 from app.models.creator_profile import CreatorProfile
+from app.models.profile_support import ProfileView
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.services.marketplace import (
@@ -16,6 +18,8 @@ from app.services.marketplace import (
     get_or_create_profile,
     purchase_collection,
     purchase_contact,
+    submit_profile_for_moderation,
+    validate_collection_price,
     validate_description,
     validate_nickname,
 )
@@ -30,6 +34,7 @@ def profile_keyboard(profile: CreatorProfile, own: bool = False) -> types.Inline
             [types.InlineKeyboardButton(text="✏️ Никнейм", callback_data="profile_edit:nickname")],
             [types.InlineKeyboardButton(text="📝 Описание", callback_data="profile_edit:description")],
             [types.InlineKeyboardButton(text="📷 Фотография", callback_data="profile_edit:photo")],
+            [types.InlineKeyboardButton(text="💰 Цена коллекции", callback_data="profile_edit:collection_price")],
             [types.InlineKeyboardButton(text="🔐 Приватность", callback_data="profile_privacy")],
             [types.InlineKeyboardButton(text="🎬 Мои кружки", callback_data="profile_mycircles")],
             [types.InlineKeyboardButton(text="➕ Загрузить кружок", callback_data="publish:start")],
@@ -50,6 +55,12 @@ async def public_profile_text(profile: CreatorProfile, user: User, own: bool = F
     if profile.description:
         parts.append(escape(profile.description[:300]))
     parts.append(f"🎬 Опубликовано: <b>{count or 0}</b>")
+    if getattr(profile, "collection_price", None) is None:
+        parts.append("💰 Коллекция: <b>не установлена</b>")
+    elif profile.collection_price == 0:
+        parts.append("💰 Коллекция: <b>бесплатно</b>")
+    else:
+        parts.append(f"💰 Коллекция: <b>{profile.collection_price} CC</b>")
     if own:
         parts.append(f"💰 Заработано: <b>{stats['earned']}</b> CC")
         parts.append(f"📦 Коллекций куплено: <b>{stats['collection_sales']}</b>")
@@ -93,9 +104,15 @@ async def show_public_profile(callback: types.CallbackQuery):
             await callback.answer("Автор не найден", show_alert=True)
             return
         profile = await get_or_create_profile(session, user)
+        if profile.moderation_status != "approved":
+            await callback.answer("Профиль ещё не одобрен", show_alert=True)
+            return
         await session.commit()
         text = await public_profile_text(profile, user)
-    rows = [[types.InlineKeyboardButton(text="🎁 Купить коллекцию", callback_data=f"collection_buy:{author_id}")]]
+    rows = []
+    if profile.moderation_status == "approved" and profile.collection_price is not None:
+        price_label = "бесплатно" if profile.collection_price == 0 else f"{profile.collection_price} CC"
+        rows.append([types.InlineKeyboardButton(text=f"🎁 Купить коллекцию · {price_label}", callback_data=f"collection_confirm:{author_id}")])
     if profile.allow_contact_purchase and user.username:
         rows.append([types.InlineKeyboardButton(text="🔓 Открыть контакт", callback_data=f"contact_buy:{author_id}")])
     rows.append([types.InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu")])
@@ -115,6 +132,9 @@ async def begin_profile_edit(callback: types.CallbackQuery, state: FSMContext):
     elif field == "photo":
         await state.set_state(CreatorProfileEdit.photo)
         await callback.message.answer("Отправьте фотографию для профиля.")
+    elif field == "collection_price":
+        await state.set_state(CreatorProfileEdit.collection_price)
+        await callback.message.answer("Введите цену всей коллекции в CC. 0 — бесплатно.")
     await callback.answer()
 
 
@@ -129,6 +149,7 @@ async def edit_nickname(message: types.Message, state: FSMContext):
         user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
         profile = await get_or_create_profile(session, user)
         profile.nickname = value
+        await submit_profile_for_moderation(profile)
         await session.commit()
     await state.clear()
     await message.answer("Никнейм обновлён.")
@@ -145,6 +166,7 @@ async def edit_description(message: types.Message, state: FSMContext):
         user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
         profile = await get_or_create_profile(session, user)
         profile.description = value
+        await submit_profile_for_moderation(profile)
         await session.commit()
     await state.clear()
     await message.answer("Описание обновлено.")
@@ -156,9 +178,29 @@ async def edit_photo(message: types.Message, state: FSMContext):
         user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
         profile = await get_or_create_profile(session, user)
         profile.photo_file_id = message.photo[-1].file_id
+        await submit_profile_for_moderation(profile)
         await session.commit()
     await state.clear()
     await message.answer("Фотография профиля обновлена.")
+
+
+@router.message(CreatorProfileEdit.collection_price, F.text)
+async def edit_collection_price(message: types.Message, state: FSMContext):
+    try:
+        value = validate_collection_price(int((message.text or "").strip()))
+    except (TypeError, ValueError) as exc:
+        await message.answer(str(exc) if str(exc) else "Некорректная цена коллекции")
+        return
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
+        if not user:
+            await message.answer("Сначала откройте /start")
+            return
+        profile = await get_or_create_profile(session, user)
+        profile.collection_price = value
+        await session.commit()
+    await state.clear()
+    await message.answer("Цена коллекции обновлена: 0 — бесплатно." if value == 0 else f"Цена коллекции обновлена: {value} CC.")
 
 
 @router.callback_query(F.data == "profile_privacy")
@@ -196,6 +238,121 @@ async def privacy_toggle(callback: types.CallbackQuery):
     await privacy(callback)
 
 
+async def _next_profile_card(message: types.Message, viewer_telegram_id: int, state: FSMContext, *, new_message: bool) -> bool:
+    data = await state.get_data()
+    viewed_ids = set(data.get("profile_feed_viewed_ids", []))
+    async with AsyncSessionLocal() as session:
+        viewer = await session.scalar(select(User).where(User.telegram_id == viewer_telegram_id))
+        if not viewer:
+            return False
+        candidates = list((await session.scalars(
+            select(CreatorProfile)
+            .join(User, User.id == CreatorProfile.user_id)
+            .where(
+                CreatorProfile.user_id != viewer.id,
+                CreatorProfile.moderation_status == "approved",
+                CreatorProfile.is_hidden.is_(False),
+                User.is_blocked.is_(False),
+                ~CreatorProfile.id.in_(viewed_ids) if viewed_ids else True,
+            )
+            .order_by(CreatorProfile.updated_at.desc(), CreatorProfile.id.asc())
+            .limit(20)
+        )).all())
+        if not candidates:
+            await state.update_data(profile_feed_viewed_ids=list(viewed_ids))
+            await session.commit()
+            return False
+        profile = candidates[0]
+        count = await session.scalar(select(func.count()).select_from(VideoCircle).where(
+            VideoCircle.author_id == profile.user_id,
+            VideoCircle.status == "approved",
+            VideoCircle.is_moderated.is_(True),
+        ))
+        existing_view = await session.scalar(select(ProfileView).where(
+            ProfileView.viewer_id == viewer.id,
+            ProfileView.profile_id == profile.id,
+        ))
+        if not existing_view:
+            session.add(ProfileView(viewer_id=viewer.id, profile_id=profile.id))
+        await session.commit()
+        author = await session.scalar(select(User).where(User.id == profile.user_id))
+    viewed_ids.add(profile.id)
+    await state.update_data(profile_feed_viewed_ids=list(viewed_ids))
+
+    text = (
+        f"<b>👥 АНКЕТА АВТОРА</b>\n"
+        f"<b>{escape(profile.nickname)}</b>\n"
+        f"{escape(profile.description[:300]) if profile.description else 'Описание не указано'}\n"
+        f"🎬 Кружков: <b>{count or 0}</b>"
+    )
+    if getattr(profile, "collection_price", None) is None:
+        text += "\n💰 Коллекция: <b>недоступна</b>"
+    elif profile.collection_price == 0:
+        text += "\n💰 Коллекция: <b>бесплатно</b>"
+    else:
+        text += f"\n💰 Коллекция: <b>{profile.collection_price} CC</b>"
+
+    rows = [[
+        types.InlineKeyboardButton(text="👤 Профиль", callback_data=f"profile_author:{profile.user_id}"),
+        types.InlineKeyboardButton(text="🎁 Коллекция", callback_data=f"collection_confirm:{profile.user_id}"),
+    ], [
+        types.InlineKeyboardButton(text="Следующая анкета ▶️", callback_data="profile_feed:next"),
+        types.InlineKeyboardButton(text="🚫 Жалоба", callback_data=f"profile_complain:{profile.id}"),
+    ], [types.InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu")]]
+    keyboard = types.InlineKeyboardMarkup(inline_keyboard=rows)
+    if profile.photo_file_id:
+        await message.answer_photo(profile.photo_file_id, caption=text, reply_markup=keyboard)
+    else:
+        await message.answer(text, reply_markup=keyboard)
+    return True
+
+
+@router.message(F.text.in_({"👥 Смотреть анкеты", "Смотреть анкеты"}))
+async def show_profile_feed(message: types.Message, state: FSMContext):
+    await state.update_data(profile_feed_viewed_ids=[])
+    shown = await _next_profile_card(message, message.from_user.id, state, new_message=True)
+    if not shown:
+        await message.answer("Пока нет доступных одобренных анкет.")
+
+
+@router.callback_query(F.data == "profile_feed:next")
+async def next_profile_feed(callback: types.CallbackQuery, state: FSMContext):
+    shown = await _next_profile_card(callback.message, callback.from_user.id, state, new_message=True)
+    if not shown:
+        await callback.answer("Анкеты закончились", show_alert=True)
+    else:
+        await callback.answer()
+
+
+@router.callback_query(F.data.startswith("collection_confirm:"))
+async def confirm_collection(callback: types.CallbackQuery):
+    author_id = int(callback.data.rsplit(":", 1)[1])
+    async with AsyncSessionLocal() as session:
+        buyer = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        try:
+            quote = await collection_quote(session, buyer, author_id)
+        except (ValueError, AttributeError) as exc:
+            await callback.answer(str(exc), show_alert=True)
+            return
+    if not quote["available"]:
+        await callback.answer("Коллекция ещё недоступна", show_alert=True)
+        return
+    if quote["repeat"]:
+        await callback.answer("Коллекция уже приобретена", show_alert=True)
+        return
+    price = quote["price"]
+    price_text = "бесплатно" if price == 0 else f"<b>{price} CC</b>"
+    keyboard = types.InlineKeyboardMarkup(inline_keyboard=[
+        [types.InlineKeyboardButton(text="✅ Подтвердить покупку", callback_data=f"collection_buy:{author_id}")],
+        [types.InlineKeyboardButton(text="Отмена", callback_data=f"profile_author:{author_id}")],
+    ])
+    await callback.message.answer(
+        f"<b>Подтверждение покупки коллекции</b>\nКружков: <b>{len(quote['items'])}</b>\nЦена: {price_text}",
+        reply_markup=keyboard,
+    )
+    await callback.answer()
+
+
 @router.callback_query(F.data.startswith("collection_buy:"))
 async def buy_collection(callback: types.CallbackQuery):
     author_id = int(callback.data.rsplit(":", 1)[1])
@@ -206,8 +363,11 @@ async def buy_collection(callback: types.CallbackQuery):
             return
         try:
             quote = await collection_quote(session, buyer, author_id)
-            if quote["price"] <= 0:
-                await callback.answer("Коллекция недоступна или уже приобретена", show_alert=True)
+            if not quote["available"]:
+                await callback.answer("Коллекция недоступна", show_alert=True)
+                return
+            if quote["repeat"]:
+                await callback.answer("Коллекция уже приобретена", show_alert=True)
                 return
             purchase, ids, created = await purchase_collection(session, buyer, author_id)
             await session.commit()
@@ -220,6 +380,24 @@ async def buy_collection(callback: types.CallbackQuery):
         f"Потрачено: <b>{purchase.amount}</b> CC\nНовый баланс: <b>{buyer.balance}</b> CC"
     )
     await callback.answer("Покупка завершена")
+
+
+@router.callback_query(F.data.startswith("profile_complain:"))
+async def complain_profile(callback: types.CallbackQuery):
+    profile_id = int(callback.data.rsplit(":", 1)[1])
+    async with AsyncSessionLocal() as session:
+        complainer = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        if not complainer:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+        profile = await session.scalar(select(CreatorProfile).where(CreatorProfile.id == profile_id))
+        if not profile:
+            await callback.answer("Анкета не найдена", show_alert=True)
+            return
+        from app.models.profile_support import ProfileComplaint
+        session.add(ProfileComplaint(complainer_id=complainer.id, profile_id=profile.id, reason="other"))
+        await session.commit()
+    await callback.answer("Жалоба отправлена", show_alert=True)
 
 
 @router.callback_query(F.data.startswith("contact_buy:"))

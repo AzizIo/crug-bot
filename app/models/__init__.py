@@ -13,10 +13,18 @@ from .admin_action_log import AdminActionLog
 from .creator_profile import CreatorProfile
 from .creator_collection_purchase import CreatorCollectionPurchase, CreatorCollectionPurchaseItem
 from .creator_contact_purchase import CreatorContactPurchase
+from .profile_support import (
+    ProfileModerationDecision,
+    ProfileView,
+    ProfileComplaint,
+    AdvertisingTask,
+    AdvertisingTaskCompletion,
+)
 
 __all__ = [
     "Base", "User", "VideoCircle", "Transaction", "PremiumSubscription",
     "Complaint", "Rating", "ViewRecord", "Payment", "SponsorChannel",
     "VideoCirclePurchase", "AdminActionLog", "CreatorProfile",
     "CreatorCollectionPurchase", "CreatorCollectionPurchaseItem", "CreatorContactPurchase",
+    "ProfileModerationDecision", "ProfileView", "ProfileComplaint", "AdvertisingTask", "AdvertisingTaskCompletion",
 ]

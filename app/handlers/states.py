@@ -44,3 +44,8 @@ class CreatorProfileEdit(StatesGroup):
     nickname = State()
     description = State()
     photo = State()
+    collection_price = State()
+
+
+class ProfileFeed(StatesGroup):
+    browsing = State()

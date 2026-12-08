@@ -25,6 +25,28 @@ MIN_BALANCE = -(2**63)
 DEFAULT_FEED_VIEW_COST_CC = 1
 
 
+def configured_first_purchase_bonus() -> dict:
+    raw_enabled = os.getenv("FIRST_PURCHASE_BONUS_ENABLED", "false").lower() in {"1", "true", "yes", "on"}
+    try:
+        percent = int(os.getenv("FIRST_PURCHASE_BONUS_PERCENT", "100"))
+        hours = int(os.getenv("FIRST_PURCHASE_BONUS_HOURS", "24"))
+    except ValueError as exc:
+        raise ValueError("Некорректная настройка бонуса первой покупки") from exc
+    if percent < 0 or percent > 1000 or hours < 1 or hours > 720:
+        raise ValueError("Некорректная настройка бонуса первой покупки")
+    return {"enabled": raw_enabled, "percent": percent, "hours": hours}
+
+
+def first_purchase_bonus_preview(base_amount: int) -> dict:
+    if not isinstance(base_amount, int) or isinstance(base_amount, bool) or base_amount < 0:
+        raise ValueError("Некорректная сумма покупки")
+    config = configured_first_purchase_bonus()
+    if not config["enabled"]:
+        return {"enabled": False, "bonus": 0, "total": base_amount, "hours": config["hours"]}
+    bonus = base_amount * config["percent"] // 100
+    return {"enabled": True, "bonus": bonus, "total": base_amount + bonus, "hours": config["hours"]}
+
+
 def _utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
@@ -196,6 +218,12 @@ async def apply_stars_pack_payment(
         f"Покупка {pack[1]} Circles Coin за Telegram Stars",
         idempotency_key=f"stars-pack:{charge_id}",
     )
+    await apply_first_purchase_bonus(
+        session,
+        user,
+        pack[1],
+        f"stars-pack-first:{charge_id}",
+    )
     return payment, True
 
 
@@ -360,6 +388,44 @@ async def has_videocircle_access(
             )
         )
     )
+
+
+async def apply_first_purchase_bonus(
+    session: AsyncSession,
+    user: User,
+    base_amount: int,
+    idempotency_key: str,
+) -> dict:
+    preview = first_purchase_bonus_preview(base_amount)
+    if not preview["enabled"] or preview["bonus"] <= 0:
+        return preview
+
+    existing = await session.scalar(
+        select(Transaction).where(Transaction.idempotency_key == f"{idempotency_key}:bonus")
+    )
+    if existing:
+        return {**preview, "applied": False, "bonus": existing.amount}
+
+    charge_id = idempotency_key.removeprefix("stars-pack-first:")
+    previous = await session.scalar(
+        select(Payment.id).where(
+            Payment.user_id == user.id,
+            Payment.status == "completed",
+            Payment.telegram_charge_id != charge_id,
+        ).limit(1)
+    )
+    if previous:
+        return {**preview, "enabled": False, "applied": False, "bonus": 0, "total": base_amount}
+
+    await change_balance(
+        session,
+        user,
+        preview["bonus"],
+        "first_purchase_bonus",
+        "Бонус за первую покупку",
+        idempotency_key=f"{idempotency_key}:bonus",
+    )
+    return {**preview, "applied": True}
 
 
 async def refund_payment(

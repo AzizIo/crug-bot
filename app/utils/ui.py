@@ -47,14 +47,16 @@ def main_menu(is_premium: bool = False) -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text="🎲 Смотреть кружки", style=ButtonStyle.PRIMARY)],
+            [KeyboardButton(text="👥 Смотреть анкеты", style=ButtonStyle.PRIMARY)],
             [
                 KeyboardButton(text="👤 Мой профиль", style=ButtonStyle.PRIMARY),
                 KeyboardButton(text="➕ Загрузить кружок", style=ButtonStyle.SUCCESS),
             ],
             [
                 KeyboardButton(text="💰 Баланс", style=ButtonStyle.SUCCESS),
-                KeyboardButton(text=premium_label, style=ButtonStyle.SUCCESS, icon_custom_emoji_id=emoji_id or None),
+                KeyboardButton(text="🎁 Бонусы", style=ButtonStyle.SUCCESS),
             ],
+            [KeyboardButton(text=premium_label, style=ButtonStyle.SUCCESS, icon_custom_emoji_id=emoji_id or None)],
         ],
         resize_keyboard=True,
         is_persistent=True,

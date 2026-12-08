@@ -44,6 +44,7 @@ from app.models.payment import Payment
 from app.models.sponsor import SponsorChannel
 from app.models.transaction import Transaction
 from app.models.user import User
+from app.models.creator_profile import CreatorProfile
 from app.models.videocircle import VideoCircle
 from app.models.videocircle_purchase import VideoCirclePurchase
 from app.services.economy import MAX_BALANCE, change_balance
@@ -487,6 +488,27 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
     if data.startswith("admin:toggle_block:"):
         await state.clear()
         await _toggle_admin_user_block(callback, data.rsplit(":", 1)[1])
+        return
+    if data.startswith("admin:profile:"):
+        parts = data.split(":")
+        if len(parts) != 4:
+            await callback.answer("Некорректная команда профиля", show_alert=True)
+            return
+        action, profile_id_text = parts[2], parts[3]
+        if not profile_id_text.isdigit() or action not in {"approve", "reject", "suspend", "pending"}:
+            await callback.answer("Некорректный статус профиля", show_alert=True)
+            return
+        status = {"approve": "approved", "reject": "rejected", "suspend": "suspended", "pending": "pending"}[action]
+        async with AsyncSessionLocal() as session:
+            actor = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+            profile = await session.scalar(select(CreatorProfile).where(CreatorProfile.id == int(profile_id_text)))
+            if not actor or actor.role != "admin" or not profile:
+                await callback.answer("Нет доступа", show_alert=True)
+                return
+            from app.services.marketplace import set_profile_moderation
+            await set_profile_moderation(session, profile, status, actor_id=actor.id)
+            await session.commit()
+        await callback.answer("Статус профиля обновлён")
         return
     if data.startswith("admin:balance_add:") or data.startswith("admin:balance_remove:"):
         target_user_id = data.rsplit(":", 1)[1]

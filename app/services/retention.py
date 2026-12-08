@@ -1,0 +1,48 @@
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.profile_support import AdvertisingTask, AdvertisingTaskCompletion
+from app.models.user import User
+from app.services.economy import change_balance
+
+
+async def complete_advertising_task(session: AsyncSession, user: User, task_code: str) -> tuple[AdvertisingTask, bool]:
+    task = await session.scalar(
+        select(AdvertisingTask).where(
+            AdvertisingTask.code == task_code,
+            AdvertisingTask.is_active.is_(True),
+        ).with_for_update()
+    )
+    if not task:
+        raise ValueError("Задание недоступно")
+
+    idempotency_key = f"advertising-task:{user.id}:{task.code}"
+    existing = await session.scalar(
+        select(AdvertisingTaskCompletion).where(
+            AdvertisingTaskCompletion.idempotency_key == idempotency_key
+        )
+    )
+    if existing:
+        return task, False
+
+    session.add(AdvertisingTaskCompletion(
+        user_id=user.id,
+        task_id=task.id,
+        idempotency_key=idempotency_key,
+    ))
+    await session.flush()
+    if task.reward_kind == "cc" and task.reward_amount > 0:
+        await change_balance(
+            session,
+            user,
+            task.reward_amount,
+            "advertising_task",
+            f"Награда за задание #{task.code}",
+            idempotency_key=idempotency_key,
+        )
+    return task, True
+
+
+async def disable_advertising_forever(session: AsyncSession, user: User) -> None:
+    user.disable_ads = True
+    await session.flush()
