@@ -72,10 +72,11 @@ jobs:
       - name: Run real PostgreSQL integration checks
         run: pytest -q tests/integration
 
-      - name: Verify downgrade and re-upgrade of currency migration 0008
+      - name: Verify downgrade and re-upgrade of migration heads
         run: |
           alembic downgrade 0007_feed_random_key
           alembic upgrade head
+          test "$(alembic current | awk '{print $1}')" = "0009_merge_currency_marketplace"
 
       - name: Run complete test suite
         run: pytest -q
