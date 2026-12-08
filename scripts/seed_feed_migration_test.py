@@ -60,7 +60,7 @@ async def seed(database_url: str, rows: int) -> None:
                     "telegram_id, username, full_name, is_premium, premium_until, "
                     "balance, xp, level, daily_streak, last_daily_at, referrer_id, role, is_blocked"
                     ") VALUES ("
-                    ":telegram_id, 'migration-benchmark', 'Migration benchmark author', "
+                    ":telegram_id, 'migration-benchmark', '.', "
                     "false, NULL, 0, 0, 1, 0, NULL, NULL, 'user', false"
                     ") RETURNING id"
                 ),
