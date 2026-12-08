@@ -11,6 +11,10 @@ from aiogram.types import (
 
 LOGO = "🎬"
 NAME = "Circle Nova"
+FEED_BUTTON_TEXT = "🎲 Смотреть кружки"
+BALANCE_BUTTON_TEXT = "💰 Баланс"
+
+
 def premium_button(text: str, callback_data: str) -> InlineKeyboardButton:
     emoji_id = os.getenv("PREMIUM_EMOJI_ID", "").strip()
     return InlineKeyboardButton(
@@ -46,14 +50,14 @@ def main_menu(is_premium: bool = False) -> ReplyKeyboardMarkup:
         premium_label = f"💎 {premium_label}"
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="🎲 Смотреть кружки", style=ButtonStyle.PRIMARY)],
+            [KeyboardButton(text=FEED_BUTTON_TEXT, style=ButtonStyle.PRIMARY)],
             [KeyboardButton(text="👥 Смотреть анкеты", style=ButtonStyle.PRIMARY)],
             [
                 KeyboardButton(text="👤 Мой профиль", style=ButtonStyle.PRIMARY),
                 KeyboardButton(text="➕ Загрузить кружок", style=ButtonStyle.SUCCESS),
             ],
             [
-                KeyboardButton(text="💰 Баланс", style=ButtonStyle.SUCCESS),
+                KeyboardButton(text=BALANCE_BUTTON_TEXT, style=ButtonStyle.SUCCESS),
                 KeyboardButton(text="🎁 Бонусы", style=ButtonStyle.SUCCESS),
             ],
             [KeyboardButton(text=premium_label, style=ButtonStyle.SUCCESS, icon_custom_emoji_id=emoji_id or None)],
