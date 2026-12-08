@@ -29,23 +29,14 @@ from app.services.sponsors import (
 
 _PUBLISH_NAVIGATION_LABELS = {
     "Смотреть кружки",
+    "🎲 Смотреть кружки",
+    "Мой профиль",
+    "👤 Мой профиль",
+    "Загрузить кружок",
+    "➕ Загрузить кружок",
+    "Баланс",
+    "💰 Баланс",
     "👀 Смотреть кружки",
-    "Профиль",
-    "👤 Профиль",
-    "Premium",
-    "Premium активен",
-    "💎 Premium",
-    "💎 Premium активен",
-    "Избранное",
-    "⭐ Избранное",
-    "Публикация",
-    "📹 Публикация",
-    "➕ Публикация",
-    "Бонус",
-    "🎁 Бонус",
-    "Ещё",
-    "✨ Ещё",
-    "☰ Ещё",
 }
 
 
@@ -93,8 +84,8 @@ class PublishNavigationMiddleware(BaseMiddleware):
             return text.startswith("/") or text in _PUBLISH_NAVIGATION_LABELS
         if isinstance(event, CallbackQuery):
             data = event.data or ""
-            return data == "menu" or data == "more" or data.startswith(
-                ("feed:", "profile", "favorites")
+            return data == "menu" or data.startswith(
+                ("feed:", "profile", "collection_buy:", "contact_buy:")
             )
         return False
 

@@ -298,11 +298,25 @@ async def has_videocircle_access(
         return False
     if not circle.is_paid or user.id == circle.author_id or premium_is_active(user):
         return True
+
+    individual = await session.scalar(
+        select(VideoCirclePurchase).where(
+            VideoCirclePurchase.buyer_id == user.id,
+            VideoCirclePurchase.videocircle_id == circle.id,
+        )
+    )
+    if individual:
+        return True
+
+    from app.models.creator_collection_purchase import CreatorCollectionPurchase, CreatorCollectionPurchaseItem
+
     return bool(
         await session.scalar(
-            select(VideoCirclePurchase).where(
-                VideoCirclePurchase.buyer_id == user.id,
-                VideoCirclePurchase.videocircle_id == circle.id,
+            select(CreatorCollectionPurchaseItem.id)
+            .join(CreatorCollectionPurchase, CreatorCollectionPurchase.id == CreatorCollectionPurchaseItem.purchase_id)
+            .where(
+                CreatorCollectionPurchase.buyer_id == user.id,
+                CreatorCollectionPurchaseItem.videocircle_id == circle.id,
             )
         )
     )

@@ -125,7 +125,7 @@ class FeedRenderSession:
 
 class NavigationDatabase:
     def __init__(self, circles):
-        self.viewer = SimpleNamespace(id=12, telegram_id=123, is_premium=False)
+        self.viewer = SimpleNamespace(id=12, telegram_id=123, is_premium=False, balance=1, xp=0, level=1)
         self.author = SimpleNamespace(id=90, balance=0, xp=0, level=1)
         self.circles = circles
         self.viewed = set()
@@ -219,6 +219,12 @@ class NavigationSession:
             self.database.lock.release()
             self.locked = False
 
+    def add(self, item):
+        return None
+
+    async def flush(self):
+        return None
+
 
 def _navigation_circle(circle_id, *, author_id=90):
     return SimpleNamespace(
@@ -261,7 +267,7 @@ class PurchaseSession:
         self.rolled_back = True
 
 
-def test_search_feed_filters_approved_content_and_uses_single_sql_candidate():
+def test_removed_search_mode_is_rejected():
     session = QuerySession(total=3)
 
     circle, total, index = asyncio.run(
@@ -270,105 +276,20 @@ def test_search_feed_filters_approved_content_and_uses_single_sql_candidate():
             "search",
             user_id=12,
             index=4,
-            search_query="winter",
         )
     )
 
-    assert circle is session.circle
-    assert (total, index) == (1, 4)
-    content_query = session.statements[0]
-    assert "videocircles.status = 'approved'" in content_query
-    assert "videocircles.is_moderated IS true" in content_query
-    assert "users.is_blocked IS true" in content_query
-    assert "videocircles.title ILIKE" in content_query
-    assert "videocircles.description ILIKE" in content_query
-    assert "LIMIT 1" in content_query
-    assert "OFFSET" not in content_query
+    assert circle is None
+    assert (total, index) == (0, 0)
+    assert session.statements == []
 
 
-def test_category_feed_filters_category_and_excludes_unmoderated_items():
+def test_removed_popular_mode_is_rejected():
     session = QuerySession()
-
-    asyncio.run(_get_feed(session, "category_animals", index=2))
-
-    content_query = session.statements[0]
-    assert "videocircles.category = 'Животные'" in content_query
-    assert "videocircles.status = 'approved'" in content_query
-    assert "videocircles.is_moderated IS true" in content_query
-    assert "LIMIT 1" in content_query
-    assert "OFFSET" not in content_query
-
-
-def test_popular_feed_orders_in_database_and_keeps_navigation_modes():
-    session = QuerySession()
-
-    asyncio.run(_get_feed(session, "popular", index=0))
-    query = session.statements[0]
-    assert (
-        "ORDER BY videocircles.views DESC, videocircles.likes DESC, "
-        "videocircles.id DESC"
-    ) in query
-
-    callbacks = [
-        button.callback_data
-        for row in feed_keyboard(7, 0, mode="category_animals").inline_keyboard
-        for button in row
-    ]
-    assert "feed:next:0:category_animals" in callbacks
-    assert "feed:search" not in callbacks
-    assert "feed:categories" not in callbacks
-    assert all(len(value.encode("utf-8")) <= 64 for value in callbacks)
-
-
-def test_random_feed_uses_indexed_random_key_and_excludes_ineligible_content(monkeypatch):
-    session = QuerySession()
-    values = iter([0.5, 0.25])
-    monkeypatch.setattr("app.handlers.feed.random.random", lambda: next(values))
-
-    circle, total, index = asyncio.run(
-        _get_feed(
-            session,
-            "new",
-            user_id=12,
-            exclude_ids=[7, 8],
-        )
-    )
-
-    assert circle is session.circle
-    assert (total, index) == (1, 0)
-    query = session.statements[0]
-    assert "videocircles.status = 'approved'" in query
-    assert "videocircles.is_moderated IS true" in query
-    assert "users.is_blocked IS true" in query
-    assert "videocircles.author_id != 12" in query
-    assert "view_records.user_id = 12" in query
-    assert "videocircles.id NOT IN (7, 8)" in query
-    assert "videocircles.random_key >= 0.25" in query
-    assert "ORDER BY videocircles.random_key, videocircles.id" in query
-    assert "ORDER BY random()" not in query
-    assert "LIMIT 1" in query
-
-
-def test_popular_feed_excludes_history_without_losing_popularity_sort():
-    session = QuerySession()
-
-    asyncio.run(
-        _get_feed(
-            session,
-            "popular",
-            user_id=12,
-            exclude_ids=[7],
-        )
-    )
-
-    query = session.statements[0]
-    assert "view_records.user_id = 12" in query
-    assert "videocircles.author_id != 12" in query
-    assert "videocircles.id NOT IN (7)" in query
-    assert (
-        "ORDER BY videocircles.views DESC, videocircles.likes DESC, "
-        "videocircles.id DESC"
-    ) in query
+    circle, total, index = asyncio.run(_get_feed(session, "popular", 12, exclude_ids=[7]))
+    assert circle is None
+    assert (total, index) == (0, 0)
+    assert session.statements == []
 
 
 def test_random_feed_empty_query_returns_none_and_explicit_refresh_bypasses_history(
@@ -560,17 +481,17 @@ def test_random_and_fresh_popularity_boosts_are_bounded(monkeypatch):
     assert "ORDER BY videocircles.created_at DESC" in fresh_session.query
 
 
-def test_exhausted_feed_offers_an_explicit_refresh_without_clearing_history():
+def test_exhausted_feed_offers_random_refresh_without_clearing_history():
     callbacks = [
         button.callback_data
-        for row in _feed_exhausted_keyboard("popular").inline_keyboard
+        for row in _feed_exhausted_keyboard("new").inline_keyboard
         for button in row
     ]
-    assert "feed:refresh:popular" in callbacks
-    assert "feed:popular" in callbacks
+    assert "feed:refresh:new" in callbacks
+    assert "feed:popular" not in callbacks
 
 
-def test_favorite_open_uses_the_selected_publication_not_first_unseen(monkeypatch):
+def test_removed_favorite_mode_is_not_rendered(monkeypatch):
     from app.handlers import feed as feed_handlers
 
     database = NavigationDatabase([
@@ -578,32 +499,19 @@ def test_favorite_open_uses_the_selected_publication_not_first_unseen(monkeypatc
         _navigation_circle(11),
     ])
     monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", database.session)
+    monkeypatch.setattr("app.handlers.feed.random.random", lambda: 0.5)
     state = FakeState()
     message = FakeMessage()
 
-    async def record_unique_view(_session, _user, circle):
-        database.viewed.add(circle.id)
-        database.view_insert_count += 1
-        return True
+    asyncio.run(show_feed_from_keyboard(message, state))
 
-    monkeypatch.setattr(feed_handlers, "_record_unique_view", record_unique_view)
+    assert message.video_notes[-1]["video_note"] == "file-10"
 
-    shown = asyncio.run(
-        _render_feed(
-            message,
-            123,
-            "favorites",
-            0,
-            state=state,
-            reset_session=True,
-            requested_circle_id=11,
-        )
-    )
-
-    assert shown
-    assert message.video_notes[-1]["video_note"] == "file-11"
-    assert state.data["feed_sequence"] == [11]
-    assert state.data["feed_cursor"] == 0
+    assert "feed:favorites" not in [
+        button.callback_data
+        for row in message.video_notes[-1]["reply_markup"].inline_keyboard
+        for button in row
+    ]
 
 
 def test_random_selection_has_no_duplicate_session_ids_and_navigation_returns_history(

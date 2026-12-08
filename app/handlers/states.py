@@ -38,3 +38,9 @@ class AdminCircleRejectReason(StatesGroup):
 
 class AdminCircleDeleteConfirmation(StatesGroup):
     waiting_for_confirmation = State()
+
+
+class CreatorProfileEdit(StatesGroup):
+    nickname = State()
+    description = State()
+    photo = State()

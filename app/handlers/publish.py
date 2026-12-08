@@ -7,6 +7,7 @@ from app.handlers.states import PublishCircle, PublishCustomPrice
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.utils.ui import back_menu
+from app.services.marketplace import get_or_create_profile
 
 router = Router(name="publish")
 
@@ -130,7 +131,7 @@ async def publish_start(callback: types.CallbackQuery, state: FSMContext):
     await callback.answer()
 
 
-@router.message(F.text.in_({"➕ Публикация", "📹 Публикация", "Публикация"}))
+@router.message(F.text.in_({"➕ Загрузить кружок", "Публикация", "📹 Публикация"}))
 async def publish_from_keyboard(message: types.Message, state: FSMContext):
     from app.handlers.feed import clear_feed_messages
 
@@ -250,6 +251,7 @@ async def receive_video(message: types.Message, state: FSMContext):
             await state.clear()
             await message.answer("Сначала откройте /start")
             return
+        await get_or_create_profile(session, user)
         circle = VideoCircle(
             author_id=user.id,
             file_id=message.video_note.file_id,

@@ -19,15 +19,15 @@ def test_main_menu_has_premium_button(monkeypatch):
     keyboard = main_menu(is_premium=True)
     buttons = [button for row in keyboard.keyboard for button in row]
     labels = [button.text for button in buttons]
-    assert "👀 Смотреть кружки" in labels
+    assert "🎲 Смотреть кружки" in labels
     assert "💎 Premium активен" in labels
     premium = next(button for button in buttons if button.text == "💎 Premium активен")
     assert premium.style == ButtonStyle.SUCCESS
     assert premium.icon_custom_emoji_id is None
-    assert len(keyboard.keyboard) == 4
+    assert len(keyboard.keyboard) == 3
 
 
-def test_more_menu_exposes_secondary_actions():
+def test_more_menu_does_not_expose_removed_sections():
     from app.utils.ui import more_menu
 
     keyboard = more_menu()
@@ -36,8 +36,7 @@ def test_more_menu_exposes_secondary_actions():
         for row in keyboard.inline_keyboard
         for button in row
     ]
-    assert {"feed:popular", "referral", "menu"} <= set(callbacks)
-    assert "categories" not in callbacks
+    assert "feed:popular" not in callbacks
 
 
 def test_premium_button_uses_configured_emoji(monkeypatch):
@@ -57,13 +56,13 @@ def test_premium_button_uses_configured_emoji(monkeypatch):
 def test_feed_keyboard_preserves_mode_within_telegram_limit():
     from app.handlers.feed import feed_keyboard
 
-    keyboard = feed_keyboard(987654321, 99, mode="popular")
+    keyboard = feed_keyboard(987654321, 99, mode="new")
     callbacks = [
         button.callback_data
         for row in keyboard.inline_keyboard
         for button in row
     ]
-    assert "feed:next:99:popular" in callbacks
+    assert "feed:next:99:new" in callbacks
     assert all(len(callback.encode("utf-8")) <= 64 for callback in callbacks)
 
 
@@ -100,7 +99,6 @@ def test_feed_card_sends_only_video_note_and_inline_controls():
             circle,
             index=0,
             total=1,
-            favorite=False,
             mode="new",
             state=State(),
         )
@@ -207,7 +205,7 @@ def test_premiumized_feed_keyboard_never_has_empty_button_text():
         for button in row
     ]
     assert all(button.text.strip() for button in buttons)
-    assert updated.inline_keyboard[3][0].text == "Назад"
+    assert updated.inline_keyboard[-1][0].text == "Меню"
 
 
 def test_premium_emoji_middleware_falls_back_when_telegram_rejects_custom_emoji():

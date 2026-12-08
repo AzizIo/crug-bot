@@ -44,22 +44,14 @@ def main_menu(is_premium: bool = False) -> ReplyKeyboardMarkup:
         premium_label = f"💎 {premium_label}"
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="👀 Смотреть кружки", style=ButtonStyle.PRIMARY)],
+            [KeyboardButton(text="🎲 Смотреть кружки", style=ButtonStyle.PRIMARY)],
             [
-                KeyboardButton(text="👤 Профиль", style=ButtonStyle.PRIMARY),
-                KeyboardButton(
-                    text=premium_label,
-                    style=ButtonStyle.SUCCESS,
-                    icon_custom_emoji_id=emoji_id or None,
-                ),
+                KeyboardButton(text="👤 Мой профиль", style=ButtonStyle.PRIMARY),
+                KeyboardButton(text="➕ Загрузить кружок", style=ButtonStyle.SUCCESS),
             ],
             [
-                KeyboardButton(text="⭐ Избранное"),
-                KeyboardButton(text="📹 Публикация", style=ButtonStyle.SUCCESS),
-            ],
-            [
-                KeyboardButton(text="🎁 Бонус", style=ButtonStyle.SUCCESS),
-                KeyboardButton(text="✨ Ещё"),
+                KeyboardButton(text="💰 Баланс", style=ButtonStyle.SUCCESS),
+                KeyboardButton(text=premium_label, style=ButtonStyle.SUCCESS, icon_custom_emoji_id=emoji_id or None),
             ],
         ],
         resize_keyboard=True,
@@ -70,7 +62,6 @@ def main_menu(is_premium: bool = False) -> ReplyKeyboardMarkup:
 
 def more_menu() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🔥  Популярное", callback_data="feed:popular", style=ButtonStyle.PRIMARY)],
         [InlineKeyboardButton(text="🔗  Пригласить друга", callback_data="referral")],
         [InlineKeyboardButton(text="⌂  Главное меню", callback_data="menu")],
     ])

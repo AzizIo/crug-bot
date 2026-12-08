@@ -13,7 +13,7 @@ from app.services.sponsors import (
     check_sponsor_membership,
     sponsor_keyboard,
 )
-from app.utils.ui import LOGO, NAME, back_menu, main_menu, more_menu
+from app.utils.ui import LOGO, NAME, back_menu, main_menu
 
 router = Router(name="start")
 
@@ -124,25 +124,13 @@ async def open_menu(callback: types.CallbackQuery, state: FSMContext):
 
 
 @router.callback_query(F.data == "more")
-async def open_more(callback: types.CallbackQuery):
-    await callback.message.edit_text(
-        "<b>✨ ЕЩЁ В CIRCLE NOVA</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
-        "Подборки, категории и приглашения — выберите нужный раздел:",
-        reply_markup=more_menu(),
-    )
-    await callback.answer()
+async def removed_more_callback(callback: types.CallbackQuery):
+    await callback.answer("Дополнительный раздел удалён", show_alert=True)
 
 
 @router.message(F.text.in_({"☰ Ещё", "✨ Ещё", "Ещё"}))
-async def open_more_from_keyboard(message: types.Message, state: FSMContext):
-    await _clear_feed(message, state)
-    await message.answer(
-        "<b>✨ ЕЩЁ В CIRCLE NOVA</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
-        "Подборки, категории и приглашения — выберите нужный раздел:",
-        reply_markup=more_menu(),
-    )
+async def removed_more_message(message: types.Message):
+    await message.answer("Дополнительный раздел удалён")
 
 
 async def _profile_text(telegram_id: int) -> str | None:
@@ -178,13 +166,8 @@ async def _profile_text(telegram_id: int) -> str | None:
 
 
 @router.callback_query(F.data == "profile")
-async def profile(callback: types.CallbackQuery):
-    text = await _profile_text(callback.from_user.id)
-    if text is None:
-        await callback.answer("Сначала откройте /start", show_alert=True)
-        return
-    await callback.message.edit_text(text, reply_markup=back_menu())
-    await callback.answer()
+async def removed_profile_callback(callback: types.CallbackQuery):
+    await callback.answer("Профиль доступен в разделе «Мой профиль»", show_alert=True)
 
 
 @router.message(F.text.in_({"👤 Профиль", "Профиль"}))
