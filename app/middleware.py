@@ -16,6 +16,7 @@ from app.handlers.states import (
     AdminCircleRejectReason,
     AdminSponsor,
     AdminUserSearch,
+    CreatorProfileEdit,
     PublishCircle,
     PublishCustomPrice,
 )
@@ -54,6 +55,14 @@ class PublishNavigationMiddleware(BaseMiddleware):
             and self._is_navigation(event)
         ) or (
             active_state == PublishCustomPrice.waiting_for_price.state
+            and self._is_navigation(event)
+        ) or (
+            active_state in {
+                CreatorProfileEdit.nickname.state,
+                CreatorProfileEdit.description.state,
+                CreatorProfileEdit.photo.state,
+                CreatorProfileEdit.collection_price.state,
+            }
             and self._is_navigation(event)
         ) or (
             active_state == AdminBulkAddCircles.waiting_for_video.state

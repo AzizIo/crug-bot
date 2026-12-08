@@ -1,4 +1,6 @@
 
+from html import escape
+
 from aiogram import F, Router, types
 from aiogram.fsm.context import FSMContext
 from aiogram.enums import ButtonStyle
@@ -8,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db import AsyncSessionLocal
 from app.models.payment import Payment
+from app.models.transaction import Transaction
 from app.models.user import User
 from app.services.economy import (
     STAR_PACKS,
@@ -15,9 +18,10 @@ from app.services.economy import (
     apply_stars_pack_payment,
     refund_payment,
 )
-from app.utils.ui import premium_button
+from app.utils.ui import BALANCE_BUTTON_TEXT, format_number, premium_button
 
 router = Router(name="premium")
+BALANCE_BUTTON_LABELS = {BALANCE_BUTTON_TEXT, "Баланс"}
 
 
 def _premium_text() -> str:
@@ -109,8 +113,83 @@ def _coins_keyboard() -> types.InlineKeyboardMarkup:
             ]
             for pack_id in STAR_PACKS
         ]
-        + [[types.InlineKeyboardButton(text="◀️ Premium", callback_data="premium")]]
+        + [
+            [types.InlineKeyboardButton(text="💰 Баланс", callback_data="balance")],
+            [types.InlineKeyboardButton(text="◀️ Premium", callback_data="premium")],
+        ]
     )
+
+
+def _balance_keyboard() -> types.InlineKeyboardMarkup:
+    return types.InlineKeyboardMarkup(inline_keyboard=[
+        [types.InlineKeyboardButton(text="💰 Купить Circles Coin", callback_data="coins")],
+        [types.InlineKeyboardButton(text="🎁 Ежедневный бонус", callback_data="daily")],
+        [types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")],
+    ])
+
+
+async def _load_balance(telegram_id: int):
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(
+            select(User).where(User.telegram_id == telegram_id)
+        )
+        if not user:
+            return None, []
+        transactions = list((await session.scalars(
+            select(Transaction)
+            .where(Transaction.user_id == user.id)
+            .order_by(Transaction.created_at.desc(), Transaction.id.desc())
+            .limit(5)
+        )).all())
+        return user.balance, transactions
+
+
+def _balance_text(balance: int, transactions: list[Transaction]) -> str:
+    lines = [
+        "<b>💰 МОЙ БАЛАНС</b>",
+        "━━━━━━━━━━━━━━━━━━",
+        f"\n<b>{format_number(balance)} Circles Coin</b>",
+    ]
+    if transactions:
+        lines.extend(["\n<b>Последние операции</b>"])
+        for transaction in transactions:
+            amount = format_number(abs(transaction.amount))
+            signed_amount = f"+{amount}" if transaction.amount > 0 else f"−{amount}"
+            description = escape(
+                (transaction.description or transaction.type)[:64]
+            )
+            lines.append(f"• {signed_amount} CC · {description}")
+    else:
+        lines.append("\nОпераций пока нет.")
+    return "\n".join(lines)
+
+
+@router.message(F.text.in_(BALANCE_BUTTON_LABELS))
+async def balance_from_keyboard(message: types.Message, state: FSMContext):
+    from app.handlers.feed import clear_feed_messages
+
+    await clear_feed_messages(message, state, delete_current=False)
+    balance, transactions = await _load_balance(message.from_user.id)
+    if balance is None:
+        await message.answer("Сначала откройте /start, чтобы создать профиль и баланс.")
+        return
+    await message.answer(
+        _balance_text(balance, transactions),
+        reply_markup=_balance_keyboard(),
+    )
+
+
+@router.callback_query(F.data == "balance")
+async def balance_from_callback(callback: types.CallbackQuery):
+    balance, transactions = await _load_balance(callback.from_user.id)
+    if balance is None:
+        await callback.answer("Сначала откройте /start", show_alert=True)
+        return
+    await callback.message.edit_text(
+        _balance_text(balance, transactions),
+        reply_markup=_balance_keyboard(),
+    )
+    await callback.answer()
 
 
 @router.callback_query(F.data == "coins")

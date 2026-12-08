@@ -1,6 +1,13 @@
 from aiogram.enums import ButtonStyle
 
-from app.utils.ui import format_number, main_menu, premium_button, progress_bar
+from app.utils.ui import (
+    BALANCE_BUTTON_TEXT,
+    FEED_BUTTON_TEXT,
+    format_number,
+    main_menu,
+    premium_button,
+    progress_bar,
+)
 
 
 def test_format_number():
@@ -20,7 +27,8 @@ def test_main_menu_has_premium_button(monkeypatch):
     keyboard = main_menu(is_premium=True)
     buttons = [button for row in keyboard.keyboard for button in row]
     labels = [button.text for button in buttons]
-    assert "🎲 Смотреть кружки" in labels
+    assert FEED_BUTTON_TEXT in labels
+    assert BALANCE_BUTTON_TEXT in labels
     assert "💎 Premium активен" in labels
     premium = next(button for button in buttons if button.text == "💎 Premium активен")
     assert premium.style == ButtonStyle.SUCCESS

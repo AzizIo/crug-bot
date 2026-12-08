@@ -17,9 +17,10 @@ from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.models.viewrecord import ViewRecord
 from app.services.economy import charge_feed_view, configured_feed_view_cost
-from app.utils.ui import format_number
+from app.utils.ui import FEED_BUTTON_TEXT, format_number
 
 router = Router(name="feed")
+FEED_BUTTON_LABELS = {FEED_BUTTON_TEXT, "👀 Смотреть кружки", "Смотреть кружки"}
 
 POPULAR_BOOST_CHANCE = 0.10
 FRESH_BOOST_CHANCE = 0.15
@@ -318,7 +319,7 @@ async def show_feed(callback: types.CallbackQuery, state: FSMContext):
     await callback.answer()
 
 
-@router.message(F.text.in_({"👀 Смотреть кружки", "Смотреть кружки"}))
+@router.message(F.text.in_(FEED_BUTTON_LABELS))
 async def show_feed_from_keyboard(message: types.Message, state: FSMContext):
     shown = await _render_feed(
         message,
