@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import func, select, text
 
 from app.handlers.admin_preview import apply_preview_action
-from app.handlers.feed import _get_feed, _record_unique_view
+from app.handlers.feed import _get_feed, _mark_preview_seen, _record_unique_view
 from app.models import (
     AdminActionLog,
     AdvertisingTask,
@@ -86,6 +86,77 @@ async def test_feed_uses_real_postgres_filters_for_seen_own_blocked_and_unmodera
         )
         assert exhausted is None
         assert exhausted_total == 0
+
+
+@pytest.mark.asyncio
+async def test_paid_preview_is_permanently_excluded_and_promoted_to_real_view(pg_db):
+    viewer_id = await pg_db.create_user(balance=100)
+    author_id = await pg_db.create_user()
+    circle_id = await pg_db.create_circle(
+        author_id,
+        is_paid=True,
+        price=25,
+    )
+
+    async with pg_db.sessions.begin() as session:
+        viewer = await session.get(User, viewer_id)
+        circle = await session.get(VideoCircle, circle_id)
+        await _mark_preview_seen(session, viewer, circle)
+
+    async with pg_db.sessions.begin() as session:
+        circle, total, _ = await _get_feed(
+            session,
+            mode="new",
+            user_id=viewer_id,
+        )
+        assert circle is None
+        assert total == 0
+
+    async with pg_db.sessions.begin() as session:
+        viewer = await session.get(User, viewer_id)
+        circle = await session.get(VideoCircle, circle_id)
+        assert await _record_unique_view(session, viewer, circle)
+
+    async with pg_db.sessions() as session:
+        view = await session.scalar(
+            select(ViewRecord).where(
+                ViewRecord.user_id == viewer_id,
+                ViewRecord.videocircle_id == circle_id,
+            )
+        )
+        circle = await session.get(VideoCircle, circle_id)
+        author = await session.get(User, author_id)
+
+    assert view.source == "feed"
+    assert circle.views == 1
+    assert circle.earnings == 1
+    assert author.balance == 1
+
+
+@pytest.mark.asyncio
+async def test_previously_charged_feed_preview_is_excluded_for_legacy_users(pg_db):
+    viewer_id = await pg_db.create_user(balance=100)
+    author_id = await pg_db.create_user()
+    circle_id = await pg_db.create_circle(author_id, is_paid=True, price=25)
+
+    async with pg_db.sessions.begin() as session:
+        session.add(Transaction(
+            user_id=viewer_id,
+            amount=-1,
+            type="feed_view",
+            description=f"Просмотр кружка #{circle_id}",
+            idempotency_key=f"feed-view:{viewer_id}:legacy-session:{circle_id}",
+        ))
+
+    async with pg_db.sessions.begin() as session:
+        circle, total, _ = await _get_feed(
+            session,
+            mode="new",
+            user_id=viewer_id,
+        )
+
+    assert circle is None
+    assert total == 0
 
 
 @pytest.mark.asyncio

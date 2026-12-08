@@ -35,7 +35,6 @@ async def test_visible_feed_menu_button_is_handled(monkeypatch):
         0,
         state=state,
         reset_session=True,
-        allow_seen=True,
     )
 
 

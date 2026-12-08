@@ -1,7 +1,6 @@
 from html import escape
 import os
 import random
-from uuid import uuid4
 
 from aiogram import F, Router, types
 from aiogram.enums import ButtonStyle
@@ -13,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from app.db import AsyncSessionLocal
 from app.handlers.publish import CONTENT_CATEGORIES
 from app.models.rating import Rating
+from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.models.viewrecord import ViewRecord
@@ -145,8 +145,20 @@ async def _record_unique_view(session, user: User, circle: VideoCircle) -> bool:
         )
         .returning(ViewRecord.id)
     )
-    if result.scalar_one_or_none() is None:
-        return False
+    view_id = result.scalar_one_or_none()
+    if view_id is None:
+        promoted_view = await session.execute(
+            update(ViewRecord)
+            .where(
+                ViewRecord.user_id == user.id,
+                ViewRecord.videocircle_id == circle.id,
+                ViewRecord.source == "preview",
+            )
+            .values(source="feed")
+            .returning(ViewRecord.id)
+        )
+        if promoted_view.scalar_one_or_none() is None:
+            return False
 
     await session.execute(
         update(VideoCircle)
@@ -179,6 +191,20 @@ async def _record_unique_view(session, user: User, circle: VideoCircle) -> bool:
     return True
 
 
+async def _mark_preview_seen(session, user: User, circle: VideoCircle) -> None:
+    await session.execute(
+        pg_insert(ViewRecord)
+        .values(
+            user_id=user.id,
+            videocircle_id=circle.id,
+            source="preview",
+        )
+        .on_conflict_do_nothing(
+            index_elements=[ViewRecord.user_id, ViewRecord.videocircle_id]
+        )
+    )
+
+
 async def _get_feed(
     session,
     mode: str,
@@ -186,7 +212,6 @@ async def _get_feed(
     index: int = 0,
     *,
     exclude_ids: list[int] | None = None,
-    allow_seen: bool = False,
     circle_id: int | None = None,
     is_admin: bool = False,
 ) -> tuple[VideoCircle | None, int, int]:
@@ -201,11 +226,19 @@ async def _get_feed(
     if user_id is not None:
         if not is_admin:
             filters.append(VideoCircle.author_id != user_id)
-        if not allow_seen and circle_id is None:
+        if circle_id is None:
             filters.append(
                 ~exists().where(
                     ViewRecord.user_id == user_id,
                     ViewRecord.videocircle_id == VideoCircle.id,
+                )
+            )
+            filters.append(
+                ~exists().where(
+                    Transaction.user_id == user_id,
+                    Transaction.type == "feed_view",
+                    Transaction.description
+                    == func.concat("Просмотр кружка #", VideoCircle.id),
                 )
             )
     if exclude_ids and circle_id is None:
@@ -273,7 +306,6 @@ async def show_feed(callback: types.CallbackQuery, state: FSMContext):
     action = parts[1] if len(parts) > 1 else "new"
     navigation_action = None
     reset_session = True
-    allow_seen = action in {"new", "refresh"}
     if action in {"next", "prev"}:
         index = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
         requested_mode = parts[3] if len(parts) > 3 else "new"
@@ -284,7 +316,6 @@ async def show_feed(callback: types.CallbackQuery, state: FSMContext):
         requested_mode = parts[2] if len(parts) > 2 else "new"
         mode = requested_mode if _feed_mode_is_valid(requested_mode) else "new"
         index = 0
-        allow_seen = True
     else:
         mode = "new"
         index = 0
@@ -298,7 +329,6 @@ async def show_feed(callback: types.CallbackQuery, state: FSMContext):
         delete_current=True,
         navigation_action=navigation_action,
         reset_session=reset_session,
-        allow_seen=allow_seen,
     )
     if not shown:
         state_after_attempt = await state.get_data()
@@ -328,7 +358,6 @@ async def show_feed_from_keyboard(message: types.Message, state: FSMContext):
         0,
         state=state,
         reset_session=True,
-        allow_seen=True,
     )
     if not shown:
         await message.answer(
@@ -347,7 +376,6 @@ async def _render_feed(
     delete_current: bool = False,
     navigation_action: str | None = None,
     reset_session: bool = False,
-    allow_seen: bool = False,
     requested_circle_id: int | None = None,
 ) -> bool:
     paywalled = False
@@ -370,8 +398,6 @@ async def _render_feed(
         if reset_session or stored_mode != mode:
             sequence: list[int] = []
             cursor = -1
-            session_allows_seen = allow_seen
-            feed_session_id = uuid4().hex
         else:
             raw_sequence = state_data.get("feed_sequence", [])
             sequence = (
@@ -385,10 +411,6 @@ async def _render_feed(
                 if isinstance(stored_cursor, int) and -1 <= stored_cursor < len(sequence)
                 else -1
             )
-            session_allows_seen = bool(state_data.get("feed_allow_seen"))
-            feed_session_id = state_data.get("feed_session_id")
-            if not isinstance(feed_session_id, str) or not feed_session_id:
-                feed_session_id = uuid4().hex
 
         reuse_circle_id = requested_circle_id
         is_revisiting = False
@@ -415,31 +437,15 @@ async def _render_feed(
             user.id,
             index=cursor + 1,
             exclude_ids=sequence,
-            allow_seen=False,
             circle_id=reuse_circle_id,
             is_admin=_is_admin_telegram_user(telegram_id),
         )
-        if not circle and session_allows_seen and reuse_circle_id is None:
-            circle, total, index = await _get_feed(
-                session,
-                mode,
-                user.id,
-                index=cursor + 1,
-                exclude_ids=sequence,
-                allow_seen=True,
-                circle_id=reuse_circle_id,
-                is_admin=_is_admin_telegram_user(telegram_id),
-            )
-            if circle:
-                session_allows_seen = True
         if not circle:
             await state.update_data(
                 feed_mode=mode,
                 feed_sequence=sequence,
                 feed_cursor=cursor,
                 feed_index=cursor,
-                feed_allow_seen=session_allows_seen,
-                feed_session_id=feed_session_id,
             )
             await session.commit()
             return False
@@ -455,7 +461,6 @@ async def _render_feed(
                     session,
                     user,
                     circle.id,
-                    feed_session_id,
                 )
             except ValueError as error:
                 if "Недостаточно" not in str(error):
@@ -475,6 +480,8 @@ async def _render_feed(
                 charge_note = "Этот кружок уже был открыт в текущей ленте — повторного списания нет."
             if not paywalled:
                 await _record_unique_view(session, user, circle)
+            else:
+                await _mark_preview_seen(session, user, circle)
 
         from app.models.creator_profile import CreatorProfile
         author_profile = await session.scalar(select(CreatorProfile).where(CreatorProfile.user_id == circle.author_id))
@@ -488,8 +495,6 @@ async def _render_feed(
             feed_sequence=sequence,
             feed_cursor=cursor,
             feed_index=cursor,
-            feed_allow_seen=session_allows_seen,
-            feed_session_id=feed_session_id,
         )
         await session.commit()
 
@@ -656,6 +661,7 @@ async def purchase_circle(callback: types.CallbackQuery, state: FSMContext):
             Rating.user_id == user.id,
             Rating.videocircle_id == circle.id,
         ))
+        await _record_unique_view(session, user, circle)
         await session.commit()
 
     await clear_feed_messages(
