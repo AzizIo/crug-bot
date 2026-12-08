@@ -257,6 +257,77 @@ async def privacy_toggle(callback: types.CallbackQuery):
     await privacy(callback)
 
 
+@router.callback_query(F.data == "profile_mycircles")
+async def show_my_circles(callback: types.CallbackQuery):
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(
+            select(User).where(User.telegram_id == callback.from_user.id)
+        )
+        if not user:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+        circles = list(
+            (
+                await session.scalars(
+                    select(VideoCircle)
+                    .where(VideoCircle.author_id == user.id)
+                    .order_by(VideoCircle.created_at.desc(), VideoCircle.id.desc())
+                    .limit(20)
+                )
+            ).all()
+        )
+    status_labels = {
+        "approved": "опубликован",
+        "pending": "на модерации",
+        "rejected": "отклонён",
+    }
+    rows = [[types.InlineKeyboardButton(
+        text=(
+            f"🎬 {(circle.title or f'Кружок #{circle.id}')[:35]} · "
+            f"{status_labels.get(circle.status, circle.status)}"
+        ),
+        callback_data=f"profile_my_circle:{circle.id}",
+    )] for circle in circles]
+    rows.append([types.InlineKeyboardButton(text="◀️ Профиль", callback_data="profile")])
+    await callback.message.answer(
+        "<b>🎬 Мои кружки</b>\n"
+        + (f"Показаны последние {len(circles)}." if circles else "Вы ещё не загрузили кружки."),
+        reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("profile_my_circle:"))
+async def show_my_circle(callback: types.CallbackQuery):
+    circle_id_text = callback.data.rsplit(":", 1)[1]
+    if not circle_id_text.isdigit():
+        await callback.answer("Кружок не найден", show_alert=True)
+        return
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(
+            select(User).where(User.telegram_id == callback.from_user.id)
+        )
+        if not user:
+            await callback.answer("Кружок не найден", show_alert=True)
+            return
+        circle = await session.scalar(
+            select(VideoCircle).where(
+                VideoCircle.id == int(circle_id_text),
+                VideoCircle.author_id == user.id,
+            )
+        )
+        if not circle:
+            await callback.answer("Кружок не найден", show_alert=True)
+            return
+    await callback.answer()
+    await callback.message.answer_video_note(circle.file_id)
+    await callback.message.answer(
+        f"<b>{escape(circle.title or f'Кружок #{circle.id}')}</b>\n"
+        f"Статус: <b>{escape(circle.status)}</b>\n"
+        f"Просмотры: <b>{circle.views}</b>"
+    )
+
+
 async def _next_profile_card(message: types.Message, viewer_telegram_id: int, state: FSMContext, *, new_message: bool) -> bool:
     data = await state.get_data()
     viewed_ids = set(data.get("profile_feed_viewed_ids", []))
