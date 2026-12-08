@@ -1,9 +1,12 @@
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from aiogram.types import Chat, Message, User as TelegramUser
 import pytest
 
-from app.handlers import feed, premium
+from app.handlers import feed, premium, profiles
+from app.middleware import PublishNavigationMiddleware, _PUBLISH_NAVIGATION_LABELS
 from app.utils.ui import BALANCE_BUTTON_TEXT, FEED_BUTTON_TEXT, main_menu
 
 
@@ -79,3 +82,108 @@ def test_balance_history_escapes_transaction_descriptions():
     assert "−1.2K CC" in text
     assert "&lt;script&gt;" in text
     assert "<script>" not in text
+
+
+@pytest.mark.parametrize("is_premium", [False, True])
+def test_all_main_menu_buttons_are_navigation_labels(is_premium):
+    labels = {
+        button.text
+        for row in main_menu(is_premium=is_premium).keyboard
+        for button in row
+    }
+
+    assert labels <= _PUBLISH_NAVIGATION_LABELS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["👥 Смотреть анкеты", "🎁 Бонусы"])
+async def test_profile_edit_state_clears_before_menu_navigation(text):
+    state = SimpleNamespace(
+        get_state=AsyncMock(return_value="CreatorProfileEdit:nickname"),
+        clear=AsyncMock(),
+    )
+    handler = AsyncMock(return_value="handled")
+    middleware = PublishNavigationMiddleware()
+    message = Message(
+        message_id=1,
+        date=datetime.now(timezone.utc),
+        chat=Chat(id=123, type="private"),
+        from_user=TelegramUser(id=123, is_bot=False, first_name="Test"),
+        text=text,
+    )
+
+    result = await middleware(
+        handler,
+        message,
+        {"state": state},
+    )
+
+    assert result == "handled"
+    state.clear.assert_awaited_once()
+    handler.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_privacy_toggle_answers_callback_only_once(monkeypatch):
+    profile = SimpleNamespace(allow_contact_purchase=False)
+    user = SimpleNamespace(id=1)
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return user
+
+        async def commit(self):
+            return None
+
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=123),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+        answer=AsyncMock(),
+    )
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", Session)
+    monkeypatch.setattr(
+        profiles,
+        "get_or_create_profile",
+        AsyncMock(return_value=profile),
+    )
+
+    await profiles.privacy_toggle(callback)
+
+    callback.answer.assert_awaited_once_with("Согласие сохранено")
+    callback.message.edit_text.assert_awaited_once()
+    assert profile.allow_contact_purchase is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("handler", [profiles.privacy, profiles.privacy_toggle])
+async def test_privacy_callbacks_handle_missing_user(monkeypatch, handler):
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return None
+
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=123),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+        answer=AsyncMock(),
+    )
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", Session)
+
+    await handler(callback)
+
+    callback.answer.assert_awaited_once_with(
+        "Сначала откройте /start",
+        show_alert=True,
+    )
+    callback.message.edit_text.assert_not_awaited()
