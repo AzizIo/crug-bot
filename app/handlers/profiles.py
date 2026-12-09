@@ -53,6 +53,7 @@ async def public_profile_text(profile: CreatorProfile, user: User, own: bool = F
         bundle_count = await session.scalar(
             select(func.count()).select_from(AuthorBundle).where(
                 AuthorBundle.author_id == user.id,
+                AuthorBundle.is_full_collection.is_(True),
                 AuthorBundle.is_active.is_(True),
             )
         )
@@ -119,6 +120,7 @@ async def show_public_profile(callback: types.CallbackQuery):
         bundle_count = await session.scalar(
             select(func.count()).select_from(AuthorBundle).where(
                 AuthorBundle.author_id == author_id,
+                AuthorBundle.is_full_collection.is_(True),
                 AuthorBundle.is_active.is_(True),
             )
         )
