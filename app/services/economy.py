@@ -55,13 +55,14 @@ def _utc(value: datetime) -> datetime:
 
 
 def premium_is_active(user: User, now: datetime | None = None) -> bool:
-    if not user.is_premium:
+    if not getattr(user, "is_premium", False):
         return False
-    if user.premium_until is None:
+    premium_until = getattr(user, "premium_until", None)
+    if premium_until is None:
         return True
 
     now = now or datetime.now(timezone.utc)
-    if _utc(user.premium_until) <= _utc(now):
+    if _utc(premium_until) <= _utc(now):
         user.is_premium = False
         return False
     return True
