@@ -311,6 +311,12 @@ async def privacy_toggle(callback: types.CallbackQuery):
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
         profile = await get_or_create_profile(session, user)
+        if user.is_anonymous and not profile.allow_contact_purchase:
+            await callback.answer(
+                "Сначала выключите анонимность, чтобы разрешить открытие контакта.",
+                show_alert=True,
+            )
+            return
         profile.allow_contact_purchase = not profile.allow_contact_purchase
         enabled = profile.allow_contact_purchase
         await session.commit()
