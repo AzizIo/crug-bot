@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import os
 from html import escape
 
 from aiogram import F, Router, types
@@ -24,6 +25,13 @@ from app.services.marketplace import (
     validate_nickname,
 )
 router = Router(name="profiles")
+
+
+def _is_admin_user(telegram_id: int) -> bool:
+    raw = os.getenv("ADMIN_IDS", "")
+    return telegram_id in {
+        int(item.strip()) for item in raw.split(",") if item.strip().isdigit()
+    }
 
 
 async def _notify_profile_submission(
@@ -135,7 +143,13 @@ async def show_public_profile(callback: types.CallbackQuery):
             await callback.answer("Автор не найден", show_alert=True)
             return
         profile = await get_or_create_profile(session, user)
-        if not profile_is_public(profile) or profile.is_hidden or user.is_blocked:
+        if (
+            user.is_anonymous
+            or _is_admin_user(user.telegram_id)
+            or not profile_is_public(profile)
+            or profile.is_hidden
+            or user.is_blocked
+        ):
             await callback.answer("Профиль ещё не одобрен", show_alert=True)
             return
         bundle_count = await session.scalar(
@@ -153,7 +167,7 @@ async def show_public_profile(callback: types.CallbackQuery):
             text=f"🎁 Авторские наборы · {bundle_count}",
             callback_data=f"author_bundle:public:{author_id}:0",
         )])
-    if profile.allow_contact_purchase and user.username:
+    if profile.allow_contact_purchase and user.username and not user.is_anonymous and not _is_admin_user(user.telegram_id):
         rows.append([types.InlineKeyboardButton(text="🔓 Открыть контакт", callback_data=f"contact_buy:{author_id}")])
     rows.append([types.InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu")])
     await callback.message.answer(text, reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows))
@@ -523,6 +537,10 @@ async def buy_contact(callback: types.CallbackQuery):
     author_id = int(callback.data.rsplit(":", 1)[1])
     async with AsyncSessionLocal() as session:
         buyer = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        target = await session.scalar(select(User).where(User.id == author_id))
+        if not target or target.is_anonymous or _is_admin_user(target.telegram_id):
+            await callback.answer("Автор скрыл Telegram-контакт", show_alert=True)
+            return
         try:
             purchase, username, created = await purchase_contact(session, buyer, author_id)
             await session.commit()
