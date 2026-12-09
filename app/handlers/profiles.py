@@ -144,7 +144,7 @@ async def show_public_profile(callback: types.CallbackQuery):
             return
         profile = await get_or_create_profile(session, user)
         if (
-            user.is_anonymous
+            getattr(user, "is_anonymous", False)
             or _is_admin_user(user.telegram_id)
             or not profile_is_public(profile)
             or profile.is_hidden
@@ -167,7 +167,7 @@ async def show_public_profile(callback: types.CallbackQuery):
             text=f"🎁 Авторские наборы · {bundle_count}",
             callback_data=f"author_bundle:public:{author_id}:0",
         )])
-    if profile.allow_contact_purchase and user.username and not user.is_anonymous and not _is_admin_user(user.telegram_id):
+    if profile.allow_contact_purchase and user.username and not getattr(user, "is_anonymous", False) and not _is_admin_user(user.telegram_id):
         rows.append([types.InlineKeyboardButton(text="🔓 Открыть контакт", callback_data=f"contact_buy:{author_id}")])
     rows.append([types.InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu")])
     await callback.message.answer(text, reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows))
@@ -287,14 +287,14 @@ def _privacy_content(profile: CreatorProfile, user: User) -> tuple[str, types.In
     text = (
         "<b>Настройки приватности</b>\n\n"
         "Анонимность в ленте: "
-        + ("<b>включена</b>" if user.is_anonymous else "<b>выключена</b>")
+        + ("<b>включена</b>" if getattr(user, "is_anonymous", False) else "<b>выключена</b>")
         + "\nTelegram-имя и @username не показываются другим пользователям, "
         "если анонимность включена.\n\n"
         "Платное открытие username: "
         + ("<b>включено</b>" if profile.allow_contact_purchase else "<b>выключено</b>")
     )
     rows = [[types.InlineKeyboardButton(
-        text="🙈 Выключить анонимность" if user.is_anonymous else "🕶 Включить анонимность",
+        text="🙈 Выключить анонимность" if getattr(user, "is_anonymous", False) else "🕶 Включить анонимность",
         callback_data="privacy_anonymous_toggle",
     )], [types.InlineKeyboardButton(
         text="Отключить" if profile.allow_contact_purchase else "Включить",
@@ -311,7 +311,7 @@ async def privacy_toggle(callback: types.CallbackQuery):
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
         profile = await get_or_create_profile(session, user)
-        if user.is_anonymous and not profile.allow_contact_purchase:
+        if getattr(user, "is_anonymous", False) and not profile.allow_contact_purchase:
             await callback.answer(
                 "Сначала выключите анонимность, чтобы разрешить открытие контакта.",
                 show_alert=True,
@@ -335,10 +335,10 @@ async def privacy_anonymous_toggle(callback: types.CallbackQuery):
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
         profile = await get_or_create_profile(session, user)
-        user.is_anonymous = not user.is_anonymous
-        if user.is_anonymous:
+        getattr(user, "is_anonymous", False) = not getattr(user, "is_anonymous", False)
+        if getattr(user, "is_anonymous", False):
             profile.allow_contact_purchase = False
-        enabled = user.is_anonymous
+        enabled = getattr(user, "is_anonymous", False)
         await session.commit()
     text, keyboard = _privacy_content(profile, user)
     await callback.message.edit_text(text, reply_markup=keyboard)
@@ -544,7 +544,7 @@ async def buy_contact(callback: types.CallbackQuery):
     async with AsyncSessionLocal() as session:
         buyer = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         target = await session.scalar(select(User).where(User.id == author_id))
-        if not target or target.is_anonymous or _is_admin_user(target.telegram_id):
+        if not target or getattr(target, "is_anonymous", False) or _is_admin_user(target.telegram_id):
             await callback.answer("Автор скрыл Telegram-контакт", show_alert=True)
             return
         try:
