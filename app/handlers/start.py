@@ -62,7 +62,7 @@ def _notification_settings_view(user: User) -> tuple[str, types.InlineKeyboardMa
 
 
 def _welcome_text() -> str:
-    start_bonus = configured_reward("START_BONUS_CC", 100)
+    start_bonus = configured_reward("START_BONUS_CC", 3)
     return (
         f"<b>{LOGO}  {NAME.upper()}</b>\n"
         "<i>Ваша новая лента ярких моментов</i>\n\n"
@@ -91,8 +91,8 @@ async def _referral_content(bot: Bot, telegram_id: int) -> tuple[str, types.Inli
     if not bot_username:
         raise RuntimeError("Telegram bot username is unavailable")
     link = f"https://t.me/{bot_username}?start=ref_{telegram_id}"
-    inviter_reward = configured_reward("REFERRAL_BONUS_CC", 25)
-    friend_reward = configured_reward("REFERRAL_WELCOME_BONUS_CC", 10)
+    inviter_reward = configured_reward("REFERRAL_BONUS_CC", 3)
+    friend_reward = configured_reward("REFERRAL_WELCOME_BONUS_CC", 2)
     start_bonus = configured_reward("START_BONUS_CC", 100)
     share_url = (
         "https://t.me/share/url?"
