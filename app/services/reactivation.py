@@ -178,6 +178,9 @@ async def send_due_reactivation_notifications(
                 reply_markup=reactivation_keyboard(),
             )
         except TelegramForbiddenError:
+            # Do not set the administrative is_blocked flag: this user may
+            # unblock the bot and return later. Record the attempt to avoid
+            # retrying the same unreachable chat on every scheduler cycle.
             async with AsyncSessionLocal() as session:
                 await session.execute(
                     update(User)
@@ -186,7 +189,7 @@ async def send_due_reactivation_notifications(
                         User.reactivation_claimed_at == now,
                     )
                     .values(
-                        is_blocked=True,
+                        last_reactivation_at=now,
                         reactivation_claimed_at=None,
                     )
                 )
