@@ -93,8 +93,8 @@ def _feed_mode_is_valid(mode: str) -> bool:
 
 def _insufficient_balance_keyboard() -> types.InlineKeyboardMarkup:
     return types.InlineKeyboardMarkup(inline_keyboard=[
+        [types.InlineKeyboardButton(text="🎁 Заработать CC", callback_data="daily")],
         [types.InlineKeyboardButton(text="⭐ Купить CC", callback_data="coins")],
-        [types.InlineKeyboardButton(text="🎁 Бонусы", callback_data="daily")],
         [types.InlineKeyboardButton(text="🔗 Пригласить", callback_data="referral")],
         [types.InlineKeyboardButton(text="💎 Premium · безлимит", callback_data="premium")],
         [types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")],
@@ -512,7 +512,7 @@ async def _render_feed(
             preserve_cards=navigation_action is not None,
         )
         await message.answer(
-            "CC закончились. Забери бонус или пополни баланс.",
+            "Недостаточно CC для просмотра. Заработай монеты в бонусах и заданиях или купи CC.",
             reply_markup=_insufficient_balance_keyboard(),
         )
         return True
@@ -677,6 +677,10 @@ async def open_feed_circle(
         await callback.answer(
             f"Нужно {format_number(required)} CC. Баланс: {format_number(available)} CC.",
             show_alert=True,
+        )
+        await callback.message.answer(
+            "Недостаточно CC для просмотра. Заработай монеты в бонусах и заданиях или купи CC.",
+            reply_markup=_insufficient_balance_keyboard(),
         )
         return
 
