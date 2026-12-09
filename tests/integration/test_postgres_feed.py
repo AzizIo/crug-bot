@@ -29,6 +29,7 @@ from app.models import (
     ViewRecord,
 )
 from app.services.marketplace import (
+    available_author_circles_page,
     profile_is_public,
     set_profile_moderation,
     submit_profile_for_moderation,
@@ -405,6 +406,47 @@ async def test_author_bundle_purchase_preserves_snapshot_price_and_access(pg_db)
     assert author.balance == 12
     assert purchase_count == 1
     assert access is True
+
+
+@pytest.mark.asyncio
+async def test_author_bundle_composition_loads_approved_circles_by_page(pg_db):
+    author_id = await pg_db.create_user()
+    circle_ids = [
+        await pg_db.create_circle(author_id)
+        for _ in range(23)
+    ]
+    await pg_db.create_circle(
+        author_id,
+        status="pending",
+        is_moderated=False,
+    )
+
+    async with pg_db.sessions() as session:
+        first_page, total, first_offset = await available_author_circles_page(
+            session,
+            author_id,
+            offset=0,
+            limit=20,
+        )
+        last_page, last_total, last_offset = await available_author_circles_page(
+            session,
+            author_id,
+            offset=20,
+            limit=20,
+        )
+        clamped_page, clamped_total, clamped_offset = await available_author_circles_page(
+            session,
+            author_id,
+            offset=10_000,
+            limit=20,
+        )
+
+    assert total == last_total == clamped_total == 23
+    assert first_offset == 0
+    assert last_offset == clamped_offset == 20
+    assert [circle.id for circle in first_page] == circle_ids[:20]
+    assert [circle.id for circle in last_page] == circle_ids[20:]
+    assert [circle.id for circle in clamped_page] == circle_ids[20:]
 
 
 @pytest.mark.asyncio

@@ -149,17 +149,37 @@ async def submit_profile_for_moderation(
     await set_profile_moderation(session, profile, "pending")
 
 
-async def available_author_circles(session: AsyncSession, author_id: int) -> list[VideoCircle]:
-    result = await session.scalars(
-        select(VideoCircle)
-        .where(
-            VideoCircle.author_id == author_id,
-            VideoCircle.status == "approved",
-            VideoCircle.is_moderated.is_(True),
-        )
-        .order_by(VideoCircle.created_at.asc(), VideoCircle.id.asc())
+async def available_author_circles_page(
+    session: AsyncSession,
+    author_id: int,
+    *,
+    offset: int,
+    limit: int,
+) -> tuple[list[VideoCircle], int, int]:
+    if offset < 0 or limit < 1:
+        raise ValueError("Некорректные параметры страницы кружков")
+
+    criteria = (
+        VideoCircle.author_id == author_id,
+        VideoCircle.status == "approved",
+        VideoCircle.is_moderated.is_(True),
     )
-    return list(result.all())
+    total = await session.scalar(
+        select(func.count()).select_from(VideoCircle).where(*criteria)
+    )
+    total = total or 0
+    offset = min(
+        (offset // limit) * limit,
+        max(0, ((total - 1) // limit) * limit),
+    )
+    circles = list((await session.scalars(
+        select(VideoCircle)
+        .where(*criteria)
+        .order_by(VideoCircle.created_at.asc(), VideoCircle.id.asc())
+        .offset(offset)
+        .limit(limit)
+    )).all())
+    return circles, total, offset
 
 
 async def _lock_marketplace_users(session: AsyncSession, *user_ids: int) -> dict[int, User]:

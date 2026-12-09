@@ -24,7 +24,7 @@ from app.services.bundles import (
     validate_bundle_name,
     validate_bundle_price,
 )
-from app.services.marketplace import available_author_circles, profile_is_public
+from app.services.marketplace import available_author_circles_page, profile_is_public
 
 router = Router(name="author_bundles")
 PAGE_SIZE = 20
@@ -35,6 +35,12 @@ def _id(value: str) -> int | None:
         return None
     result = int(value)
     return result if result > 0 else None
+
+
+def _offset(value: str) -> int | None:
+    if not value.isascii() or not value.isdecimal():
+        return None
+    return int(value)
 
 
 def _price_text(price: int) -> str:
@@ -160,13 +166,19 @@ async def _show_bundle_composition(
     author_id: int,
     bundle_id: int | None = None,
 ) -> None:
-    circles = await available_author_circles_from_db(author_id)
     data = await state.get_data()
     selected_value = data.get("bundle_circle_ids", [])
     selected_ids = {
         value for value in selected_value if isinstance(value, int)
     } if isinstance(selected_value, list) else set()
     offset = 0
+    async with AsyncSessionLocal() as session:
+        circles, total, offset = await available_author_circles_page(
+            session,
+            author_id,
+            offset=offset,
+            limit=PAGE_SIZE,
+        )
     await state.set_state(CreatorBundle.circles)
     await state.update_data(
         bundle_author_id=author_id,
@@ -178,19 +190,14 @@ async def _show_bundle_composition(
         "Выберите одобренные кружки, которые войдут в набор. "
         "Нажмите «Готово» после выбора.",
         reply_markup=_circle_selection_keyboard(
-            circles[:PAGE_SIZE],
+            circles,
             selected_ids,
             offset,
-            len(circles),
+            total,
             editing=bundle_id is not None,
             bundle_id=bundle_id,
         ),
     )
-
-
-async def available_author_circles_from_db(author_id: int) -> list[VideoCircle]:
-    async with AsyncSessionLocal() as session:
-        return await available_author_circles(session, author_id)
 
 
 async def _show_owned_bundles(
@@ -351,6 +358,16 @@ async def compose_bundle(callback: types.CallbackQuery, state: FSMContext) -> No
     if not isinstance(author_id, int):
         await callback.answer("Сценарий набора устарел", show_alert=True)
         return
+    action_parts = (callback.data or "").split(":")
+    action = action_parts[2] if len(action_parts) > 2 else ""
+    selected_value = data.get("bundle_circle_ids", [])
+    selected = {
+        value for value in selected_value if isinstance(value, int)
+    } if isinstance(selected_value, list) else set()
+    offset = data.get("bundle_circle_page", 0)
+    if not isinstance(offset, int):
+        offset = 0
+
     async with AsyncSessionLocal() as session:
         owner = await session.scalar(
             select(User.id).where(
@@ -362,37 +379,35 @@ async def compose_bundle(callback: types.CallbackQuery, state: FSMContext) -> No
             await state.clear()
             await callback.answer("Нет доступа к этому набору", show_alert=True)
             return
-        circles = await available_author_circles(session, author_id)
-
-    action_parts = (callback.data or "").split(":")
-    action = action_parts[2] if len(action_parts) > 2 else ""
-    selected_value = data.get("bundle_circle_ids", [])
-    selected = {
-        value for value in selected_value if isinstance(value, int)
-    } if isinstance(selected_value, list) else set()
-    offset = data.get("bundle_circle_page", 0)
-    if not isinstance(offset, int):
-        offset = 0
-
-    if action == "toggle":
-        circle_id = _id(action_parts[3]) if len(action_parts) > 3 else None
-        if circle_id is None or circle_id not in {circle.id for circle in circles}:
-            await callback.answer("Можно выбрать только свой одобренный кружок", show_alert=True)
-            return
-        if circle_id in selected:
-            selected.remove(circle_id)
-        else:
-            selected.add(circle_id)
-    elif action == "page":
-        requested = _id(action_parts[3]) if len(action_parts) > 3 else None
-        offset = requested or 0
-    elif action == "finish":
-        if not selected:
-            await callback.answer("Выберите хотя бы один кружок", show_alert=True)
-            return
-        bundle_id = data.get("bundle_id")
-        if isinstance(bundle_id, int):
-            async with AsyncSessionLocal() as session:
+        if action == "toggle":
+            circle_id = _id(action_parts[3]) if len(action_parts) == 4 else None
+            available_circle_id = await session.scalar(
+                select(VideoCircle.id).where(
+                    VideoCircle.id == circle_id,
+                    VideoCircle.author_id == author_id,
+                    VideoCircle.status == "approved",
+                    VideoCircle.is_moderated.is_(True),
+                )
+            ) if circle_id is not None else None
+            if available_circle_id is None:
+                await callback.answer("Можно выбрать только свой одобренный кружок", show_alert=True)
+                return
+            if circle_id in selected:
+                selected.remove(circle_id)
+            else:
+                selected.add(circle_id)
+        elif action == "page":
+            requested = _offset(action_parts[3]) if len(action_parts) == 4 else None
+            if requested is None:
+                await callback.answer("Некорректная страница", show_alert=True)
+                return
+            offset = requested
+        elif action == "finish":
+            if not selected:
+                await callback.answer("Выберите хотя бы один кружок", show_alert=True)
+                return
+            bundle_id = data.get("bundle_id")
+            if isinstance(bundle_id, int):
                 try:
                     await update_author_bundle_items(
                         session, author_id, bundle_id, list(selected)
@@ -402,32 +417,37 @@ async def compose_bundle(callback: types.CallbackQuery, state: FSMContext) -> No
                     await session.rollback()
                     await callback.answer(str(exc), show_alert=True)
                     return
-            await state.clear()
-            await callback.message.answer(
-                "✅ Состав набора обновлён. Покупки, совершённые ранее, сохраняют прежний состав."
-            )
+                await state.clear()
+                await callback.message.answer(
+                    "✅ Состав набора обновлён. Покупки, совершённые ранее, сохраняют прежний состав."
+                )
+                await callback.answer()
+                return
+            await state.set_state(CreatorBundle.price)
+            await state.update_data(bundle_circle_ids=list(selected))
+            await callback.message.answer("Укажите цену всего набора в CC (0 — бесплатно).")
             await callback.answer()
             return
-        await state.set_state(CreatorBundle.price)
-        await state.update_data(bundle_circle_ids=list(selected))
-        await callback.message.answer("Укажите цену всего набора в CC (0 — бесплатно).")
-        await callback.answer()
-        return
-    else:
-        await callback.answer("Неизвестное действие", show_alert=True)
-        return
+        else:
+            await callback.answer("Неизвестное действие", show_alert=True)
+            return
 
-    offset = min(max(offset, 0), max(0, len(circles) - 1))
+        page_circles, total, offset = await available_author_circles_page(
+            session,
+            author_id,
+            offset=offset,
+            limit=PAGE_SIZE,
+        )
     await state.update_data(
         bundle_circle_ids=list(selected),
         bundle_circle_page=offset,
     )
     await callback.message.edit_reply_markup(
         reply_markup=_circle_selection_keyboard(
-            circles[offset : offset + PAGE_SIZE],
+            page_circles,
             selected,
             offset,
-            len(circles),
+            total,
             editing=isinstance(data.get("bundle_id"), int),
             bundle_id=(
                 data["bundle_id"]

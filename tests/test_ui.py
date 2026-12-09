@@ -155,6 +155,51 @@ def test_author_bundle_purchase_history_is_paginated():
     assert "author_bundle:purchases:page:40" not in last_callbacks
 
 
+def test_author_bundle_circle_selection_is_paginated():
+    from types import SimpleNamespace
+
+    from app.handlers.bundles import PAGE_SIZE, _circle_selection_keyboard
+
+    first_page = _circle_selection_keyboard(
+        [
+            SimpleNamespace(id=circle_id, title=f"Circle {circle_id}")
+            for circle_id in range(1, PAGE_SIZE + 1)
+        ],
+        set(),
+        0,
+        PAGE_SIZE + 3,
+        editing=False,
+        bundle_id=None,
+    )
+    first_callbacks = [
+        button.callback_data
+        for row in first_page.inline_keyboard
+        for button in row
+    ]
+    assert f"author_bundle:compose:page:{PAGE_SIZE}" in first_callbacks
+    assert len(first_page.inline_keyboard) <= PAGE_SIZE + 3
+    assert all(len(callback.encode("utf-8")) <= 64 for callback in first_callbacks)
+
+    last_page = _circle_selection_keyboard(
+        [
+            SimpleNamespace(id=circle_id, title=f"Circle {circle_id}")
+            for circle_id in range(PAGE_SIZE + 1, PAGE_SIZE + 4)
+        ],
+        set(),
+        PAGE_SIZE,
+        PAGE_SIZE + 3,
+        editing=True,
+        bundle_id=42,
+    )
+    last_callbacks = [
+        button.callback_data
+        for row in last_page.inline_keyboard
+        for button in row
+    ]
+    assert "author_bundle:compose:page:0" in last_callbacks
+    assert f"author_bundle:compose:page:{PAGE_SIZE * 2}" not in last_callbacks
+
+
 def test_admin_circle_details_hide_description_and_category():
     from app.handlers.admin import _circle_details
     from app.models.videocircle import VideoCircle
