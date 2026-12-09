@@ -278,9 +278,17 @@ class RequiredSponsorsMiddleware(BaseMiddleware):
     def _is_allowed_entry(event: TelegramObject) -> bool:
         if isinstance(event, Message):
             parts = (event.text or "").split(maxsplit=1)
-            return bool(parts) and parts[0].split("@", 1)[0] == "/start"
+            return (
+                (bool(parts) and parts[0].split("@", 1)[0] == "/start")
+                or (event.text or "").strip() == "🔔 Уведомления"
+            )
         if isinstance(event, CallbackQuery):
-            return event.data == "sponsors:check"
+            data = event.data or ""
+            return (
+                data == "sponsors:check"
+                or data == "notifications:settings"
+                or data.startswith("notifications:reactivation:")
+            )
         return False
 
     @staticmethod
