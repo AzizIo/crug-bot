@@ -372,6 +372,27 @@ async def test_premium_purchase_renews_from_current_expiry():
 
 
 @pytest.mark.asyncio
+async def test_premium_purchase_accepts_admin_configured_price_snapshot():
+    user = User(id=1, telegram_id=1, balance=0)
+    session = FakeSession(user)
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    _, expires, created = await activate_premium_purchase(
+        session,
+        user,
+        "premium-custom-price",
+        "month",
+        37,
+        now,
+        expected_stars=37,
+    )
+
+    assert created is True
+    assert expires == now + timedelta(days=30)
+    assert user.is_premium is True
+
+
+@pytest.mark.asyncio
 async def test_currency_pack_refund_reverses_balance_once():
     user = User(id=1, telegram_id=1, balance=0)
     session = FakeSession(user)
