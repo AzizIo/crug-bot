@@ -28,24 +28,41 @@ def upgrade() -> None:
     # Existing purchase rows and their purchase-item snapshots are untouched.
     op.execute(
         """
-        WITH ranked AS (
+        WITH eligible AS (
             SELECT
-                id,
+                bundle.id,
                 ROW_NUMBER() OVER (
-                    PARTITION BY author_id
+                    PARTITION BY bundle.author_id
                     ORDER BY
-                        CASE WHEN name = 'Моя коллекция' THEN 0 ELSE 1 END,
-                        is_active DESC,
-                        created_at ASC,
-                        id ASC
+                        CASE WHEN bundle.name = 'Моя коллекция' THEN 0 ELSE 1 END,
+                        bundle.is_active DESC,
+                        bundle.created_at ASC,
+                        bundle.id ASC
                 ) AS position
-            FROM author_bundles
+            FROM author_bundles AS bundle
+            WHERE NOT EXISTS (
+                SELECT 1
+                FROM author_bundle_purchases AS purchase
+                WHERE purchase.bundle_id = bundle.id
+            )
         )
         UPDATE author_bundles AS bundle
         SET is_full_collection = true
-        FROM ranked
-        WHERE ranked.id = bundle.id
-          AND ranked.position = 1
+        FROM eligible
+        WHERE eligible.id = bundle.id
+          AND eligible.position = 1
+        """
+    )
+    op.execute(
+        """
+        UPDATE author_bundles AS bundle
+        SET
+            name = 'Полная коллекция',
+            description = '',
+            cover_file_id = COALESCE(profile.photo_file_id, bundle.cover_file_id)
+        FROM creator_profiles AS profile
+        WHERE profile.user_id = bundle.author_id
+          AND bundle.is_full_collection = true
         """
     )
 
