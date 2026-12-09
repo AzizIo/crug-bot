@@ -121,6 +121,19 @@ async def set_profile_moderation(
                 profile.photo_file_id = profile.pending_photo_file_id
             if profile.pending_collection_price is not None:
                 profile.collection_price = profile.pending_collection_price
+                bundle = await session.scalar(
+                    select(AuthorBundle)
+                    .where(
+                        AuthorBundle.author_id == profile.user_id,
+                        AuthorBundle.is_full_collection.is_(True),
+                    )
+                    .with_for_update()
+                )
+                if bundle:
+                    bundle.price = profile.pending_collection_price
+                    bundle.is_active = True
+                    if profile.pending_photo_file_id is not None:
+                        bundle.cover_file_id = profile.pending_photo_file_id
             profile.has_approved_version = True
         if status in {"approved", "rejected", "suspended"}:
             profile.pending_nickname = None
