@@ -88,7 +88,26 @@ def _load_replacements() -> tuple[dict[str, str], re.Pattern[str] | None]:
     return replacements, _build_pattern(replacements)
 
 
+def _file_signature() -> tuple[int, int] | None:
+    try:
+        stat = CATALOG_PATH.stat()
+    except OSError:
+        return None
+    return stat.st_mtime_ns, stat.st_size
+
+
 _REPLACEMENTS, _REPLACEMENT_PATTERN = _load_replacements()
+_CATALOG_SIGNATURE = _file_signature()
+
+
+def _refresh_catalog() -> None:
+    """Reload texts.json when it changes on disk (the project folder is mounted)."""
+    global _REPLACEMENTS, _REPLACEMENT_PATTERN, _CATALOG_SIGNATURE
+    signature = _file_signature()
+    if signature == _CATALOG_SIGNATURE:
+        return
+    _REPLACEMENTS, _REPLACEMENT_PATTERN = _load_replacements()
+    _CATALOG_SIGNATURE = signature
 
 
 def render_text(value: Any) -> Any:
@@ -159,6 +178,7 @@ def _rewrite_nested(value: Any, seen: set[int]) -> tuple[Any, bool]:
 
 def apply_text_catalog(method: TelegramMethod[Any]) -> bool:
     """Apply the catalog to a Telegram API request and its nested UI objects."""
+    _refresh_catalog()
     _updated, changed = _rewrite_nested(method, set())
     return changed
 
