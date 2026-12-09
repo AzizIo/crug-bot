@@ -92,6 +92,15 @@ def test_referral_screen_has_personal_link_and_share_action():
     assert any(button.url and button.url.startswith("https://t.me/share/url?") for button in buttons)
 
 
+def test_daily_reward_copy_does_not_promise_growth_after_the_cap():
+    from app.handlers.start import _daily_text
+
+    text = _daily_text(100, 10)
+
+    assert "следующим ежедневным бонусом" in text
+    assert "станет больше" not in text
+
+
 def test_more_menu_does_not_expose_removed_sections():
     from app.utils.ui import more_menu
 

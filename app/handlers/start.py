@@ -202,7 +202,7 @@ def _daily_text(reward: int, streak: int, *, ads_disabled: bool = False) -> str:
         f"<b>+{reward}</b> Circles Coin получено\n"
         f"🔥 Серия: <b>{streak} дн.</b>\n\n"
         f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\n\n"
-        f"<i>Возвращайтесь завтра — награда станет больше.</i>"
+        f"<i>Возвращайтесь завтра за следующим ежедневным бонусом.</i>"
     )
 
 
