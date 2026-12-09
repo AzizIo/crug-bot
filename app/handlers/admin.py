@@ -28,6 +28,7 @@ from aiogram.types import (
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import selectinload
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.db import AsyncSessionLocal
 from app.handlers.admin_preview import (
@@ -67,6 +68,7 @@ from app.services.sponsors import invalidate_sponsor_cache
 
 logger = logging.getLogger(__name__)
 router = Router(name="admin")
+CAMPAIGN_RECIPIENT_BATCH_SIZE = 500
 
 
 def _admin_ids() -> set[int]:
@@ -1445,6 +1447,46 @@ async def _show_campaign_preview(message: Message, state: FSMContext) -> None:
     )
 
 
+def _campaign_recipient_filters(
+    campaign_type: str,
+) -> list[ColumnElement[bool]]:
+    recipient_filters = [User.is_blocked.is_(False)]
+    if campaign_type == "ad":
+        recipient_filters.append(User.disable_ads.is_(False))
+    return recipient_filters
+
+
+async def _campaign_recipient_window(campaign_type: str) -> tuple[int, int]:
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(
+            select(func.count(User.id), func.max(User.id)).where(
+                *_campaign_recipient_filters(campaign_type)
+            )
+        )
+        total, max_user_id = result.one()
+    return total or 0, max_user_id or 0
+
+
+async def _campaign_recipient_page(
+    campaign_type: str,
+    *,
+    after_user_id: int,
+    max_user_id: int,
+) -> list[tuple[int, int]]:
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(
+            select(User.id, User.telegram_id)
+            .where(
+                *_campaign_recipient_filters(campaign_type),
+                User.id > after_user_id,
+                User.id <= max_user_id,
+            )
+            .order_by(User.id)
+            .limit(CAMPAIGN_RECIPIENT_BATCH_SIZE)
+        )
+        return list(result.all())
+
+
 async def _send_admin_campaign(
     callback: CallbackQuery,
     state: FSMContext,
@@ -1473,70 +1515,77 @@ async def _send_admin_campaign(
             InlineKeyboardButton(text="Подробнее", url=button_url)
         ]])
 
-    recipient_filters = [User.is_blocked.is_(False)]
-    if campaign_type == "ad":
-        recipient_filters.append(User.disable_ads.is_(False))
-    async with AsyncSessionLocal() as session:
-        recipients = list((await session.scalars(
-            select(User.telegram_id)
-            .where(*recipient_filters)
-            .order_by(User.id)
-        )).all())
+    recipient_count, max_user_id = await _campaign_recipient_window(campaign_type)
     await state.clear()
     await callback.answer("Отправка началась")
     progress = await callback.bot.send_message(
         callback.from_user.id,
-        f"Отправляю {'рекламу' if campaign_type == 'ad' else 'рассылку'}: 0/{len(recipients)}",
+        f"Отправляю {'рекламу' if campaign_type == 'ad' else 'рассылку'}: "
+        f"0/{recipient_count}",
         parse_mode=None,
     )
 
     sent = 0
     failed = 0
-    for index, telegram_id in enumerate(recipients, start=1):
-        attempts = 0
-        while True:
-            try:
-                await callback.bot.send_message(
-                    telegram_id,
-                    text,
-                    parse_mode=ParseMode.HTML,
-                    reply_markup=markup,
-                )
-                sent += 1
-                break
-            except TelegramRetryAfter as exc:
-                await asyncio.sleep(exc.retry_after + 0.1)
-            except TelegramForbiddenError:
-                failed += 1
-                break
-            except TelegramBadRequest as exc:
-                logger.warning("Campaign delivery rejected for one recipient: %s", exc.message)
-                failed += 1
-                break
-            except TelegramNetworkError as exc:
-                attempts += 1
-                if attempts >= 3:
-                    logger.warning("Campaign delivery failed after retries: %s", exc)
+    processed = 0
+    last_user_id = 0
+    while last_user_id < max_user_id:
+        recipients = await _campaign_recipient_page(
+            campaign_type,
+            after_user_id=last_user_id,
+            max_user_id=max_user_id,
+        )
+        if not recipients:
+            break
+        for user_id, telegram_id in recipients:
+            last_user_id = user_id
+            processed += 1
+            attempts = 0
+            while True:
+                try:
+                    await callback.bot.send_message(
+                        telegram_id,
+                        text,
+                        parse_mode=ParseMode.HTML,
+                        reply_markup=markup,
+                    )
+                    sent += 1
+                    break
+                except TelegramRetryAfter as exc:
+                    await asyncio.sleep(exc.retry_after + 0.1)
+                except TelegramForbiddenError:
                     failed += 1
                     break
-                await asyncio.sleep(attempts)
-            except TelegramServerError as exc:
-                attempts += 1
-                if attempts >= 3:
-                    logger.warning("Campaign server error after retries: %s", exc)
+                except TelegramBadRequest as exc:
+                    logger.warning("Campaign delivery rejected for one recipient: %s", exc.message)
                     failed += 1
                     break
-                await asyncio.sleep(attempts)
+                except TelegramNetworkError as exc:
+                    attempts += 1
+                    if attempts >= 3:
+                        logger.warning("Campaign delivery failed after retries: %s", exc)
+                        failed += 1
+                        break
+                    await asyncio.sleep(attempts)
+                except TelegramServerError as exc:
+                    attempts += 1
+                    if attempts >= 3:
+                        logger.warning("Campaign server error after retries: %s", exc)
+                        failed += 1
+                        break
+                    await asyncio.sleep(attempts)
 
-        if index % 100 == 0:
-            await progress.edit_text(
-                f"Отправка: {index}/{len(recipients)} · доставлено {sent} · ошибок {failed}",
-                parse_mode=None,
-            )
-        await asyncio.sleep(0.05)
+            if processed % 100 == 0:
+                await progress.edit_text(
+                    f"Отправка: {processed}/{recipient_count} · "
+                    f"доставлено {sent} · ошибок {failed}",
+                    parse_mode=None,
+                )
+            await asyncio.sleep(0.05)
 
     await progress.edit_text(
-        f"Готово. Доставлено: {sent} из {len(recipients)}. Не удалось: {failed}.",
+        f"Готово. Доставлено: {sent} из {recipient_count}. "
+        f"Обработано: {processed}. Не удалось: {failed}.",
         parse_mode=None,
     )
 
