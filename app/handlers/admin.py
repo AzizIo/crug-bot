@@ -3042,7 +3042,7 @@ async def _moderate_pending_circle(
         author,
         (
             f"✅ Ваш кружок одобрен и опубликован! Вам начислено "
-            f"<b>{creator_reward} CC</b> на баланс.""
+            f"<b>{creator_reward} CC</b> на баланс."
             if creator_reward
             else "✅ Ваш кружок одобрен и опубликован!"
         )
