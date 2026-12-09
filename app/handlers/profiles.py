@@ -97,8 +97,9 @@ async def public_profile_text(profile: CreatorProfile, user: User, own: bool = F
     parts.append(f"🎬 Опубликовано: <b>{count or 0}</b>")
     parts.append(f"🎁 Доступных наборов: <b>{bundle_count or 0}</b>")
     if own:
-        parts.append(f"💰 Заработано: <b>{stats['earned']}</b> CC")
-        parts.append(f"📦 Авторских наборов куплено: <b>{stats['bundle_sales']}</b>")
+        parts.append(f"💸 Доступно к выводу: <b>{stats['withdrawable_balance']}</b> VC")
+        parts.append(f"📈 Всего заработано: <b>{stats['earned']}</b> VC")
+        parts.append(f"📦 Продаж наборов: <b>{stats['bundle_sales']}</b>")
         parts.append(f"🔓 Контактов открыто: <b>{stats['contact_sales']}</b>")
         if profile.moderation_status == "pending":
             parts.append("⏳ Изменения профиля отправлены на модерацию.")
