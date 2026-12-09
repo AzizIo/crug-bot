@@ -244,3 +244,25 @@ def test_withdrawable_balance_migration_follows_anonymity_migration():
     assert 'revision = "0019_creator_withdrawal"' in migration
     assert 'down_revision = "0018_anonymous_admin_circles"' in migration
     assert '"withdrawable_balance"' in migration
+
+
+def test_pending_bundle_price_migration_follows_withdrawable_balance():
+    from pathlib import Path
+
+    migration = (
+        Path(__file__).parents[1]
+        / "migrations"
+        / "versions"
+        / "0020_pending_bundle_price.py"
+    ).read_text(encoding="utf-8")
+    assert 'revision = "0020_pending_bundle_price"' in migration
+    assert 'down_revision = "0019_creator_withdrawal"' in migration
+    assert '"pending_collection_price"' in migration
+
+
+def test_creator_onboarding_requests_bundle_price_before_moderation():
+    from app.handlers.states import CreatorOnboarding
+    from app.handlers.profiles import CREATOR_INTRO_TEXT
+
+    assert CreatorOnboarding.price is not None
+    assert "справедливую цену на наборы" in CREATOR_INTRO_TEXT
