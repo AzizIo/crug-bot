@@ -2089,6 +2089,7 @@ async def add_admin_circle(message: Message, state: FSMContext) -> None:
             file_id=message.video_note.file_id,
             status="approved",
             is_moderated=True,
+            is_anonymous=True,
         )
         session.add(circle)
         await session.flush()
