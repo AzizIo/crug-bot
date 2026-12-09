@@ -783,7 +783,7 @@ def test_select_category_reads_the_current_active_category_from_database(monkeyp
 
     assert state.data["publish_category_id"] == 14
     assert state.current_state == PublishCircle.waiting_for_metadata.state
-    assert any("1 CC" in text for text, _ in callback.message.texts)
+    assert any("1 Circle Coin" in text for text, _ in callback.message.texts)
 
 
 def test_receive_video_only_previews_and_waits_for_confirmation():
