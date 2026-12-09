@@ -15,6 +15,7 @@ from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.models.viewrecord import ViewRecord
+from app.services.admin_notifications import notify_admins
 from app.services.economy import (
     charge_feed_view,
     configured_feed_view_cost,
@@ -933,12 +934,27 @@ async def submit_complaint(callback: types.CallbackQuery):
             complaint.status = "open"
             complaint.created_at = func.now()
         else:
-            session.add(Complaint(
+            complaint = Complaint(
                 user_id=user.id,
                 videocircle_id=circle.id,
                 reason=reasons[reason],
-            ))
+            )
+            session.add(complaint)
+        await session.flush()
+        complaint_id = complaint.id
+        circle_title = circle.title or f"Кружок #{circle.id}"
+        reporter_name = user.full_name or f"User {user.id}"
         await session.commit()
 
     await callback.message.edit_text("✅ Жалоба отправлена администраторам на рассмотрение.")
     await callback.answer("Жалоба отправлена", show_alert=True)
+    await notify_admins(
+        callback.bot,
+        "<b>⚠️ Новая жалоба на кружок</b>\n"
+        f"Жалоба #{complaint_id} · кружок #{circle_id_text}\n"
+        f"Название: <b>{escape(circle_title)}</b>\n"
+        f"Отправитель: {escape(reporter_name)}\n"
+        f"Причина: {escape(reasons[reason])}",
+        button_text="⚠️ Открыть жалобы на кружки",
+        callback_data="admin:complaints",
+    )
