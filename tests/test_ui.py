@@ -565,6 +565,7 @@ def test_docker_entrypoint_registers_author_bundle_and_category_routers(monkeypa
     monkeypatch.setenv("BOT_TOKEN", "123:test-token")
     import main as root_main
     from app.handlers import author_bundles_router, categories_admin_router
+    from app.middleware import ActivityTrackingMiddleware
 
     dispatcher = SimpleNamespace(
         include_routers=Mock(),
