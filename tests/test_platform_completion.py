@@ -153,6 +153,7 @@ def test_user_anonymity_migration_follows_reactivation_migration():
     assert 'revision = "0017_user_anonymity"' in migration
     assert 'down_revision = "0016_reactivation_always_enabled"' in migration
     assert '"is_anonymous"' in migration
+    assert "action = 'trusted_import'" in migration
 
 
 def test_anonymous_profile_hides_telegram_identity_and_contact_button(monkeypatch):
