@@ -696,7 +696,7 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         await state.set_state(AdminCoinPackAmount.waiting_for_value)
         await callback.message.edit_text(
             f"Введите новое количество CC для пакета «{STAR_PRICE_LABELS[f'coins:{pack_id}']}» "
-            f"(от 1 до {MAX_COIN_PACK_AMOUNT}).\\n\\n"
+            f"(от 1 до {MAX_COIN_PACK_AMOUNT}).\n\n"
             "Это количество будет начисляться после оплаты. Текущие счета не изменятся.",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="↩️ Назад", callback_data="admin:star_pricing")],
