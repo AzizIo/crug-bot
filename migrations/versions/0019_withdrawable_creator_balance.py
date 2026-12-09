@@ -1,13 +1,13 @@
 """Add withdrawable creator currency.
 
-Revision ID: 0019_withdrawable_creator_balance
+Revision ID: 0019_creator_withdrawal
 Revises: 0018_anonymous_admin_circles
 """
 from alembic import op
 import sqlalchemy as sa
 
 
-revision = "0019_withdrawable_creator_balance"
+revision = "0019_creator_withdrawal"
 down_revision = "0018_anonymous_admin_circles"
 branch_labels = None
 depends_on = None
