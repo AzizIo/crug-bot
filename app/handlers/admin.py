@@ -75,6 +75,7 @@ from app.services.star_pricing import (
     get_star_prices,
     set_star_price,
 )
+from app.services.reactivation import get_reactivation_config, send_reactivation_test
 
 logger = logging.getLogger(__name__)
 router = Router(name="admin")
@@ -591,6 +592,28 @@ def _confirm_action_keyboard(
         )],
         [InlineKeyboardButton(text="↩️ Отмена", callback_data=cancel_callback)],
     ])
+
+
+@router.message(Command("test_reactivation"))
+async def test_reactivation(message: Message) -> None:
+    if message.from_user.id not in _admin_ids():
+        await message.answer("⛔ Доступ запрещён.")
+        return
+    config = get_reactivation_config()
+    try:
+        await send_reactivation_test(message.bot, message.from_user.id)
+    except TelegramAPIError:
+        logger.exception("Could not send admin reactivation test to %s", message.from_user.id)
+        await message.answer(
+            "Не удалось отправить тестовое напоминание. Проверьте, что бот не заблокирован."
+        )
+        return
+    await message.answer(
+        "✅ Тестовое напоминание отправлено отдельным сообщением.\\n"
+        f"Автоматическая отправка: {'включена' if config.enabled else 'ВЫКЛЮЧЕНА в .env'}.\\n"
+        f"Первое напоминание: через {config.inactive_days} дней без активности; "
+        f"повтор: через {config.repeat_days} дней."
+    )
 
 
 @router.message(Command("admin"))
