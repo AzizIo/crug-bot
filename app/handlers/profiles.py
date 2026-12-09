@@ -335,7 +335,7 @@ async def privacy_anonymous_toggle(callback: types.CallbackQuery):
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
         profile = await get_or_create_profile(session, user)
-        getattr(user, "is_anonymous", False) = not getattr(user, "is_anonymous", False)
+        user.is_anonymous = not getattr(user, "is_anonymous", False)
         if getattr(user, "is_anonymous", False):
             profile.allow_contact_purchase = False
         enabled = getattr(user, "is_anonymous", False)
