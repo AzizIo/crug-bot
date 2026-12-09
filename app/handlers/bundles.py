@@ -128,6 +128,32 @@ def _purchase_keyboard(purchase_id: int, offset: int = 0, total: int = 0) -> typ
     return types.InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+def _bundle_purchases_keyboard(
+    purchases: list[AuthorBundlePurchase],
+    offset: int,
+    total: int,
+) -> types.InlineKeyboardMarkup:
+    rows = [[types.InlineKeyboardButton(
+        text=f"📦 Набор #{purchase.id} · {purchase.amount} CC",
+        callback_data=f"author_bundle:purchase:{purchase.id}:0",
+    )] for purchase in purchases]
+    navigation = []
+    if offset:
+        navigation.append(types.InlineKeyboardButton(
+            text="⬅️",
+            callback_data=f"author_bundle:purchases:page:{max(0, offset - PAGE_SIZE)}",
+        ))
+    if offset + len(purchases) < total:
+        navigation.append(types.InlineKeyboardButton(
+            text="➡️",
+            callback_data=f"author_bundle:purchases:page:{offset + PAGE_SIZE}",
+        ))
+    if navigation:
+        rows.append(navigation)
+    rows.append([types.InlineKeyboardButton(text="↩️ Мои наборы", callback_data="author_bundle:list")])
+    return types.InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 async def _show_bundle_composition(
     message: types.Message,
     state: FSMContext,
@@ -916,6 +942,24 @@ async def buy_bundle(callback: types.CallbackQuery) -> None:
 
 @router.callback_query(F.data == "author_bundle:purchases")
 async def show_bundle_purchases(callback: types.CallbackQuery) -> None:
+    await _show_bundle_purchases_page(callback, 0, edit=False)
+
+
+@router.callback_query(F.data.startswith("author_bundle:purchases:page:"))
+async def show_bundle_purchases_page(callback: types.CallbackQuery) -> None:
+    page_text = (callback.data or "").rsplit(":", 1)[-1]
+    if not page_text.isascii() or not page_text.isdecimal():
+        await callback.answer("Некорректная страница", show_alert=True)
+        return
+    await _show_bundle_purchases_page(callback, int(page_text), edit=True)
+
+
+async def _show_bundle_purchases_page(
+    callback: types.CallbackQuery,
+    offset: int,
+    *,
+    edit: bool,
+) -> None:
     async with AsyncSessionLocal() as session:
         buyer = await session.scalar(
             select(User).where(User.telegram_id == callback.from_user.id)
@@ -923,21 +967,39 @@ async def show_bundle_purchases(callback: types.CallbackQuery) -> None:
         if not buyer:
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
+        total = await session.scalar(
+            select(func.count()).select_from(AuthorBundlePurchase).where(
+                AuthorBundlePurchase.buyer_id == buyer.id
+            )
+        )
+        total = total or 0
+        offset = min(
+            max(0, (offset // PAGE_SIZE) * PAGE_SIZE),
+            max(0, ((total - 1) // PAGE_SIZE) * PAGE_SIZE),
+        )
         purchases = list((await session.scalars(
             select(AuthorBundlePurchase)
             .where(AuthorBundlePurchase.buyer_id == buyer.id)
-            .order_by(AuthorBundlePurchase.created_at.desc())
+            .order_by(
+                AuthorBundlePurchase.created_at.desc(),
+                AuthorBundlePurchase.id.desc(),
+            )
+            .offset(offset)
+            .limit(PAGE_SIZE)
         )).all())
-    rows = [[types.InlineKeyboardButton(
-        text=f"📦 Набор #{purchase.id} · {purchase.amount} CC",
-        callback_data=f"author_bundle:purchase:{purchase.id}:0",
-    )] for purchase in purchases]
-    rows.append([types.InlineKeyboardButton(text="↩️ Мои наборы", callback_data="author_bundle:list")])
-    await callback.message.answer(
+    text = (
         "<b>📦 Купленные авторские наборы</b>\n"
-        + (f"Покупок: {len(purchases)}" if purchases else "Покупок пока нет."),
-        reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows),
+        + (
+            f"Покупки {offset + 1}–{offset + len(purchases)} из {total}."
+            if purchases
+            else "Покупок пока нет."
+        )
     )
+    reply_markup = _bundle_purchases_keyboard(purchases, offset, total)
+    if edit:
+        await callback.message.edit_text(text, reply_markup=reply_markup)
+    else:
+        await callback.message.answer(text, reply_markup=reply_markup)
     await callback.answer()
 
 

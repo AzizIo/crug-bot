@@ -408,6 +408,84 @@ async def test_author_bundle_purchase_preserves_snapshot_price_and_access(pg_db)
 
 
 @pytest.mark.asyncio
+async def test_author_bundle_purchase_history_handler_paginates_postgres_results(
+    pg_db,
+    monkeypatch,
+):
+    from app.handlers import bundles as bundle_handlers
+
+    buyer_id = await pg_db.create_user()
+    author_id = await pg_db.create_user()
+    async with pg_db.sessions.begin() as session:
+        session.add_all([
+            AuthorBundlePurchase(
+                buyer_id=buyer_id,
+                author_id=author_id,
+                bundle_id=None,
+                amount=15,
+                creator_amount=12,
+                commission_amount=3,
+                idempotency_key=f"pagination-purchase-{buyer_id}-{index}",
+            )
+            for index in range(23)
+        ])
+    async with pg_db.sessions() as session:
+        buyer = await session.get(User, buyer_id)
+        telegram_id = buyer.telegram_id
+    monkeypatch.setattr(bundle_handlers, "AsyncSessionLocal", pg_db.sessions)
+
+    def callback():
+        return SimpleNamespace(
+            from_user=SimpleNamespace(id=telegram_id),
+            message=SimpleNamespace(
+                answer=AsyncMock(),
+                edit_text=AsyncMock(),
+            ),
+            answer=AsyncMock(),
+        )
+
+    first_page = callback()
+    await bundle_handlers._show_bundle_purchases_page(
+        first_page,
+        0,
+        edit=False,
+    )
+    first_text = first_page.message.answer.await_args.args[0]
+    first_keyboard = first_page.message.answer.await_args.kwargs["reply_markup"]
+    first_callbacks = [
+        button.callback_data
+        for row in first_keyboard.inline_keyboard
+        for button in row
+    ]
+    assert "Покупки 1–20 из 23." in first_text
+    assert sum(
+        item.startswith("author_bundle:purchase:")
+        for item in first_callbacks
+    ) == 20
+    assert "author_bundle:purchases:page:20" in first_callbacks
+
+    last_page = callback()
+    await bundle_handlers._show_bundle_purchases_page(
+        last_page,
+        20,
+        edit=True,
+    )
+    last_text = last_page.message.edit_text.await_args.args[0]
+    last_keyboard = last_page.message.edit_text.await_args.kwargs["reply_markup"]
+    last_callbacks = [
+        button.callback_data
+        for row in last_keyboard.inline_keyboard
+        for button in row
+    ]
+    assert "Покупки 21–23 из 23." in last_text
+    assert sum(
+        item.startswith("author_bundle:purchase:")
+        for item in last_callbacks
+    ) == 3
+    assert "author_bundle:purchases:page:0" in last_callbacks
+
+
+@pytest.mark.asyncio
 async def test_concurrent_bundle_purchase_charges_buyer_once(pg_db):
     author_id = await pg_db.create_user()
     buyer_id = await pg_db.create_user(balance=100)
