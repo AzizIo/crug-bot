@@ -53,7 +53,15 @@ from app.models.profile_support import AdvertisingTask, ProfileComplaint
 from app.models.promotion import FirstPurchaseBonusGrant, FirstPurchaseCampaign
 from app.models.videocircle import VideoCircle
 from app.models.videocircle_purchase import VideoCirclePurchase
-from app.services.economy import MAX_BALANCE, change_balance, configured_first_purchase_bonus
+from app.services.economy import (
+    MAX_BALANCE,
+    REFUND_RECONCILIATION_DELAY,
+    cancel_pending_refund,
+    change_balance,
+    configured_first_purchase_bonus,
+    confirm_pending_refund,
+    refund_payment,
+)
 from app.services.users import get_or_create_user
 from app.services.sponsors import invalidate_sponsor_cache
 
@@ -234,22 +242,30 @@ def _admin_search_results_keyboard(users: list[User]) -> InlineKeyboardMarkup:
 
 
 def _admin_payment_list_keyboard(payments: list[Payment], user_id: int) -> InlineKeyboardMarkup:
-    rows = [
-        [InlineKeyboardButton(
-            text=f"{payment.stars} ⭐ · {payment.kind} · #{payment.id}",
+    rows = []
+    for payment in payments:
+        status = {
+            "refund_pending": " · ⚠️ сверка",
+            "refund_confirmed": " · ✅ завершить",
+        }.get(payment.status, "")
+        rows.append([InlineKeyboardButton(
+            text=f"{payment.stars} ⭐ · {payment.kind} · #{payment.id}{status}",
             callback_data=f"admin:refund_payment:{user_id}:{payment.id}",
             style=ButtonStyle.PRIMARY,
-        )]
-        for payment in payments
-    ]
+        )])
     rows.append([InlineKeyboardButton(text="⬅️ К профилю", callback_data=f"admin:user:{user_id}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def _admin_refund_confirmation_keyboard(user_id: int, payment_id: int) -> InlineKeyboardMarkup:
+def _admin_refund_confirmation_keyboard(
+    user_id: int,
+    payment_id: int,
+    *,
+    button_text: str = "✅ Подтвердить возврат",
+) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
-            text="✅ Подтвердить возврат",
+            text=button_text,
             callback_data=f"admin:refund_confirm:{user_id}:{payment_id}",
             style=ButtonStyle.DANGER,
         )],
@@ -258,6 +274,37 @@ def _admin_refund_confirmation_keyboard(user_id: int, payment_id: int) -> Inline
             callback_data=f"admin:payments:{user_id}",
         )],
     ])
+
+
+def _admin_refund_reconciliation_keyboard(
+    user_id: int,
+    payment_id: int,
+) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text="✅ Telegram подтверждает возврат",
+            callback_data=f"admin:refund_reconcile:{user_id}:{payment_id}:confirmed",
+            style=ButtonStyle.SUCCESS,
+        )],
+        [InlineKeyboardButton(
+            text="↩️ Telegram не вернул Stars",
+            callback_data=f"admin:refund_reconcile:{user_id}:{payment_id}:not_refunded",
+            style=ButtonStyle.DANGER,
+        )],
+        [InlineKeyboardButton(
+            text="⬅️ К платежам",
+            callback_data=f"admin:payments:{user_id}",
+        )],
+    ])
+
+
+def _refund_pending_is_reconcilable(payment: Payment) -> bool:
+    requested_at = payment.refund_requested_at
+    if requested_at is None:
+        return False
+    if requested_at.tzinfo is None:
+        requested_at = requested_at.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) >= requested_at + REFUND_RECONCILIATION_DELAY
 
 
 def _parse_admin_user_query(query: str) -> tuple[str, int | str] | None:
@@ -497,6 +544,19 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
             await callback.answer("Некорректный платёж", show_alert=True)
             return
         await _confirm_admin_payment_refund(callback, parts[2], parts[3])
+        return
+    if data.startswith("admin:refund_reconcile:"):
+        await state.clear()
+        parts = data.split(":")
+        if len(parts) != 5:
+            await callback.answer("Некорректный платёж", show_alert=True)
+            return
+        await _reconcile_admin_payment_refund(
+            callback,
+            parts[2],
+            parts[3],
+            parts[4],
+        )
         return
     if data.startswith("admin:toggle_block:"):
         await state.clear()
@@ -770,7 +830,9 @@ async def _show_admin_user_payments(
             select(Payment)
             .where(
                 Payment.user_id == user_id,
-                Payment.status == "completed",
+                Payment.status.in_(
+                    ("completed", "refund_pending", "refund_confirmed")
+                ),
                 Payment.refunded_at.is_(None),
                 Payment.kind.in_(("currency_pack", "premium")),
             )
@@ -780,9 +842,9 @@ async def _show_admin_user_payments(
 
     text = (
         f"<b>⭐ Платежи пользователя <code>{user.telegram_id}</code></b>\n\n"
-        "Выберите завершённый платёж для просмотра подтверждения возврата."
+        "Выберите платёж для возврата или сверки незавершённой операции."
         if payments
-        else f"У пользователя <code>{user.telegram_id}</code> нет доступных завершённых платежей."
+        else f"У пользователя <code>{user.telegram_id}</code> нет платежей для возврата или сверки."
     )
     await callback.message.edit_text(
         text,
@@ -806,28 +868,160 @@ async def _show_admin_refund_confirmation(
             select(Payment).where(
                 Payment.id == payment_id,
                 Payment.user_id == user_id,
-                Payment.status == "completed",
+                Payment.status.in_(
+                    ("completed", "refund_pending", "refund_confirmed")
+                ),
                 Payment.refunded_at.is_(None),
                 Payment.kind.in_(("currency_pack", "premium")),
             )
         )
         user = await session.scalar(select(User).where(User.id == user_id)) if payment else None
     if not payment or not user or payment.user_id != user.id:
-        await callback.answer("Завершённый платёж не найден для этого пользователя", show_alert=True)
+        await callback.answer("Платёж не найден для этого пользователя", show_alert=True)
         return
 
     created = payment.created_at.strftime("%d.%m.%Y %H:%M") if payment.created_at else "—"
+    if payment.status == "refund_pending":
+        if not _refund_pending_is_reconcilable(payment):
+            await callback.message.edit_text(
+                "<b>Возврат ожидает результата Telegram</b>\n\n"
+                f"Пользователь: <code>{user.telegram_id}</code>\n"
+                f"Платёж: <code>#{payment.id}</code> · {escape(payment.kind)}\n"
+                f"Stars: <b>{payment.stars} ⭐</b>\n\n"
+                "Запрос ещё выполняется или не завершился однозначно. "
+                "Подождите не менее пяти минут перед ручной сверкой.",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                    InlineKeyboardButton(
+                        text="⬅️ К платежам",
+                        callback_data=f"admin:payments:{user.id}",
+                    )
+                ]]),
+            )
+            await callback.answer()
+            return
+        await callback.message.edit_text(
+            "<b>⚠️ Требуется ручная сверка возврата</b>\n\n"
+            f"Пользователь: <code>{user.telegram_id}</code>\n"
+            f"Платёж: <code>#{payment.id}</code> · {escape(payment.kind)}\n"
+            f"Сумма: <b>{payment.stars} ⭐</b>\n"
+            f"Начат: {created}\n\n"
+            "Проверьте историю Stars в Telegram и выберите подтверждённый "
+            "внешний результат. Не отмечайте возврат по предположению.",
+            reply_markup=_admin_refund_reconciliation_keyboard(
+                user.id,
+                payment.id,
+            ),
+        )
+        await callback.answer()
+        return
+
+    button_text = (
+        "✅ Завершить локальный учёт"
+        if payment.status == "refund_confirmed"
+        else "✅ Подтвердить возврат"
+    )
+    description = (
+        "Telegram уже подтвердил возврат. Завершить сторно локального баланса?"
+        if payment.status == "refund_confirmed"
+        else "Возврат будет отправлен в Telegram и отражён в балансе/подписке. Продолжить?"
+    )
     await callback.message.edit_text(
-        "<b>Подтверждение возврата Stars</b>\n\n"
+        "<b>Возврат Stars</b>\n\n"
         f"Пользователь: <code>{user.telegram_id}</code>\n"
         f"Платёж: <code>#{payment.id}</code> · {escape(payment.kind)}\n"
         f"Сумма: <b>{payment.stars} ⭐</b>\n"
-        f"Дата: {created}\n\n"
-        "Возврат будет отправлен в Telegram и отражён в балансе/подписке. "
-        "Продолжить?",
-        reply_markup=_admin_refund_confirmation_keyboard(user.id, payment.id),
+        f"Дата: {created}\n\n{description}",
+        reply_markup=_admin_refund_confirmation_keyboard(
+            user.id,
+            payment.id,
+            button_text=button_text,
+        ),
     )
     await callback.answer()
+
+
+async def _reconcile_admin_payment_refund(
+    callback: CallbackQuery,
+    user_id_text: str,
+    payment_id_text: str,
+    external_result: str,
+) -> None:
+    if callback.from_user.id not in _admin_ids():
+        await callback.answer("Нет доступа", show_alert=True)
+        return
+    if (
+        not user_id_text.isdigit()
+        or not payment_id_text.isdigit()
+        or external_result not in {"confirmed", "not_refunded"}
+    ):
+        await callback.answer("Некорректная сверка платежа", show_alert=True)
+        return
+
+    user_id = int(user_id_text)
+    payment_id = int(payment_id_text)
+    try:
+        async with AsyncSessionLocal() as session:
+            payment = await session.scalar(
+                select(Payment).where(
+                    Payment.id == payment_id,
+                    Payment.user_id == user_id,
+                )
+            )
+            user = await session.scalar(select(User).where(User.id == user_id))
+            if not payment or not user or payment.user_id != user.id:
+                await callback.answer("Платёж не найден", show_alert=True)
+                return
+            if payment.status != "refund_pending":
+                await callback.answer(
+                    "Платёж уже обработан или больше не ожидает сверки",
+                    show_alert=True,
+                )
+                return
+
+            if external_result == "confirmed":
+                changed = await confirm_pending_refund(
+                    session,
+                    user,
+                    payment.telegram_charge_id,
+                )
+            else:
+                changed = await cancel_pending_refund(
+                    session,
+                    user,
+                    payment.telegram_charge_id,
+                )
+            if not changed:
+                await callback.answer("Состояние платежа уже изменилось", show_alert=True)
+                return
+            await session.commit()
+    except ValueError as exc:
+        await callback.answer(str(exc), show_alert=True)
+        return
+
+    if external_result == "confirmed":
+        logger.warning(
+            "admin_audit reconciled_stars_refund actor=%s user=%s payment=%s external=confirmed",
+            callback.from_user.id,
+            user.telegram_id,
+            payment_id,
+        )
+        await callback.message.edit_text(
+            f"✅ Возврат {payment.stars} ⭐ подтверждён в Telegram; "
+            f"локальный учёт завершён для пользователя "
+            f"<code>{user.telegram_id}</code>."
+        )
+    else:
+        logger.warning(
+            "admin_audit reopened_stars_payment actor=%s user=%s payment=%s external=not_refunded",
+            callback.from_user.id,
+            user.telegram_id,
+            payment_id,
+        )
+        await callback.message.edit_text(
+            "Платёж возвращён в доступные завершённые платежи. "
+            "Telegram не подтвердил возврат."
+        )
+    await callback.answer("Сверка сохранена")
 
 
 async def _confirm_admin_payment_refund(
@@ -854,7 +1048,7 @@ async def _confirm_admin_payment_refund(
                 await callback.answer("Владелец платежа не найден", show_alert=True)
                 return
             if (
-                payment.status != "completed"
+                payment.status not in {"completed", "refund_confirmed"}
                 or payment.refunded_at is not None
                 or payment.kind not in {"currency_pack", "premium"}
             ):
@@ -881,7 +1075,10 @@ async def _confirm_admin_payment_refund(
         return
 
     if not refunded:
-        await callback.answer("Платёж уже был возвращён", show_alert=True)
+        await callback.answer(
+            "Telegram не подтвердил возврат; платёж не изменён",
+            show_alert=True,
+        )
         return
 
     logger.info(

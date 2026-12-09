@@ -270,3 +270,42 @@ async def test_stars_refund_helper_refreshes_locked_payment_before_api_call():
     assert session.payment_lock_statement.get_execution_options().get(
         "populate_existing"
     ) is True
+
+
+def test_stars_refund_reconciliation_keyboard_requires_an_explicit_outcome():
+    from app.handlers.admin import _admin_refund_reconciliation_keyboard
+
+    keyboard = _admin_refund_reconciliation_keyboard(9, 11)
+    callbacks = [
+        button.callback_data
+        for row in keyboard.inline_keyboard
+        for button in row
+    ]
+
+    assert "admin:refund_reconcile:9:11:confirmed" in callbacks
+    assert "admin:refund_reconcile:9:11:not_refunded" in callbacks
+
+
+@pytest.mark.asyncio
+async def test_stars_refund_reconciliation_rechecks_admin_before_database_access(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "42")
+    monkeypatch.setattr(
+        admin,
+        "AsyncSessionLocal",
+        lambda: pytest.fail("Unauthorized callback must not open a session"),
+    )
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=99),
+        answer=AsyncMock(),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+    )
+
+    await admin._reconcile_admin_payment_refund(
+        callback,
+        "9",
+        "11",
+        "confirmed",
+    )
+
+    callback.answer.assert_awaited_once_with("Нет доступа", show_alert=True)
+    callback.message.edit_text.assert_not_awaited()
