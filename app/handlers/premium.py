@@ -146,24 +146,25 @@ def _coins_keyboard(
     small = COIN_PACKS["small"]
     medium = COIN_PACKS["medium"]
     large = COIN_PACKS["large"]
+
+    def amount(value: int) -> str:
+        return f"{value:,}".replace(",", " ")
+
     return types.InlineKeyboardMarkup(inline_keyboard=[
         [
             types.InlineKeyboardButton(
-                text=(
-                    f"🔥 Популярное: {f'{medium:,}'.replace(',', ' ')} CC · "
-                    f"{f"{prices['coins:medium']:,}".replace(',', ' ')} ⭐"
-                ),
+                text=f"🔥 Популярное: {amount(medium)} CC · {amount(prices['coins:medium'])} ⭐",
                 callback_data="buy_coins:medium",
                 style=ButtonStyle.PRIMARY,
             )
         ],
         [
             types.InlineKeyboardButton(
-                text=f"{f'{small:,}'.replace(',', ' ')} CC · {f"{prices['coins:small']:,}".replace(',', ' ')} ⭐",
+                text=f"{amount(small)} CC · {amount(prices['coins:small'])} ⭐",
                 callback_data="buy_coins:small",
             ),
             types.InlineKeyboardButton(
-                text=f"{f'{large:,}'.replace(',', ' ')} CC · {f"{prices['coins:large']:,}".replace(',', ' ')} ⭐",
+                text=f"{amount(large)} CC · {amount(prices['coins:large'])} ⭐",
                 callback_data="buy_coins:large",
             ),
         ],
