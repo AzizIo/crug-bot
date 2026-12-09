@@ -650,7 +650,7 @@ async def creator_onboarding_agree(callback: types.CallbackQuery, state: FSMCont
     await state.clear()
     await state.set_state(CreatorOnboarding.photo)
     await callback.message.answer(
-        "📷 <b>Шаг 1 из 3 — фотография профиля</b>\n"
+        "📷 <b>Шаг 1 из 4 — фотография профиля</b>\n"
         "Отправьте фотографию, которая будет отображаться в вашей анкете."
     )
     await callback.answer()
@@ -661,7 +661,7 @@ async def creator_onboarding_photo(message: types.Message, state: FSMContext) ->
     await state.update_data(creator_photo_file_id=message.photo[-1].file_id)
     await state.set_state(CreatorOnboarding.description)
     await message.answer(
-        "📝 <b>Шаг 2 из 3 — описание</b>\n"
+        "📝 <b>Шаг 2 из 4 — описание</b>\n"
         "Расскажите о себе и своих кружках. До 300 символов. Ссылки запрещены."
     )
 
