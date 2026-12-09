@@ -9,6 +9,7 @@ from app.handlers.states import PublishCircle
 from app.models.content_category import ContentCategory
 from app.models.user import User
 from app.models.videocircle import VideoCircle
+from app.services.admin_notifications import notify_admins
 from app.services.marketplace import get_or_create_profile
 from app.utils.ui import back_menu
 
@@ -356,7 +357,7 @@ async def confirm_publication(callback: types.CallbackQuery, state: FSMContext) 
                 await callback.answer("Категория отключена; выберите актуальную.", show_alert=True)
                 return
         await get_or_create_profile(session, user)
-        session.add(VideoCircle(
+        circle = VideoCircle(
             author_id=user.id,
             file_id=file_id,
             title=data.get("publish_title"),
@@ -364,7 +365,12 @@ async def confirm_publication(callback: types.CallbackQuery, state: FSMContext) 
             category_id=category_id,
             status="pending",
             is_moderated=False,
-        ))
+        )
+        session.add(circle)
+        await session.flush()
+        circle_id = circle.id
+        author_name = user.full_name or f"User {user.id}"
+        circle_title = data.get("publish_title")
         await session.commit()
 
     await state.clear()
@@ -375,6 +381,19 @@ async def confirm_publication(callback: types.CallbackQuery, state: FSMContext) 
         reply_markup=back_menu(),
     )
     await callback.answer("Отправлено на модерацию")
+    details = (
+        f"\nНазвание: <b>{escape(circle_title)}</b>"
+        if isinstance(circle_title, str) and circle_title.strip()
+        else ""
+    )
+    await notify_admins(
+        callback.bot,
+        "<b>🆕 Новый кружок на модерации</b>\n"
+        f"Кружок #{circle_id}\n"
+        f"Автор: {escape(author_name)}{details}",
+        button_text="🎬 Открыть очередь кружков",
+        callback_data="admin:moderation",
+    )
 
 
 @router.callback_query(F.data == "publish:cancel")
