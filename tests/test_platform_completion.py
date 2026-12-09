@@ -291,7 +291,11 @@ def test_creator_profile_moderation_keeps_photo_description_nickname_and_price_t
         reviewed_at=None,
         has_approved_version=False,
     )
-    session = SimpleNamespace(add=lambda _item: None, flush=AsyncMock())
+    session = SimpleNamespace(
+        add=lambda _item: None,
+        flush=AsyncMock(),
+        scalar=AsyncMock(return_value=None),
+    )
 
     asyncio.run(submit_profile_for_moderation(
         session,
