@@ -517,12 +517,14 @@ async def _render_feed(
         )
         return True
 
-    await clear_feed_messages(
-        message,
-        state,
-        delete_current=delete_current,
-        preserve_cards=navigation_action is not None,
-    )
+    # Keep every previously sent circle in the chat when navigating.
+    # Only clean up feed messages when starting a fresh feed, never on next/previous.
+    if navigation_action is None:
+        await clear_feed_messages(
+            message,
+            state,
+            delete_current=delete_current,
+        )
 
     await _send_circle_card(
         message,
