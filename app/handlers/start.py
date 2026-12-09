@@ -13,6 +13,7 @@ from app.models.profile_support import AdvertisingTask
 from app.models.user import User
 from app.services.users import configured_reward, get_or_create_user
 from app.services.economy import daily_reward
+from app.services.coin_checks import redeem_coin_check
 from app.services.sponsors import (
     SponsorCheckUnavailable,
     check_sponsor_membership,
@@ -117,7 +118,11 @@ async def _referral_content(bot: Bot, telegram_id: int) -> tuple[str, types.Inli
 async def cmd_start(message: types.Message, state: FSMContext):
     await _clear_feed(message, state)
     parts = message.text.split(maxsplit=1) if message.text else []
-    referrer_id = _parse_referrer_id(parts[1] if len(parts) > 1 else None)
+    payload = parts[1] if len(parts) > 1 else None
+    referrer_id = _parse_referrer_id(payload)
+    coin_check_code = payload.removeprefix("check_") if payload and payload.startswith("check_") else None
+    if hasattr(state, "update_data"):
+        await state.update_data(pending_coin_check=coin_check_code)
 
     async with AsyncSessionLocal() as session:
         existing_user = await session.scalar(
@@ -175,11 +180,33 @@ async def cmd_start(message: types.Message, state: FSMContext):
         )
         return
 
+    if coin_check_code:
+        result_text = await _redeem_coin_check(message.bot, message.from_user.id, coin_check_code, state)
+        if result_text:
+            await message.answer(result_text)
+
     await message.answer(_welcome_text(), reply_markup=main_menu(user.is_premium))
 
 
+
+
+async def _redeem_coin_check(bot: Bot, telegram_id: int, code: str, state: FSMContext) -> str | None:
+    await state.update_data(pending_coin_check=None)
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
+        if not user:
+            return "Не удалось найти ваш профиль. Отправьте /start ещё раз."
+        try:
+            amount = await redeem_coin_check(session, user, code)
+        except ValueError as exc:
+            await session.rollback()
+            return f"🎟 {exc}"
+        await session.commit()
+    return f"🎉 Чек активирован! Вам начислено <b>+{amount} CC</b>."
+
+
 @router.callback_query(F.data == "sponsors:check")
-async def check_required_sponsors(callback: types.CallbackQuery):
+async def check_required_sponsors(callback: types.CallbackQuery, state: FSMContext):
     try:
         is_subscribed, sponsors = await check_sponsor_membership(
             callback.bot,
@@ -207,6 +234,11 @@ async def check_required_sponsors(callback: types.CallbackQuery):
             select(User).where(User.telegram_id == callback.from_user.id)
         )
     await callback.message.edit_text("✅ Подписка подтверждена.")
+    pending = (await state.get_data()).get("pending_coin_check")
+    if pending:
+        result_text = await _redeem_coin_check(callback.bot, callback.from_user.id, pending, state)
+        if result_text:
+            await callback.bot.send_message(callback.from_user.id, result_text)
     await callback.bot.send_message(
         callback.from_user.id,
         _welcome_text(),

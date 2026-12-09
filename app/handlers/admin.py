@@ -121,6 +121,7 @@ def _admin_group_keyboard(group: str) -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="📋 Рекламные задания", callback_data="admin:advertising_tasks")],
             [InlineKeyboardButton(text="🎁 Бонус первой покупки", callback_data="admin:first_purchase_bonus")],
             [InlineKeyboardButton(text="🤝 Каналы спонсоров", callback_data="admin:sponsors")],
+            [InlineKeyboardButton(text="🎟 Создать чек", callback_data="coincheck:create"), InlineKeyboardButton(text="📋 Чеки", callback_data="coincheck:list")],
         ],
         "content": [
             [InlineKeyboardButton(text="➕ Доверенный импорт кружков", callback_data="admin:add_circles")],
