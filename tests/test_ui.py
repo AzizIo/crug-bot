@@ -63,9 +63,12 @@ def test_welcome_and_premium_copy_use_actual_product_benefits(monkeypatch):
 
     monkeypatch.setenv("START_BONUS_CC", "250")
     welcome = _welcome_text()
+    premium_welcome = _welcome_text(is_premium=True)
     premium = _premium_text()
 
     assert "Новичкам: +250 CC" in welcome
+    assert "1 CC за кружок" in welcome
+    assert "безлимит с Premium" in premium_welcome
     assert "безлимитные просмотры кружков" in premium.lower()
     assert "ежедневная награда" not in premium.lower()
 
