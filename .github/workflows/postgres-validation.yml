@@ -76,7 +76,7 @@ jobs:
         run: |
           alembic downgrade 0007_feed_random_key
           alembic upgrade head
-          test "$(alembic current | awk '{print $1}')" = "0018_anonymous_admin_circles"
+          test "$(alembic current | awk '{print $1}')" = "0019_withdrawable_creator_balance"
 
       - name: Run complete test suite
         run: pytest -q
