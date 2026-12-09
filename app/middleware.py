@@ -132,7 +132,13 @@ class PublishNavigationMiddleware(BaseMiddleware):
         if isinstance(event, CallbackQuery):
             data = event.data or ""
             return data == "menu" or data.startswith(
-                ("feed:", "profile", "collection_buy:", "contact_buy:")
+                (
+                    "feed:",
+                    "profile",
+                    "collection_buy:",
+                    "contact_buy:",
+                    "notifications:",
+                )
             )
         return False
 
