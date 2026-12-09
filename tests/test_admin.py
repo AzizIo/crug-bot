@@ -343,3 +343,27 @@ async def test_stars_refund_reconciliation_rechecks_admin_before_database_access
 
     callback.answer.assert_awaited_once_with("Нет доступа", show_alert=True)
     callback.message.edit_text.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_admin_notifications_are_sent_to_each_unique_configured_admin(monkeypatch):
+    from app.services.admin_notifications import notify_admins
+
+    monkeypatch.setenv("ADMIN_IDS", "101, 202,101,not-a-user")
+    bot = SimpleNamespace(send_message=AsyncMock())
+
+    await notify_admins(
+        bot,
+        "New moderation item",
+        button_text="Open queue",
+        callback_data="admin:moderation",
+    )
+
+    assert bot.send_message.await_count == 2
+    recipients = [call.args[0] for call in bot.send_message.await_args_list]
+    assert recipients == [101, 202]
+    assert all(
+        call.kwargs["reply_markup"].inline_keyboard[0][0].callback_data
+        == "admin:moderation"
+        for call in bot.send_message.await_args_list
+    )
