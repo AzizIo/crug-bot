@@ -827,12 +827,16 @@ def test_confirmation_creates_pending_circle_without_per_circle_price(monkeypatc
         def add(self, circle):
             saved_circles.append(circle)
 
+        async def flush(self):
+            saved_circles[-1].id = 77
+
         async def commit(self):
             return None
 
 
     class Callback:
         from_user = SimpleNamespace(id=123)
+        bot = SimpleNamespace(send_message=AsyncMock())
         message = SimpleNamespace(edit_text=AsyncMock())
         answer = AsyncMock()
 
