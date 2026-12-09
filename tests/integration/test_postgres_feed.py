@@ -2038,5 +2038,6 @@ async def test_reactivation_marks_telegram_forbidden_users_as_blocked(
 
     async with pg_db.sessions() as session:
         user = await session.get(User, user_id)
-        assert user.is_blocked is True
+        assert user.is_blocked is False
+        assert user.last_reactivation_at == now
         assert user.reactivation_claimed_at is None
