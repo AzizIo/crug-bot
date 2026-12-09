@@ -121,8 +121,7 @@ async def cmd_start(message: types.Message, state: FSMContext):
     payload = parts[1] if len(parts) > 1 else None
     referrer_id = _parse_referrer_id(payload)
     coin_check_code = payload.removeprefix("check_") if payload and payload.startswith("check_") else None
-    if coin_check_code:
-        await state.update_data(pending_coin_check=coin_check_code)
+    await state.update_data(pending_coin_check=coin_check_code)
 
     async with AsyncSessionLocal() as session:
         existing_user = await session.scalar(
@@ -191,6 +190,7 @@ async def cmd_start(message: types.Message, state: FSMContext):
 
 
 async def _redeem_coin_check(bot: Bot, telegram_id: int, code: str, state: FSMContext) -> str | None:
+    await state.update_data(pending_coin_check=None)
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
         if not user:
@@ -201,7 +201,6 @@ async def _redeem_coin_check(bot: Bot, telegram_id: int, code: str, state: FSMCo
             await session.rollback()
             return f"🎟 {exc}"
         await session.commit()
-    await state.update_data(pending_coin_check=None)
     return f"🎉 Чек активирован! Вам начислено <b>+{amount} CC</b>."
 
 
