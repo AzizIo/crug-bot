@@ -1193,3 +1193,43 @@ def test_daily_screen_links_to_notification_preferences(monkeypatch):
         for button in row
     ]
     assert "notifications:settings" in callbacks
+
+
+def test_notification_opt_out_remains_available_before_sponsor_subscription():
+    from datetime import datetime, timezone
+
+    from aiogram.types import CallbackQuery, Chat, Message, User as TelegramUser
+
+    from app.middleware import RequiredSponsorsMiddleware
+
+    telegram_user = TelegramUser(id=123, is_bot=False, first_name="User")
+    message = Message(
+        message_id=1,
+        date=datetime.now(timezone.utc),
+        chat=Chat(id=123, type="private"),
+        from_user=telegram_user,
+        text="🔔 Уведомления",
+    )
+    settings_callback = CallbackQuery(
+        id="settings",
+        from_user=telegram_user,
+        chat_instance="private-chat",
+        data="notifications:settings",
+    )
+    opt_out_callback = CallbackQuery(
+        id="opt-out",
+        from_user=telegram_user,
+        chat_instance="private-chat",
+        data="notifications:reactivation:disable",
+    )
+    feed_callback = CallbackQuery(
+        id="feed",
+        from_user=telegram_user,
+        chat_instance="private-chat",
+        data="feed:new",
+    )
+
+    assert RequiredSponsorsMiddleware._is_allowed_entry(message)
+    assert RequiredSponsorsMiddleware._is_allowed_entry(settings_callback)
+    assert RequiredSponsorsMiddleware._is_allowed_entry(opt_out_callback)
+    assert not RequiredSponsorsMiddleware._is_allowed_entry(feed_callback)
