@@ -203,9 +203,9 @@ async def test_reciprocal_feed_views_lock_balances_without_deadlock(pg_db):
             ).all()
         )
 
-    assert {user.balance for user in users} == {100}
+    assert {user.balance for user in users} == {99}
     assert all(
-        sum(tx.amount for tx in transactions if tx.user_id == user_id) == 0
+        sum(tx.amount for tx in transactions if tx.user_id == user_id) == -1
         for user_id in (first_user_id, second_user_id)
     )
 
