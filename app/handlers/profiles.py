@@ -74,7 +74,7 @@ def profile_keyboard(profile: CreatorProfile, own: bool = False) -> types.Inline
                 types.InlineKeyboardButton(text="➕ Загрузить", callback_data="publish:start"),
             ],
         ])
-        if profile.moderation_status not in {"pending", "approved"}:
+        if getattr(profile, "moderation_status", "draft") not in {"pending", "approved"}:
             rows.append([types.InlineKeyboardButton(
                 text="🌟 Стать автором",
                 callback_data="creator:onboarding",
