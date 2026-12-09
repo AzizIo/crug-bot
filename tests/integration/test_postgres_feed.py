@@ -1919,3 +1919,129 @@ async def test_admin_advertising_tasks_are_paginated(pg_db, monkeypatch):
             await session.execute(
                 delete(AdvertisingTask).where(AdvertisingTask.id.in_(task_ids))
             )
+
+
+@pytest.mark.asyncio
+async def test_reactivation_targets_inactive_users_and_respects_independent_opt_out(
+    pg_db,
+    monkeypatch,
+):
+    from app.services import reactivation
+
+    due_id = await pg_db.create_user(disable_ads=True)
+    opted_out_id = await pg_db.create_user(disable_reactivation=True)
+    blocked_id = await pg_db.create_user(is_blocked=True)
+    active_id = await pg_db.create_user()
+
+    # Keep simulated time behind migration-seeded users so only this test's
+    # explicitly aged recipients can enter the notification batch.
+    now = datetime.now(timezone.utc) - timedelta(days=10)
+    async with pg_db.sessions.begin() as session:
+        for user_id in (due_id, opted_out_id, blocked_id):
+            user = await session.get(User, user_id)
+            user.last_activity_at = now - timedelta(days=8)
+        active = await session.get(User, active_id)
+        active.last_activity_at = now - timedelta(days=2)
+
+    async with pg_db.sessions() as session:
+        due_user = await session.get(User, due_id)
+        due_telegram_id = due_user.telegram_id
+
+    monkeypatch.setattr(reactivation, "AsyncSessionLocal", pg_db.sessions)
+    monkeypatch.setenv("REACTIVATION_ENABLED", "true")
+    monkeypatch.setenv("REACTIVATION_INACTIVE_DAYS", "7")
+    monkeypatch.setenv("REACTIVATION_REPEAT_DAYS", "30")
+
+    class Bot:
+        def __init__(self):
+            self.sent = []
+
+        async def send_message(self, chat_id, text, reply_markup=None):
+            self.sent.append((chat_id, text, reply_markup))
+
+    bot = Bot()
+    first = await reactivation.send_due_reactivation_notifications(bot, now=now)
+    assert first == {"claimed": 1, "delivered": 1, "blocked": 0, "failed": 0}
+    assert [item[0] for item in bot.sent] == [due_telegram_id]
+    assert "Давно не виделись" in bot.sent[0][1]
+    callbacks = [
+        button.callback_data
+        for row in bot.sent[0][2].inline_keyboard
+        for button in row
+    ]
+    assert "menu" in callbacks
+    assert "notifications:reactivation:disable" in callbacks
+
+    async with pg_db.sessions() as session:
+        due_user = await session.get(User, due_id)
+        opted_out = await session.get(User, opted_out_id)
+        blocked = await session.get(User, blocked_id)
+        assert due_user.last_reactivation_at == now
+        assert due_user.reactivation_claimed_at is None
+        assert opted_out.last_reactivation_at is None
+        assert blocked.last_reactivation_at is None
+        assert due_user.disable_ads is True
+        assert due_user.disable_reactivation is False
+
+    # A still-inactive user is not sent another message inside the repeat window.
+    second = await reactivation.send_due_reactivation_notifications(
+        bot,
+        now=now + timedelta(days=1),
+    )
+    assert second["delivered"] == 0
+    assert len(bot.sent) == 1
+
+    # A fresh visit starts a new inactivity period; the next reminder may be
+    # delivered after seven days even when the previous reminder was recent.
+    async with pg_db.sessions.begin() as session:
+        due_user = await session.get(User, due_id)
+        due_user.last_activity_at = now + timedelta(days=1)
+        active_user = await session.get(User, active_id)
+        active_user.last_activity_at = now + timedelta(days=3)
+
+    early = await reactivation.send_due_reactivation_notifications(
+        bot,
+        now=now + timedelta(days=6),
+    )
+    assert early["delivered"] == 0
+    after_new_idle_period = await reactivation.send_due_reactivation_notifications(
+        bot,
+        now=now + timedelta(days=9),
+    )
+    assert after_new_idle_period["delivered"] == 1
+    assert len(bot.sent) == 2
+
+
+@pytest.mark.asyncio
+async def test_reactivation_marks_telegram_forbidden_users_as_blocked(
+    pg_db,
+    monkeypatch,
+):
+    from aiogram.exceptions import TelegramForbiddenError
+
+    from app.services import reactivation
+
+    user_id = await pg_db.create_user()
+    now = datetime.now(timezone.utc)
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        user.last_activity_at = now - timedelta(days=10)
+        telegram_id = user.telegram_id
+
+    monkeypatch.setattr(reactivation, "AsyncSessionLocal", pg_db.sessions)
+    monkeypatch.setenv("REACTIVATION_ENABLED", "true")
+    monkeypatch.setenv("REACTIVATION_INACTIVE_DAYS", "7")
+
+    class Bot:
+        async def send_message(self, chat_id, text, reply_markup=None):
+            assert chat_id == telegram_id
+            raise TelegramForbiddenError(method=None, message="bot was blocked")
+
+    stats = await reactivation.send_due_reactivation_notifications(Bot(), now=now)
+    assert stats == {"claimed": 1, "delivered": 0, "blocked": 1, "failed": 0}
+
+    async with pg_db.sessions() as session:
+        user = await session.get(User, user_id)
+        assert user.is_blocked is False
+        assert user.last_reactivation_at == now
+        assert user.reactivation_claimed_at is None

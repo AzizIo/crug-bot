@@ -1,3 +1,4 @@
+import logging
 import os
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -5,7 +6,7 @@ from typing import Any
 from aiogram import BaseMiddleware
 from aiogram.types import CallbackQuery, Message, TelegramObject
 from aiogram.exceptions import TelegramAPIError
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 
 from app.db import AsyncSessionLocal
 from app.handlers.states import (
@@ -46,6 +47,7 @@ _PUBLISH_NAVIGATION_LABELS = {
     "Бонусы",
     "🎁 Бонус",
     "🎁 Бонусы",
+    "🔔 Уведомления",
     "Пригласить друга",
     "🔗 Пригласить друга",
     "Premium",
@@ -130,7 +132,13 @@ class PublishNavigationMiddleware(BaseMiddleware):
         if isinstance(event, CallbackQuery):
             data = event.data or ""
             return data == "menu" or data.startswith(
-                ("feed:", "profile", "collection_buy:", "contact_buy:")
+                (
+                    "feed:",
+                    "profile",
+                    "collection_buy:",
+                    "contact_buy:",
+                    "notifications:",
+                )
             )
         return False
 
@@ -196,6 +204,37 @@ class BlockedUserMiddleware(BaseMiddleware):
         return await handler(event, data)
 
 
+class ActivityTrackingMiddleware(BaseMiddleware):
+    """Persist every human interaction as the user's latest activity."""
+
+    async def __call__(
+        self,
+        handler: Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]],
+        event: TelegramObject,
+        data: dict[str, Any],
+    ) -> Any:
+        telegram_user = getattr(event, "from_user", None)
+        if telegram_user:
+            try:
+                async with AsyncSessionLocal() as session:
+                    await session.execute(
+                        update(User)
+                        .where(User.telegram_id == telegram_user.id)
+                        .values(
+                            last_activity_at=func.now(),
+                            reactivation_claimed_at=None,
+                        )
+                    )
+                    await session.commit()
+            except Exception:
+                logging.getLogger(__name__).exception(
+                    "Could not update last activity for Telegram user %s",
+                    telegram_user.id,
+                )
+        return await handler(event, data)
+
+
+
 class RequiredSponsorsMiddleware(BaseMiddleware):
     async def __call__(
         self,
@@ -239,9 +278,17 @@ class RequiredSponsorsMiddleware(BaseMiddleware):
     def _is_allowed_entry(event: TelegramObject) -> bool:
         if isinstance(event, Message):
             parts = (event.text or "").split(maxsplit=1)
-            return bool(parts) and parts[0].split("@", 1)[0] == "/start"
+            return (
+                (bool(parts) and parts[0].split("@", 1)[0] == "/start")
+                or (event.text or "").strip() == "🔔 Уведомления"
+            )
         if isinstance(event, CallbackQuery):
-            return event.data == "sponsors:check"
+            data = event.data or ""
+            return (
+                data == "sponsors:check"
+                or data == "notifications:settings"
+                or data.startswith("notifications:reactivation:")
+            )
         return False
 
     @staticmethod
