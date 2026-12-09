@@ -1994,6 +1994,8 @@ async def test_reactivation_targets_inactive_users_and_respects_independent_opt_
     async with pg_db.sessions.begin() as session:
         due_user = await session.get(User, due_id)
         due_user.last_activity_at = now + timedelta(days=1)
+        active_user = await session.get(User, active_id)
+        active_user.last_activity_at = now + timedelta(days=3)
 
     early = await reactivation.send_due_reactivation_notifications(
         bot,
