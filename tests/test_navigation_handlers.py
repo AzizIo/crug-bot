@@ -69,6 +69,91 @@ async def test_visible_balance_menu_button_opens_balance(monkeypatch):
     assert "Операций пока нет." in text
 
 
+@pytest.mark.asyncio
+async def test_profile_callback_sends_a_new_message_instead_of_editing_source(monkeypatch):
+    profile = SimpleNamespace()
+    user = SimpleNamespace(id=1, telegram_id=123, is_premium=False)
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return user
+
+        async def commit(self):
+            return None
+
+    message = SimpleNamespace(
+        answer=AsyncMock(),
+        edit_text=AsyncMock(side_effect=AssertionError("Must not edit the source message")),
+    )
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=123),
+        message=message,
+        answer=AsyncMock(),
+    )
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", Session)
+    monkeypatch.setattr(
+        profiles,
+        "get_or_create_profile",
+        AsyncMock(return_value=profile),
+    )
+    monkeypatch.setattr(
+        profiles,
+        "public_profile_text",
+        AsyncMock(return_value="<b>Мой профиль</b>"),
+    )
+
+    await profiles.show_own_profile(callback)
+
+    message.answer.assert_awaited_once()
+    callback.answer.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_main_menu_profile_button_opens_own_profile(monkeypatch):
+    profile = SimpleNamespace()
+    user = SimpleNamespace(id=1, telegram_id=123, is_premium=False)
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return user
+
+        async def commit(self):
+            return None
+
+    message = SimpleNamespace(
+        from_user=SimpleNamespace(id=123),
+        answer=AsyncMock(),
+    )
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", Session)
+    monkeypatch.setattr(
+        profiles,
+        "get_or_create_profile",
+        AsyncMock(return_value=profile),
+    )
+    monkeypatch.setattr(
+        profiles,
+        "public_profile_text",
+        AsyncMock(return_value="<b>Мой профиль</b>"),
+    )
+
+    await profiles.show_own_profile_message(message)
+
+    message.answer.assert_awaited_once()
+    assert "Мой профиль" in message.answer.await_args.args[0]
+
+
 def test_balance_history_escapes_transaction_descriptions():
     transaction = SimpleNamespace(
         amount=-1200,
@@ -97,7 +182,7 @@ def test_all_main_menu_buttons_are_navigation_labels(is_premium):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "text",
-    ["👥 Смотреть анкеты", "🎁 Бонусы", "🔗 Пригласить друга"],
+    ["👥 Смотреть анкеты", "🎁 Бонусы", "🔗 Пригласить друга", "👤 Мой профиль"],
 )
 async def test_profile_edit_state_clears_before_menu_navigation(text):
     state = SimpleNamespace(

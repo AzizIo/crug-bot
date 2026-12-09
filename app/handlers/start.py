@@ -1,13 +1,16 @@
+import logging
+from urllib.parse import quote
+
 from aiogram import Bot, F, Router, types
 from aiogram.enums import ChatMemberStatus
 from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
 from sqlalchemy import select
-from urllib.parse import quote
 
 from app.db import AsyncSessionLocal
 from app.models.profile_support import AdvertisingTask
+from app.models.user import User
 from app.services.users import configured_reward, get_or_create_user
 from app.services.economy import daily_reward
 from app.services.sponsors import (
@@ -18,6 +21,7 @@ from app.services.sponsors import (
 from app.utils.ui import LOGO, NAME, main_menu
 
 router = Router(name="start")
+logger = logging.getLogger(__name__)
 
 
 def _daily_keyboard(*, ads_disabled: bool = False) -> types.InlineKeyboardMarkup:
@@ -96,8 +100,42 @@ async def cmd_start(message: types.Message, state: FSMContext):
     referrer_id = _parse_referrer_id(parts[1] if len(parts) > 1 else None)
 
     async with AsyncSessionLocal() as session:
+        existing_user = await session.scalar(
+            select(User).where(User.telegram_id == message.from_user.id)
+        )
         user = await get_or_create_user(session, message.from_user, referrer_id)
+        inviter_telegram_id = None
+        if not existing_user and user.referrer_id:
+            inviter_telegram_id = await session.scalar(
+                select(User.telegram_id).where(User.id == user.referrer_id)
+            )
         await session.commit()
+
+    if inviter_telegram_id:
+        friend_bonus = configured_reward("START_BONUS_CC", 100) + configured_reward(
+            "REFERRAL_WELCOME_BONUS_CC",
+            10,
+        )
+        inviter_bonus = configured_reward("REFERRAL_BONUS_CC", 25)
+        if inviter_bonus:
+            notification = (
+                "🎉 По вашей ссылке зарегистрировался новый пользователь!\n"
+                f"Друг получил {friend_bonus} CC. Ваш бонус {inviter_bonus} CC "
+                "будет начислен после его первой одобренной публикации."
+            )
+        else:
+            notification = (
+                "🎉 По вашей ссылке зарегистрировался новый пользователь!\n"
+                f"Друг получил {friend_bonus} CC за регистрацию."
+            )
+        try:
+            await message.bot.send_message(inviter_telegram_id, notification)
+        except TelegramAPIError:
+            logger.warning(
+                "Could not notify inviter %s about referral registration",
+                inviter_telegram_id,
+                exc_info=True,
+            )
 
     try:
         is_subscribed, sponsors = await check_sponsor_membership(

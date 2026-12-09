@@ -19,6 +19,7 @@ from app.services.economy import (
     charge_feed_view,
     configured_feed_view_cost,
     has_videocircle_access,
+    lock_user_balances,
 )
 from app.utils.ui import FEED_BUTTON_TEXT, format_number
 
@@ -446,19 +447,73 @@ async def _render_feed(
             await session.commit()
             return False
 
+        await lock_user_balances(session, (user.id, circle.author_id))
         has_access = await has_videocircle_access(session, user, circle.id)
+        charge_amount = 0
+        rating = 0
+        allow_contact = False
+        insufficient_balance: int | None = None
+        if not has_access:
+            try:
+                charge_amount, _ = await charge_feed_view(session, user, circle.id)
+            except ValueError as error:
+                if "Недостаточно" not in str(error):
+                    raise
+                insufficient_balance = user.balance
+
+        if insufficient_balance is not None:
+            await session.rollback()
+        else:
+            await _record_unique_view(session, user, circle)
+            rating = await session.scalar(
+                select(Rating.value).where(
+                    Rating.user_id == user.id,
+                    Rating.videocircle_id == circle.id,
+                )
+            ) or 0
+            from app.models.creator_profile import CreatorProfile
+
+            author_profile = await session.scalar(
+                select(CreatorProfile).where(
+                    CreatorProfile.user_id == circle.author_id
+                )
+            )
+            author = await session.scalar(
+                select(User).where(User.id == circle.author_id)
+            )
+            allow_contact = bool(
+                author_profile
+                and author_profile.allow_contact_purchase
+                and author
+                and author.username
+            )
+
         if reuse_circle_id is None or navigation_action is None:
             sequence.append(circle.id)
             cursor = len(sequence) - 1
-        await state.update_data(
-            feed_mode=mode,
-            feed_sequence=sequence,
-            feed_cursor=cursor,
-            feed_index=cursor,
-            feed_pending_circle_id=circle.id,
-            feed_pending_has_access=has_access,
+        if insufficient_balance is None:
+            await state.update_data(
+                feed_mode=mode,
+                feed_sequence=sequence,
+                feed_cursor=cursor,
+                feed_index=cursor,
+                feed_pending_circle_id=None,
+                feed_pending_has_access=False,
+            )
+            await session.commit()
+
+    if insufficient_balance is not None:
+        await clear_feed_messages(
+            message,
+            state,
+            delete_current=delete_current,
+            preserve_cards=navigation_action is not None,
         )
-        await session.commit()
+        await message.answer(
+            "Недостаточно Circles Coin для просмотра. Пополните баланс или получите ежедневный бонус.",
+            reply_markup=_insufficient_balance_keyboard(),
+        )
+        return True
 
     await clear_feed_messages(
         message,
@@ -467,14 +522,18 @@ async def _render_feed(
         preserve_cards=navigation_action is not None,
     )
 
-    await _send_feed_preview(
+    await _send_circle_card(
         message,
         circle,
         index=cursor,
+        total=1,
         mode=mode,
         state=state,
-        has_access=has_access,
-        balance=user.balance,
+        rating=rating,
+        author_id=circle.author_id,
+        allow_contact=allow_contact,
+        charge_amount=charge_amount,
+        balance_after=user.balance,
         charge_note=(
             "Вы уже видели этот кружок в текущей ленте."
             if is_revisiting
@@ -567,6 +626,7 @@ async def open_feed_circle(
             return
 
         await session.execute(select(func.pg_advisory_xact_lock(184227, user.id)))
+        await lock_user_balances(session, (user.id, circle.author_id))
         has_access = await has_videocircle_access(session, user, circle.id)
         if not has_access:
             try:

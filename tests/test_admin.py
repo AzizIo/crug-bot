@@ -130,6 +130,40 @@ async def test_admin_balance_change_uses_reasoned_ledger_entry(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_star_pricing_callback_is_denied_to_non_admins(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "42")
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=7),
+        data="admin:star_pricing",
+        answer=AsyncMock(),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+    )
+    monkeypatch.setattr(
+        admin,
+        "AsyncSessionLocal",
+        lambda: pytest.fail("Unauthorized callback must not access the database"),
+    )
+
+    await admin.admin_callbacks(callback, FakeState({}))
+
+    callback.answer.assert_awaited_once_with("Нет доступа", show_alert=True)
+    callback.message.edit_text.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_referral_reward_notification_confirms_balance_credit():
+    bot = SimpleNamespace(send_message=AsyncMock())
+
+    await admin._notify_referral_reward(bot, 123, 25)
+
+    bot.send_message.assert_awaited_once_with(
+        123,
+        "🎁 Ваш друг опубликовал первый одобренный кружок. "
+        "Вам начислено <b>25 CC</b> за приглашение!",
+    )
+
+
+@pytest.mark.asyncio
 async def test_admin_balance_change_requires_nonempty_reason(monkeypatch):
     monkeypatch.setenv("ADMIN_IDS", "42")
     message = SimpleNamespace(

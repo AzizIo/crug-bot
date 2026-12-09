@@ -50,6 +50,10 @@ class AdminBalanceChange(StatesGroup):
     waiting_for_reason = State()
 
 
+class AdminStarPricing(StatesGroup):
+    waiting_for_value = State()
+
+
 class AdminCircleRejectReason(StatesGroup):
     waiting_for_reason = State()
 

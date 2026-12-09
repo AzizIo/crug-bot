@@ -594,7 +594,10 @@ def test_admin_panel_has_circle_import_and_delete_actions():
         for button in row
     }
     assert {"admin:add_circles", "admin:delete_circles"} <= content_callbacks
-    assert "admin:users" in users_callbacks
+    assert {
+        "admin:users",
+        "admin:star_pricing",
+    } <= users_callbacks
     assert "admin:delete_confirm:27" in confirm_callbacks
 
     page_callbacks = {

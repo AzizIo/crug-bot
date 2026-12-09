@@ -10,7 +10,7 @@ from app.models.author_bundle import (
 from app.models.creator_profile import CreatorProfile
 from app.models.user import User
 from app.models.videocircle import VideoCircle
-from app.services.economy import MAX_BALANCE, change_balance
+from app.services.economy import MAX_BALANCE, change_balance, lock_user_balances
 from app.services.marketplace import platform_commission_percent, profile_is_public
 
 
@@ -199,13 +199,7 @@ async def _lock_buyer_and_author(
     buyer_id: int,
     author_id: int,
 ) -> tuple[User, User]:
-    users = list((await session.scalars(
-        select(User)
-        .where(User.id.in_({buyer_id, author_id}))
-        .order_by(User.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )).all())
+    users = await lock_user_balances(session, (buyer_id, author_id))
     by_id = {user.id: user for user in users}
     buyer, author = by_id.get(buyer_id), by_id.get(author_id)
     if not buyer or not author:

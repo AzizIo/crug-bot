@@ -131,6 +131,9 @@ class FeedRenderSession:
     async def commit(self):
         return None
 
+    async def rollback(self):
+        return None
+
 
 class NavigationDatabase:
     def __init__(self, circles):
@@ -245,6 +248,22 @@ class NavigationSession:
         return None
 
 
+def _mock_feed_access(monkeypatch, feed_handlers):
+    async def has_access(_session, _user, _circle_id):
+        return True
+
+    async def record_view(_session, _user, _circle):
+        return True
+
+    monkeypatch.setattr(feed_handlers, "has_videocircle_access", has_access)
+    monkeypatch.setattr(
+        feed_handlers,
+        "lock_user_balances",
+        AsyncMock(return_value=[]),
+    )
+    monkeypatch.setattr(feed_handlers, "_record_unique_view", record_view)
+
+
 def _navigation_circle(circle_id, *, author_id=90):
     return SimpleNamespace(
         id=circle_id,
@@ -323,6 +342,7 @@ def test_feed_entry_never_replays_previously_viewed_publications(
 ):
     from app.handlers import feed as feed_handlers
 
+    _mock_feed_access(monkeypatch, feed_handlers)
     database = NavigationDatabase([_navigation_circle(10, author_id=author_id)])
     database.viewed.add(10)
     monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", database.session)
@@ -359,6 +379,7 @@ def test_feed_keyboard_is_minimal_without_category_or_search_choices():
 def test_admin_can_watch_own_bulk_uploaded_publication(monkeypatch):
     from app.handlers import feed as feed_handlers
 
+    _mock_feed_access(monkeypatch, feed_handlers)
     database = NavigationDatabase([_navigation_circle(10, author_id=12)])
     monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", database.session)
     monkeypatch.setattr("app.handlers.feed.random.random", lambda: 0.5)
@@ -368,10 +389,10 @@ def test_admin_can_watch_own_bulk_uploaded_publication(monkeypatch):
 
     asyncio.run(show_feed_from_keyboard(message, state))
 
-    assert not message.video_notes
-    assert "feed:open:10" in [
+    assert len(message.video_notes) == 1
+    assert "feed:next:0:new" in [
         button.callback_data
-        for row in message.texts[-1][1]["reply_markup"].inline_keyboard
+        for row in message.video_notes[-1]["reply_markup"].inline_keyboard
         for button in row
     ]
 
@@ -379,6 +400,7 @@ def test_admin_can_watch_own_bulk_uploaded_publication(monkeypatch):
 def test_explicit_feed_refresh_prefers_unseen_publications(monkeypatch):
     from app.handlers import feed as feed_handlers
 
+    _mock_feed_access(monkeypatch, feed_handlers)
     database = NavigationDatabase([
         _navigation_circle(10),
         _navigation_circle(11),
@@ -391,8 +413,8 @@ def test_explicit_feed_refresh_prefers_unseen_publications(monkeypatch):
 
     asyncio.run(show_feed_from_keyboard(message, state))
 
-    assert not message.video_notes
-    assert state.data["feed_pending_circle_id"] == 11
+    assert len(message.video_notes) == 1
+    assert state.data["feed_pending_circle_id"] is None
     assert database.view_insert_count == 0
     assert database.viewed == {10}
 
@@ -469,6 +491,7 @@ def test_exhausted_feed_offers_random_refresh_without_clearing_history():
 def test_removed_favorite_mode_is_not_rendered(monkeypatch):
     from app.handlers import feed as feed_handlers
 
+    _mock_feed_access(monkeypatch, feed_handlers)
     database = NavigationDatabase([
         _navigation_circle(10),
         _navigation_circle(11),
@@ -480,11 +503,11 @@ def test_removed_favorite_mode_is_not_rendered(monkeypatch):
 
     asyncio.run(show_feed_from_keyboard(message, state))
 
-    assert not message.video_notes
-    assert state.data["feed_pending_circle_id"] == 10
+    assert len(message.video_notes) == 1
+    assert state.data["feed_pending_circle_id"] is None
     assert "feed:favorites" not in [
         button.callback_data
-        for row in message.texts[-1][1]["reply_markup"].inline_keyboard
+        for row in message.video_notes[-1]["reply_markup"].inline_keyboard
         for button in row
     ]
 
@@ -494,6 +517,7 @@ def test_random_selection_has_no_duplicate_session_ids_and_navigation_returns_hi
 ):
     from app.handlers import feed as feed_handlers
 
+    _mock_feed_access(monkeypatch, feed_handlers)
     database = NavigationDatabase([
         _navigation_circle(1, author_id=12),
         _navigation_circle(10),
@@ -515,8 +539,8 @@ def test_random_selection_has_no_duplicate_session_ids_and_navigation_returns_hi
         )
     )
     assert state.data["feed_sequence"] == [10]
-    assert state.data["feed_pending_circle_id"] == 10
-    assert not message.video_notes
+    assert state.data["feed_pending_circle_id"] is None
+    assert len(message.video_notes) == 1
 
     assert asyncio.run(
         _render_feed(
@@ -530,7 +554,8 @@ def test_random_selection_has_no_duplicate_session_ids_and_navigation_returns_hi
         )
     )
     assert state.data["feed_sequence"] == [10, 11]
-    assert state.data["feed_pending_circle_id"] == 11
+    assert state.data["feed_pending_circle_id"] is None
+    assert len(message.video_notes) == 2
 
     assert asyncio.run(
         _render_feed(
@@ -545,7 +570,8 @@ def test_random_selection_has_no_duplicate_session_ids_and_navigation_returns_hi
     )
     assert state.data["feed_sequence"] == [10, 11]
     assert state.data["feed_cursor"] == 0
-    assert state.data["feed_pending_circle_id"] == 10
+    assert state.data["feed_pending_circle_id"] is None
+    assert len(message.video_notes) == 3
 
     assert asyncio.run(
         _render_feed(
@@ -559,7 +585,8 @@ def test_random_selection_has_no_duplicate_session_ids_and_navigation_returns_hi
         )
     )
     assert state.data["feed_cursor"] == 1
-    assert state.data["feed_pending_circle_id"] == 11
+    assert state.data["feed_pending_circle_id"] is None
+    assert len(message.video_notes) == 4
     assert not asyncio.run(
         _render_feed(
             message,
@@ -574,13 +601,13 @@ def test_random_selection_has_no_duplicate_session_ids_and_navigation_returns_hi
 
     assert database.viewed == set()
     assert database.view_insert_count == 0
-    assert len(message.video_notes) == 0
-    assert message.deleted == []
+    assert len(message.video_notes) == 4
 
 
 def test_concurrent_next_requests_are_serialized_by_user_feed_lock(monkeypatch):
     from app.handlers import feed as feed_handlers
 
+    _mock_feed_access(monkeypatch, feed_handlers)
     database = NavigationDatabase([
         _navigation_circle(10),
         _navigation_circle(11),
@@ -625,7 +652,7 @@ def test_concurrent_next_requests_are_serialized_by_user_feed_lock(monkeypatch):
 
     assert sorted(results) == [False, True]
     assert state.data["feed_sequence"] == [10, 11]
-    assert state.data["feed_pending_circle_id"] == 11
+    assert state.data["feed_pending_circle_id"] is None
     assert database.view_insert_count == 0
 
 
@@ -803,6 +830,7 @@ def test_confirmation_creates_pending_circle_without_per_circle_price(monkeypatc
         async def commit(self):
             return None
 
+
     class Callback:
         from_user = SimpleNamespace(id=123)
         message = SimpleNamespace(edit_text=AsyncMock())
@@ -942,17 +970,41 @@ def test_feed_preview_shows_one_coin_cost_before_video_and_has_open_button():
     assert state.data["feed_pending_circle_id"] == 31
 
 
-def test_render_feed_only_shows_preview_and_does_not_charge_or_record_a_view(monkeypatch):
+def test_render_feed_charges_and_delivers_video_without_description(monkeypatch):
     from app.handlers import feed as feed_handlers
 
     user = SimpleNamespace(id=12, balance=100)
     circle = _feed_circle(author_id=99)
     feed_render_session = FeedRenderSession(user, circle)
+    access_order = []
+
+    async def lock_balances(_session, _user_ids):
+        access_order.append("lock")
+        return []
+
+    async def check_access(_session, _user, _circle_id):
+        access_order.append("access")
+        return False
+
     monkeypatch.setattr(
         feed_handlers,
         "AsyncSessionLocal",
         lambda: feed_render_session,
     )
+    monkeypatch.setattr(feed_handlers, "has_videocircle_access", check_access)
+    monkeypatch.setattr(feed_handlers, "lock_user_balances", lock_balances)
+    monkeypatch.setattr(
+        feed_handlers,
+        "_record_unique_view",
+        AsyncMock(return_value=True),
+    )
+
+    async def charge(_session, target_user, _circle_id):
+        target_user.balance -= 1
+        return 1, target_user.balance
+
+    charge_mock = AsyncMock(side_effect=charge)
+    monkeypatch.setattr(feed_handlers, "charge_feed_view", charge_mock)
     monkeypatch.setattr("app.handlers.feed.random.random", lambda: 0.5)
 
     message = FakeMessage()
@@ -961,10 +1013,61 @@ def test_render_feed_only_shows_preview_and_does_not_charge_or_record_a_view(mon
         _render_feed(message, 123, "new", 0, state=state)
     )
     assert rendered
+    assert len(message.video_notes) == 1
+    delivered_text = "\n".join(text for text, _ in message.texts)
+    assert "Circle title" not in delivered_text
+    assert "Description & details" not in delivered_text
+    assert "1 CC" in delivered_text
+    assert access_order == ["lock", "access"]
+    charge_mock.assert_awaited_once()
+    assert user.balance == 99
+    assert state.data["feed_pending_circle_id"] is None
+
+
+def test_render_feed_does_not_send_or_record_video_without_enough_balance(monkeypatch):
+    from app.handlers import feed as feed_handlers
+
+    user = SimpleNamespace(id=12, balance=0)
+    circle = _feed_circle(author_id=99)
+    session = FeedRenderSession(user, circle)
+    monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", lambda: session)
+    monkeypatch.setattr(
+        feed_handlers,
+        "has_videocircle_access",
+        AsyncMock(return_value=False),
+    )
+    monkeypatch.setattr(
+        feed_handlers,
+        "lock_user_balances",
+        AsyncMock(return_value=[]),
+    )
+    record_view = AsyncMock(return_value=True)
+    monkeypatch.setattr(feed_handlers, "_record_unique_view", record_view)
+
+    async def reject_charge(*_args):
+        raise ValueError("Недостаточно Circles Coin")
+
+    monkeypatch.setattr(
+        feed_handlers,
+        "charge_feed_view",
+        AsyncMock(side_effect=reject_charge),
+    )
+    monkeypatch.setattr("app.handlers.feed.random.random", lambda: 0.5)
+    message = FakeMessage()
+
+    asyncio.run(
+        _render_feed(
+            message,
+            123,
+            "new",
+            0,
+            state=FakeState(),
+        )
+    )
+
     assert not message.video_notes
-    assert message.texts
-    assert not any("INSERT INTO view_records" in sql for sql in feed_render_session.statements)
-    assert state.data["feed_pending_circle_id"] == circle.id
+    assert "Недостаточно Circles Coin" in message.texts[-1][0]
+    record_view.assert_not_awaited()
 
 
 @pytest.mark.parametrize("insufficient", [False, True])
@@ -1004,6 +1107,11 @@ def test_open_feed_circle_charges_before_sending_video(monkeypatch, insufficient
 
     monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", Session)
     monkeypatch.setattr(feed_handlers, "has_videocircle_access", AsyncMock(return_value=False))
+    monkeypatch.setattr(
+        feed_handlers,
+        "lock_user_balances",
+        AsyncMock(return_value=[]),
+    )
     monkeypatch.setattr(feed_handlers, "_record_unique_view", AsyncMock(return_value=True))
     monkeypatch.setattr(feed_handlers, "clear_feed_messages", AsyncMock())
     render_card = AsyncMock()
