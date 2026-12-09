@@ -143,31 +143,45 @@ def _coins_keyboard(
     prices: dict[str, int] | None = None,
 ) -> types.InlineKeyboardMarkup:
     prices = prices or DEFAULT_STAR_PRICES
-    return types.InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                types.InlineKeyboardButton(
-                    text=(
-                        f"{coins:,} CC · {prices[f'coins:{pack_id}']:,} ⭐"
-                        .replace(",", " ")
-                    ),
-                    callback_data=f"buy_coins:{pack_id}",
-                )
-            ]
-            for pack_id, coins in COIN_PACKS.items()
-        ]
-        + [
-            [types.InlineKeyboardButton(text="💰 Баланс", callback_data="balance")],
-            [types.InlineKeyboardButton(text="◀️ Premium", callback_data="premium")],
-        ]
-    )
+    small = COIN_PACKS["small"]
+    medium = COIN_PACKS["medium"]
+    large = COIN_PACKS["large"]
+
+    def amount(value: int) -> str:
+        return f"{value:,}".replace(",", " ")
+
+    return types.InlineKeyboardMarkup(inline_keyboard=[
+        [
+            types.InlineKeyboardButton(
+                text=f"🔥 Популярное: {amount(medium)} CC · {amount(prices['coins:medium'])} ⭐",
+                callback_data="buy_coins:medium",
+                style=ButtonStyle.PRIMARY,
+            )
+        ],
+        [
+            types.InlineKeyboardButton(
+                text=f"{amount(small)} CC · {amount(prices['coins:small'])} ⭐",
+                callback_data="buy_coins:small",
+            ),
+            types.InlineKeyboardButton(
+                text=f"{amount(large)} CC · {amount(prices['coins:large'])} ⭐",
+                callback_data="buy_coins:large",
+            ),
+        ],
+        [types.InlineKeyboardButton(text="💎 Premium · ×2 ежедневный бонус", callback_data="premium")],
+        [types.InlineKeyboardButton(text="◀️ Назад", callback_data="balance")],
+    ])
 
 
 def _balance_keyboard() -> types.InlineKeyboardMarkup:
     return types.InlineKeyboardMarkup(inline_keyboard=[
-        [types.InlineKeyboardButton(text="💰 Купить Circles Coin", callback_data="coins")],
-        [types.InlineKeyboardButton(text="🎁 Ежедневный бонус", callback_data="daily")],
-        [types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")],
+        [
+            types.InlineKeyboardButton(text="💸 Зарабатывать", callback_data="daily"),
+            types.InlineKeyboardButton(text="⭐ Купить", callback_data="coins"),
+        ],
+        [types.InlineKeyboardButton(text="👥 Позвать друга — получить CC", callback_data="referral")],
+        [types.InlineKeyboardButton(text="💎 Premium · ×2 бонус", callback_data="premium")],
+        [types.InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu")],
     ])
 
 
@@ -189,12 +203,13 @@ async def _load_balance(telegram_id: int):
 
 def _balance_text(balance: int, transactions: list[Transaction]) -> str:
     lines = [
-        "<b>💰 МОЙ БАЛАНС</b>",
-        "━━━━━━━━━━━━━━━━━━",
-        f"\n<b>{format_number(balance)} Circles Coin</b>",
+        f"🪙 <b>Баланс: {format_number(balance)} CC</b> — просмотр нового кружка стоит 1 CC.",
+        "",
+        "Монеты можно получить за ежедневный бонус, рекламные задания и приглашения друзей.",
+        "Пополнить баланс можно за ⭐ в «Магазине».",
     ]
     if transactions:
-        lines.extend(["\n<b>Последние операции</b>"])
+        lines.extend(["", "<b>Последние операции</b>"])
         for transaction in transactions:
             amount = format_number(abs(transaction.amount))
             signed_amount = f"+{amount}" if transaction.amount > 0 else f"−{amount}"
@@ -205,7 +220,6 @@ def _balance_text(balance: int, transactions: list[Transaction]) -> str:
     else:
         lines.append("\nОпераций пока нет.")
     return "\n".join(lines)
-
 
 @router.message(F.text.in_(BALANCE_BUTTON_LABELS))
 async def balance_from_keyboard(message: types.Message, state: FSMContext):
@@ -241,11 +255,12 @@ async def coins_menu(callback: types.CallbackQuery):
         prices = await get_star_prices(session)
     promotion = await _first_coin_purchase_offer(callback.from_user.id)
     await callback.message.edit_text(
-        "<b>💰 CIRCLES COIN</b>\n"
+        "<b>⭐ МАГАЗИН CIRCLES COIN</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
-        "Выберите пакет внутренней валюты. Оплата проводится через Telegram Stars.\n\n"
+        "Выберите пакет монет. Оплата проходит через Telegram Stars.\n"
+        "Чем больше пакет, тем больше CC получите.\n\n"
         + (f"{promotion}\n\n" if promotion else "")
-        + "Каждый новый просмотр стоит 1 CC.",
+        + "🪙 1 CC = один просмотр нового кружка.",
         reply_markup=_coins_keyboard(prices),
     )
     await callback.answer()

@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from app.handlers.premium import _coins_keyboard, _premium_keyboard
+from app.handlers.premium import _balance_keyboard, _coins_keyboard, _premium_keyboard
 from app.services.star_pricing import (
     DEFAULT_STAR_PRICES,
     MAX_STAR_PRICE,
@@ -30,6 +30,8 @@ def test_coin_and_premium_menus_show_configured_star_prices():
     ]
 
     assert "1 000 CC · 23 ⭐" in coin_labels
+    assert "🔥 Популярное: 5 500 CC · 500 ⭐" in coin_labels
+    assert "12 000 CC · 1 000 ⭐" in coin_labels
     assert "💎  1 месяц · 45 ⭐" in premium_labels
     assert "💎  1 год · 67 ⭐  ·  ВЫГОДНЕЕ" in premium_labels
 
@@ -75,3 +77,15 @@ def test_invalid_star_prices_are_rejected_before_database_write(
 
     with pytest.raises(ValueError):
         asyncio.run(set_star_price(Session(), setting_key, value, 42))
+
+
+def test_balance_screen_buttons_open_existing_earning_shop_and_referral_flows():
+    rows = _balance_keyboard().inline_keyboard
+    callbacks = {
+        button.callback_data
+        for row in rows
+        for button in row
+    }
+
+    assert callbacks == {"daily", "coins", "referral", "premium", "menu"}
+    assert len(rows[0]) == 2

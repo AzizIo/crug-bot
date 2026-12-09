@@ -66,7 +66,7 @@ async def test_visible_balance_menu_button_opens_balance(monkeypatch):
     assert BALANCE_BUTTON_TEXT in menu_labels
     message.answer.assert_awaited_once()
     text = message.answer.await_args.args[0]
-    assert "2.5K Circles Coin" in text
+    assert "2.5K CC" in text
     assert "Операций пока нет." in text
 
 
