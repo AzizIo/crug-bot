@@ -373,14 +373,6 @@ async def confirm_publication(callback: types.CallbackQuery, state: FSMContext) 
         circle_title = data.get("publish_title")
         await session.commit()
 
-    await state.clear()
-    await callback.message.edit_text(
-        "<b>✅ КРУЖОК ОТПРАВЛЕН</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
-        "Публикация ожидает модерации. После одобрения она появится в случайной ленте.",
-        reply_markup=back_menu(),
-    )
-    await callback.answer("Отправлено на модерацию")
     details = (
         f"\nНазвание: <b>{escape(circle_title)}</b>"
         if isinstance(circle_title, str) and circle_title.strip()
@@ -394,6 +386,14 @@ async def confirm_publication(callback: types.CallbackQuery, state: FSMContext) 
         button_text="🎬 Открыть очередь кружков",
         callback_data="admin:moderation",
     )
+    await state.clear()
+    await callback.message.edit_text(
+        "<b>✅ КРУЖОК ОТПРАВЛЕН</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "Публикация ожидает модерации. После одобрения она появится в случайной ленте.",
+        reply_markup=back_menu(),
+    )
+    await callback.answer("Отправлено на модерацию")
 
 
 @router.callback_query(F.data == "publish:cancel")
