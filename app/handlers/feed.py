@@ -96,6 +96,7 @@ def _insufficient_balance_keyboard() -> types.InlineKeyboardMarkup:
         [types.InlineKeyboardButton(text="⭐ Купить CC", callback_data="coins")],
         [types.InlineKeyboardButton(text="🎁 Бонусы", callback_data="daily")],
         [types.InlineKeyboardButton(text="🔗 Пригласить", callback_data="referral")],
+        [types.InlineKeyboardButton(text="💎 Premium · безлимит", callback_data="premium")],
         [types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")],
     ])
 
@@ -116,7 +117,7 @@ def _feed_preview_keyboard(
 ) -> types.InlineKeyboardMarkup:
     return types.InlineKeyboardMarkup(inline_keyboard=[
         [types.InlineKeyboardButton(
-            text="▶️ Открыть кружок" if has_access else "▶️ Открыть за 1 Circle Coin",
+            text="▶️ Открыть кружок",
             callback_data=f"feed:open:{circle_id}",
             style=ButtonStyle.SUCCESS,
         )],
