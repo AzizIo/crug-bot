@@ -560,6 +560,28 @@ def test_main_registers_author_bundle_and_category_routers(monkeypatch):
     assert categories_admin_router in routers
 
 
+def test_docker_entrypoint_registers_author_bundle_and_category_routers(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    monkeypatch.setenv("BOT_TOKEN", "123:test-token")
+    import main as root_main
+    from app.handlers import author_bundles_router, categories_admin_router
+
+    dispatcher = SimpleNamespace(
+        include_routers=Mock(),
+        message=SimpleNamespace(outer_middleware=Mock()),
+        callback_query=SimpleNamespace(outer_middleware=Mock()),
+    )
+    monkeypatch.setattr(root_main, "dp", dispatcher)
+
+    root_main.setup_routers()
+
+    routers = dispatcher.include_routers.call_args.args
+    assert author_bundles_router in routers
+    assert categories_admin_router in routers
+
+
 def test_admin_panel_has_circle_import_and_delete_actions():
     from app.handlers.admin import (
         _admin_group_keyboard,
