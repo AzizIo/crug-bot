@@ -1234,3 +1234,28 @@ def test_notification_opt_out_remains_available_before_sponsor_subscription():
     assert RequiredSponsorsMiddleware._is_allowed_entry(settings_callback)
     assert RequiredSponsorsMiddleware._is_allowed_entry(opt_out_callback)
     assert not RequiredSponsorsMiddleware._is_allowed_entry(feed_callback)
+
+
+def test_notification_settings_keep_reactivation_reminders_enabled(monkeypatch):
+    monkeypatch.setenv("BOT_TOKEN", "123:test-token")
+    from types import SimpleNamespace
+
+    from app.handlers.start import _notification_settings_view
+
+    user = SimpleNamespace(
+        disable_ads=True,
+        disable_reactivation=True,
+    )
+    text, keyboard = _notification_settings_view(user)
+    assert "Рекламные задания: <b>отключены</b>" in text
+    assert "Напоминания о возвращении: <b>включены</b>" in text
+    callbacks = [
+        button.callback_data
+        for row in keyboard.inline_keyboard
+        for button in row
+    ]
+    assert "ads:enable" in callbacks
+    assert not any(
+        callback.startswith("notifications:reactivation:")
+        for callback in callbacks
+    )
