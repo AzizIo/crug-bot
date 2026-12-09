@@ -108,6 +108,9 @@ async def pg_db():
                     source="feed",
                 ))
 
+        def track_coin_check(coin_check_id):
+            coin_check_ids.append(coin_check_id)
+
         db = SimpleNamespace(
             engine=engine,
             sessions=sessions,
@@ -115,6 +118,7 @@ async def pg_db():
             create_circle=create_circle,
             create_category=create_category,
             add_view=add_view,
+            track_coin_check=track_coin_check,
         )
         yield db
     finally:
