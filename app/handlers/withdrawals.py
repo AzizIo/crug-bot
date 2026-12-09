@@ -355,7 +355,6 @@ async def admin_withdrawal_paid(callback: types.CallbackQuery) -> None:
             )
         except Exception:
             pass
-    await callback.answer("Выплата отмечена")
     await _show_admin_withdrawal_queue(callback)
 
 
@@ -391,5 +390,4 @@ async def admin_withdrawal_reject(callback: types.CallbackQuery) -> None:
             )
         except Exception:
             pass
-    await callback.answer("Заявка отклонена, VC возвращены")
     await _show_admin_withdrawal_queue(callback)
