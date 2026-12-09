@@ -57,9 +57,6 @@ def main_menu(is_premium: bool = False) -> ReplyKeyboardMarkup:
                 KeyboardButton(text="➕ Загрузить кружок", style=ButtonStyle.SUCCESS),
             ],
             [KeyboardButton(text="💸 Стать автором", style=ButtonStyle.SUCCESS)],
-            [
-            ],
-            [
                 KeyboardButton(text=BALANCE_BUTTON_TEXT, style=ButtonStyle.SUCCESS),
                 KeyboardButton(text="🎁 Бонусы", style=ButtonStyle.SUCCESS),
             ],
