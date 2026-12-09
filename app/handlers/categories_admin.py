@@ -4,6 +4,7 @@ from html import escape
 from aiogram import F, Router, types
 from aiogram.fsm.context import FSMContext
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 
 from app.db import AsyncSessionLocal
@@ -12,6 +13,7 @@ from app.models.content_category import ContentCategory
 from app.models.videocircle import VideoCircle
 
 router = Router(name="categories_admin")
+PAGE_SIZE = 10
 
 
 def _is_admin(telegram_id: int) -> bool:
@@ -35,19 +37,52 @@ def _main_keyboard() -> types.InlineKeyboardMarkup:
     ])
 
 
-async def _categories() -> list[ContentCategory]:
-    async with AsyncSessionLocal() as session:
-        result = await session.scalars(
-            select(ContentCategory).order_by(
-                ContentCategory.sort_order, ContentCategory.id
-            )
-        )
-        return list(result.all())
+async def _category_page(
+    session: AsyncSession,
+    offset: int,
+) -> tuple[list[ContentCategory], int, int]:
+    total = await session.scalar(select(func.count()).select_from(ContentCategory))
+    total = total or 0
+    offset = min(
+        (max(0, offset) // PAGE_SIZE) * PAGE_SIZE,
+        max(0, ((total - 1) // PAGE_SIZE) * PAGE_SIZE),
+    )
+    categories = list((await session.scalars(
+        select(ContentCategory)
+        .order_by(ContentCategory.sort_order, ContentCategory.id)
+        .offset(offset)
+        .limit(PAGE_SIZE)
+    )).all())
+    return categories, total, offset
+
+
+def _page_keyboard(action: str, offset: int, total: int) -> types.InlineKeyboardMarkup:
+    rows = []
+    navigation = []
+    if offset:
+        navigation.append(types.InlineKeyboardButton(
+            text="⬅️",
+            callback_data=f"admin:categories:page:{action}:{max(0, offset - PAGE_SIZE)}",
+        ))
+    if offset + PAGE_SIZE < total:
+        navigation.append(types.InlineKeyboardButton(
+            text="➡️",
+            callback_data=f"admin:categories:page:{action}:{offset + PAGE_SIZE}",
+        ))
+    if navigation:
+        rows.append(navigation)
+    rows.append([types.InlineKeyboardButton(
+        text="↩️ Назад",
+        callback_data="admin:categories",
+    )])
+    return types.InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def _selection_keyboard(
     categories: list[ContentCategory],
     action: str,
+    offset: int,
+    total: int,
 ) -> types.InlineKeyboardMarkup:
     rows = []
     for category in categories:
@@ -58,7 +93,11 @@ def _selection_keyboard(
             text=label[:64],
             callback_data=f"admin:categories:{action}:{category.id}",
         )])
-    rows.append([types.InlineKeyboardButton(text="↩️ Назад", callback_data="admin:categories")])
+    rows.extend(_page_keyboard(action, offset, total).inline_keyboard[:-1])
+    rows.append([types.InlineKeyboardButton(
+        text="↩️ Назад",
+        callback_data="admin:categories",
+    )])
     return types.InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -76,6 +115,67 @@ def _parse_category_id(value: str) -> int | None:
         return None
     category_id = int(value)
     return category_id if category_id > 0 else None
+
+
+async def _show_category_page(
+    callback: types.CallbackQuery,
+    action: str,
+    requested_offset: int,
+) -> None:
+    async with AsyncSessionLocal() as session:
+        categories, total, offset = await _category_page(session, requested_offset)
+        if action == "stats":
+            counts = {}
+            if categories:
+                count_rows = await session.execute(
+                    select(VideoCircle.category_id, func.count(VideoCircle.id))
+                    .where(VideoCircle.category_id.in_(
+                        [category.id for category in categories]
+                    ))
+                    .group_by(VideoCircle.category_id)
+                )
+                counts = dict(count_rows.all())
+            uncategorized = await session.scalar(
+                select(func.count()).select_from(VideoCircle).where(
+                    VideoCircle.category_id.is_(None)
+                )
+            )
+            text = "\n".join(
+                f"{category.emoji} <b>{escape(category.name)}</b>: "
+                f"{counts.get(category.id, 0)}"
+                for category in categories
+            ) or "Категорий пока нет."
+            if categories:
+                text = (
+                    f"<b>📊 Статистика · {offset + 1}–"
+                    f"{offset + len(categories)} из {total}</b>\n{text}"
+                )
+            text += f"\n\nБез категории: <b>{uncategorized or 0}</b>"
+            markup = _page_keyboard(action, offset, total)
+        elif action == "list":
+            text = "\n".join(
+                f"{category.emoji} <b>{escape(category.name)}</b> · "
+                f"{'активна' if category.is_active else 'отключена'} · "
+                f"порядок {category.sort_order}"
+                for category in categories
+            ) or "Категорий пока нет."
+            if categories:
+                text = (
+                    f"<b>📋 Категории · {offset + 1}–"
+                    f"{offset + len(categories)} из {total}</b>\n{text}"
+                )
+            markup = _page_keyboard(action, offset, total)
+        else:
+            if not categories:
+                await callback.answer("Категорий пока нет", show_alert=True)
+                return
+            text = (
+                f"Выберите категорию · {offset + 1}–"
+                f"{offset + len(categories)} из {total}:"
+            )
+            markup = _selection_keyboard(categories, action, offset, total)
+    await callback.message.edit_text(text, reply_markup=markup)
+    await callback.answer()
 
 
 @router.callback_query(
@@ -114,24 +214,7 @@ async def category_admin_callback(
         await callback.answer()
         return
     if data == "admin:categories:list":
-        categories = await _categories()
-        if not categories:
-            await callback.message.edit_text(
-                "Категорий пока нет.",
-                reply_markup=_main_keyboard(),
-            )
-        else:
-            lines = [
-                f"{category.emoji} <b>{escape(category.name)}</b> · "
-                f"{'активна' if category.is_active else 'отключена'} · "
-                f"порядок {category.sort_order}"
-                for category in categories
-            ]
-            await callback.message.edit_text(
-                "\n".join(lines),
-                reply_markup=_main_keyboard(),
-            )
-        await callback.answer()
+        await _show_category_page(callback, "list", 0)
         return
     if data in {
         "admin:categories:edit",
@@ -140,47 +223,30 @@ async def category_admin_callback(
         "admin:categories:delete",
     }:
         action = data.rsplit(":", 1)[1]
-        categories = await _categories()
-        if not categories:
-            await callback.answer("Категорий пока нет", show_alert=True)
-            return
-        await callback.message.edit_text(
-            "Выберите категорию:",
-            reply_markup=_selection_keyboard(categories, action),
-        )
-        await callback.answer()
+        await _show_category_page(callback, action, 0)
         return
     if data == "admin:categories:stats":
-        async with AsyncSessionLocal() as session:
-            rows = (
-                await session.execute(
-                    select(
-                        ContentCategory,
-                        func.count(VideoCircle.id),
-                    )
-                    .outerjoin(
-                        VideoCircle,
-                        VideoCircle.category_id == ContentCategory.id,
-                    )
-                    .group_by(ContentCategory.id)
-                    .order_by(ContentCategory.sort_order, ContentCategory.id)
-                )
-            ).all()
-            uncategorized = await session.scalar(
-                select(func.count()).select_from(VideoCircle).where(
-                    VideoCircle.category_id.is_(None)
-                )
-            )
-        text = "\n".join(
-            f"{category.emoji} <b>{escape(category.name)}</b>: {count}"
-            for category, count in rows
-        ) or "Категорий пока нет."
-        text += f"\n\nБез категории: <b>{uncategorized or 0}</b>"
-        await callback.message.edit_text(text, reply_markup=_main_keyboard())
-        await callback.answer()
+        await _show_category_page(callback, "stats", 0)
         return
 
     await callback.answer("Неизвестное действие", show_alert=True)
+
+
+@router.callback_query(F.data.startswith("admin:categories:page:"))
+async def category_admin_page(callback: types.CallbackQuery) -> None:
+    if not _is_admin(callback.from_user.id):
+        await callback.answer("Нет доступа", show_alert=True)
+        return
+    parts = (callback.data or "").split(":")
+    if (
+        len(parts) != 5
+        or parts[3] not in {"list", "edit", "order", "toggle", "delete", "stats"}
+        or not parts[4].isascii()
+        or not parts[4].isdecimal()
+    ):
+        await callback.answer("Некорректная страница", show_alert=True)
+        return
+    await _show_category_page(callback, parts[3], int(parts[4]))
 
 
 @router.callback_query(

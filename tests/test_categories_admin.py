@@ -53,6 +53,7 @@ def test_category_admin_callbacks_reject_non_admin_before_database_access(monkey
 
     for data, handler, needs_state in (
         ("admin:categories", categories_admin.category_admin_callback, True),
+        ("admin:categories:page:edit:20", categories_admin.category_admin_page, False),
         ("admin:categories:delete:10", categories_admin.category_admin_select, True),
         ("admin:categories:edit-name:10", categories_admin.begin_category_edit, True),
         ("admin:categories:delete-confirm:10", categories_admin.confirm_category_delete, False),
@@ -63,6 +64,49 @@ def test_category_admin_callbacks_reject_non_admin_before_database_access(monkey
         else:
             asyncio.run(handler(callback))
         callback.answer.assert_awaited_once_with("Нет доступа", show_alert=True)
+
+
+def test_category_selection_and_stats_pages_have_bounded_navigation():
+    categories = [
+        SimpleNamespace(
+            id=category_id,
+            emoji="",
+            name=f"Category {category_id}",
+            is_active=True,
+        )
+        for category_id in range(1, categories_admin.PAGE_SIZE + 1)
+    ]
+
+    selection = categories_admin._selection_keyboard(
+        categories,
+        "delete",
+        offset=0,
+        total=categories_admin.PAGE_SIZE + 3,
+    )
+    callbacks = [
+        button.callback_data
+        for row in selection.inline_keyboard
+        for button in row
+    ]
+    assert f"admin:categories:page:delete:{categories_admin.PAGE_SIZE}" in callbacks
+    assert len(selection.inline_keyboard) <= categories_admin.PAGE_SIZE + 2
+    assert all(len(value.encode("utf-8")) <= 64 for value in callbacks)
+
+    last_page = categories_admin._page_keyboard(
+        "stats",
+        offset=categories_admin.PAGE_SIZE,
+        total=categories_admin.PAGE_SIZE + 3,
+    )
+    page_callbacks = [
+        button.callback_data
+        for row in last_page.inline_keyboard
+        for button in row
+    ]
+    assert "admin:categories:page:stats:0" in page_callbacks
+    assert (
+        f"admin:categories:page:stats:{categories_admin.PAGE_SIZE * 2}"
+        not in page_callbacks
+    )
 
 
 def test_category_creation_messages_recheck_admin_permission(monkeypatch):
