@@ -767,6 +767,30 @@ def test_sponsor_restricted_status_requires_is_member_flag():
     assert not is_sponsor_member(SimpleNamespace(status=ChatMemberStatus.LEFT))
 
 
+def test_sponsor_membership_cache_is_bounded_and_expires(monkeypatch):
+    from app.services import sponsors
+
+    now = [0.0]
+    monkeypatch.setattr(sponsors.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(sponsors, "_MEMBERSHIP_CACHE_MAX_ENTRIES", 2)
+    sponsors.invalidate_sponsor_cache()
+
+    sponsors._remember_membership(1, True)
+    sponsors._remember_membership(2, False)
+    assert sponsors._cached_membership(1, now[0]) is True
+    sponsors._remember_membership(3, False)
+
+    assert len(sponsors._membership_cache) == 2
+    assert sponsors._cached_membership(2, now[0]) is None
+    assert sponsors._cached_membership(1, now[0]) is True
+    assert sponsors._cached_membership(3, now[0]) is False
+
+    now[0] = sponsors._CACHE_SECONDS + 1
+    sponsors._remember_membership(4, True)
+    assert list(sponsors._membership_cache) == [4]
+    assert sponsors._cached_membership(4, now[0]) is True
+
+
 def test_admin_adds_sponsor_from_plain_telegram_link_and_auto_names(monkeypatch):
     import asyncio
     from types import SimpleNamespace
