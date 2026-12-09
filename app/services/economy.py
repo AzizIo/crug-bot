@@ -724,9 +724,10 @@ async def daily_reward(session: AsyncSession, user: User) -> tuple[int, int]:
 
     user.daily_streak, user.is_premium, user.premium_until = claimed
     user.last_daily_at = now
-    reward = min(50 + user.daily_streak * 5, 100)
+    # Daily rewards should cover only 2–3 feed views, including Premium.
+    reward = min(2 + min(user.daily_streak - 1, 1), 3)
     if premium_is_active(user):
-        reward *= 2
+        reward = min(reward * 2, 3)
     await change_balance(
         session,
         user,

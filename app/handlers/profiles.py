@@ -64,17 +64,37 @@ def profile_keyboard(profile: CreatorProfile, own: bool = False) -> types.Inline
     rows = []
     if own:
         rows.extend([
-            [types.InlineKeyboardButton(text="✏️ Никнейм", callback_data="profile_edit:nickname")],
-            [types.InlineKeyboardButton(text="📝 Описание", callback_data="profile_edit:description")],
-            [types.InlineKeyboardButton(text="📷 Фотография", callback_data="profile_edit:photo")],
-            [types.InlineKeyboardButton(text="🎁 Мои наборы", callback_data="author_bundle:list")],
-            [types.InlineKeyboardButton(text="🔐 Приватность", callback_data="profile_privacy")],
-            [types.InlineKeyboardButton(text="💸 Вывести VC", callback_data="creator:withdrawal:start")],
-            [types.InlineKeyboardButton(text="🎬 Мои кружки", callback_data="profile_mycircles")],
-            [types.InlineKeyboardButton(text="➕ Загрузить кружок", callback_data="publish:start")],
+            [types.InlineKeyboardButton(text="⚙️ Настроить профиль", callback_data="profile_manage")],
+            [
+                types.InlineKeyboardButton(text="🎁 Мои наборы", callback_data="author_bundle:list"),
+                types.InlineKeyboardButton(text="💸 Вывести VC", callback_data="creator:withdrawal:start"),
+            ],
+            [
+                types.InlineKeyboardButton(text="🎬 Мои кружки", callback_data="profile_mycircles"),
+                types.InlineKeyboardButton(text="➕ Загрузить", callback_data="publish:start"),
+            ],
         ])
+        if getattr(profile, "moderation_status", "draft") not in {"pending", "approved"}:
+            rows.append([types.InlineKeyboardButton(
+                text="🌟 Стать автором",
+                callback_data="creator:onboarding",
+            )])
     rows.append([types.InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu")])
     return types.InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def profile_manage_keyboard() -> types.InlineKeyboardMarkup:
+    return types.InlineKeyboardMarkup(inline_keyboard=[
+        [
+            types.InlineKeyboardButton(text="✏️ Никнейм", callback_data="profile_edit:nickname"),
+            types.InlineKeyboardButton(text="📝 Описание", callback_data="profile_edit:description"),
+        ],
+        [
+            types.InlineKeyboardButton(text="📷 Фотография", callback_data="profile_edit:photo"),
+            types.InlineKeyboardButton(text="🔐 Приватность", callback_data="profile_privacy"),
+        ],
+        [types.InlineKeyboardButton(text="◀️ Назад в профиль", callback_data="profile_manage:back")],
+    ])
 
 
 async def public_profile_text(profile: CreatorProfile, user: User, own: bool = False) -> str:
@@ -107,6 +127,24 @@ async def public_profile_text(profile: CreatorProfile, user: User, own: bool = F
         elif profile.moderation_status in {"draft", "rejected"}:
             parts.append("📝 Профиль не опубликован. Отправьте изменения на модерацию.")
     return "\n".join(parts)
+
+
+@router.callback_query(F.data == "profile_manage")
+async def open_profile_manage(callback: types.CallbackQuery):
+    await callback.message.edit_reply_markup(reply_markup=profile_manage_keyboard())
+    await callback.answer()
+
+
+@router.callback_query(F.data == "profile_manage:back")
+async def close_profile_manage(callback: types.CallbackQuery):
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        if not user:
+            await callback.answer("Профиль не найден", show_alert=True)
+            return
+        profile = await get_or_create_profile(session, user)
+    await callback.message.edit_reply_markup(reply_markup=profile_keyboard(profile, own=True))
+    await callback.answer()
 
 
 @router.callback_query(F.data == "profile")
