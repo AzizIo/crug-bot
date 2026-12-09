@@ -76,10 +76,6 @@ def reactivation_keyboard() -> InlineKeyboardMarkup:
             text="🎬 Открыть Circle Nova",
             callback_data="menu",
         )],
-        [InlineKeyboardButton(
-            text="🔕 Не получать такие напоминания",
-            callback_data="notifications:reactivation:disable",
-        )],
     ])
 
 
@@ -118,7 +114,6 @@ async def send_due_reactivation_notifications(
 
     eligible = and_(
         User.is_blocked.is_(False),
-        User.disable_reactivation.is_(False),
         User.last_activity_at <= inactivity_cutoff,
         or_(
             User.last_reactivation_at.is_(None),
@@ -164,7 +159,6 @@ async def send_due_reactivation_notifications(
                     User.id == user_id,
                     User.reactivation_claimed_at == now,
                     User.is_blocked.is_(False),
-                    User.disable_reactivation.is_(False),
                     User.last_activity_at <= inactivity_cutoff,
                 )
                 .with_for_update()
