@@ -192,14 +192,14 @@ async def edit_nickname(message: types.Message, state: FSMContext):
         profile_id = profile.id
         author_name = user.full_name or f"User {user.id}"
         await session.commit()
-    await state.clear()
-    await message.answer("Никнейм отправлен на модерацию.")
     await _notify_profile_submission(
         message.bot,
         profile_id=profile_id,
         author_name=author_name,
         changed_field="Никнейм",
     )
+    await state.clear()
+    await message.answer("Никнейм отправлен на модерацию.")
 
 
 @router.message(CreatorProfileEdit.description, F.text)
@@ -219,14 +219,14 @@ async def edit_description(message: types.Message, state: FSMContext):
         profile_id = profile.id
         author_name = user.full_name or f"User {user.id}"
         await session.commit()
-    await state.clear()
-    await message.answer("Описание отправлено на модерацию.")
     await _notify_profile_submission(
         message.bot,
         profile_id=profile_id,
         author_name=author_name,
         changed_field="Описание",
     )
+    await state.clear()
+    await message.answer("Описание отправлено на модерацию.")
 
 
 @router.message(CreatorProfileEdit.photo, F.photo)
@@ -245,14 +245,14 @@ async def edit_photo(message: types.Message, state: FSMContext):
         profile_id = profile.id
         author_name = user.full_name or f"User {user.id}"
         await session.commit()
-    await state.clear()
-    await message.answer("Фотография отправлена на модерацию.")
     await _notify_profile_submission(
         message.bot,
         profile_id=profile_id,
         author_name=author_name,
         changed_field="Фотография",
     )
+    await state.clear()
+    await message.answer("Фотография отправлена на модерацию.")
 
 
 @router.callback_query(F.data == "profile_privacy")
@@ -481,7 +481,6 @@ async def complain_profile(callback: types.CallbackQuery):
         profile_nickname = profile.nickname
         reporter_name = complainer.full_name or f"User {complainer.id}"
         await session.commit()
-    await callback.answer("Жалоба отправлена", show_alert=True)
     await notify_admins(
         callback.bot,
         "<b>⚠️ Новая жалоба на анкету</b>\n"
@@ -491,6 +490,7 @@ async def complain_profile(callback: types.CallbackQuery):
         button_text="⚠️ Открыть жалобы на анкеты",
         callback_data="admin:profile_complaints",
     )
+    await callback.answer("Жалоба отправлена", show_alert=True)
 
 
 @router.callback_query(F.data.startswith("contact_buy:"))
