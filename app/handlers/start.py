@@ -58,17 +58,19 @@ def _daily_keyboard(*, ads_disabled: bool = False) -> types.InlineKeyboardMarkup
 
 
 def _notification_settings_view(user: User) -> tuple[str, types.InlineKeyboardMarkup]:
-    ads_disabled = bool(user.disable_ads)
-    rows = [
-        [types.InlineKeyboardButton(
+    rows = []
+    if monetization_enabled():
+        ads_disabled = bool(user.disable_ads)
+        rows.append([types.InlineKeyboardButton(
             text="✅ Включить рекламные задания" if ads_disabled else "🚫 Отключить рекламные задания",
             callback_data="ads:enable" if ads_disabled else "ads:disable",
-        )],
-        [types.InlineKeyboardButton(text="⌂ Главное меню", callback_data="menu")],
-    ]
-    text = (
-        "<b>🔔 НАСТРОЙКИ УВЕДОМЛЕНИЙ</b>\n\n"
-        f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\n"
+        )])
+    rows.append([types.InlineKeyboardButton(text="⌂ Главное меню", callback_data="menu")])
+    text = "<b>🔔 НАСТРОЙКИ УВЕДОМЛЕНИЙ</b>\n\n"
+    if monetization_enabled():
+        ads_disabled = bool(user.disable_ads)
+        text += f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\n"
+    text += (
         "Напоминания о возвращении: <b>включены</b>.\n\n"
         "Напоминания отправляются автоматически после периода отсутствия активности "
         "и всегда остаются включёнными."
