@@ -343,8 +343,8 @@ async def _first_coin_purchase_offer(telegram_id: int) -> str | None:
         )
         if not campaign:
             return None
+        coin_pack_amounts = await get_coin_pack_amounts(session)
 
-    coin_pack_amounts = await get_coin_pack_amounts(session)
     pack_bonuses = [
         f"{coins + coins * campaign.percent // 100:,}".replace(",", " ")
         for coins in coin_pack_amounts.values()
