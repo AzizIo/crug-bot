@@ -106,6 +106,109 @@ async def test_purchase_invoice_uses_configured_price_snapshot(
 
 
 @pytest.mark.asyncio
+async def test_new_coin_pack_invoice_snapshots_configured_price_and_coin_amount(monkeypatch):
+    class SettingsSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalars(self, _statement):
+            return [
+                SimpleNamespace(setting_key="coins:popular", setting_value=170),
+                SimpleNamespace(setting_key="coins_amount:popular", setting_value=125),
+            ]
+
+    message = SimpleNamespace(answer_invoice=AsyncMock())
+    callback = SimpleNamespace(
+        data="buy_coins:popular",
+        message=message,
+        answer=AsyncMock(),
+    )
+    monkeypatch.setattr(premium, "AsyncSessionLocal", SettingsSession)
+
+    await premium.buy_coins(callback)
+
+    invoice = message.answer_invoice.await_args.kwargs
+    assert invoice["payload"] == "coins:popular:170:125"
+    assert invoice["prices"][0].amount == 170
+    assert invoice["prices"][0].label == "125 Circles Coin"
+
+
+@pytest.mark.asyncio
+async def test_custom_coin_amount_creates_invoice_at_two_stars_per_coin():
+    class State:
+        clear = AsyncMock()
+
+    message = SimpleNamespace(
+        text="75",
+        answer_invoice=AsyncMock(),
+    )
+
+    await premium.receive_custom_coin_amount(message, State())
+
+    invoice = message.answer_invoice.await_args.kwargs
+    assert invoice["payload"] == "coins:custom:150:75"
+    assert invoice["prices"][0].amount == 150
+    assert invoice["prices"][0].label == "75 Circles Coin"
+
+
+@pytest.mark.asyncio
+async def test_pre_checkout_accepts_valid_custom_coin_invoice(monkeypatch):
+    user = User(id=1, telegram_id=1)
+    monkeypatch.setattr(
+        premium,
+        "AsyncSessionLocal",
+        lambda: PreCheckoutSession(user),
+    )
+    query = _pre_checkout(
+        payload="coins:custom:150:75",
+        amount=150,
+    )
+
+    await premium.pre_checkout(query)
+
+    query.answer.assert_awaited_once_with(ok=True)
+
+
+@pytest.mark.asyncio
+async def test_successful_payment_uses_coin_amount_snapshot_from_invoice(monkeypatch):
+    user = User(id=1, telegram_id=1, balance=0)
+
+    class Session(PreCheckoutSession):
+        async def commit(self):
+            return None
+
+    session = Session(user)
+    monkeypatch.setattr(premium, "AsyncSessionLocal", lambda: session)
+    apply_payment = AsyncMock(return_value=(SimpleNamespace(), True))
+    monkeypatch.setattr(premium, "apply_stars_pack_payment", apply_payment)
+    message = SimpleNamespace(
+        from_user=SimpleNamespace(id=1),
+        successful_payment=SimpleNamespace(
+            invoice_payload="coins:popular:180:100",
+            telegram_payment_charge_id="charge-pack-snapshot",
+            currency="XTR",
+            total_amount=180,
+        ),
+        answer=AsyncMock(),
+    )
+
+    await premium.successful_payment(message)
+
+    apply_payment.assert_awaited_once_with(
+        session,
+        user,
+        "charge-pack-snapshot",
+        "popular:100",
+        180,
+        expected_stars=180,
+    )
+    assert message.answer.await_args.args[0] == "✅ +100 CC зачислено."
+
+
+@pytest.mark.asyncio
 async def test_pre_checkout_accepts_registered_user_with_exact_stars(monkeypatch):
     user = User(id=1, telegram_id=1)
     monkeypatch.setattr(
