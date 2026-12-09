@@ -55,6 +55,7 @@ class VideoCircle(Base):
     description: Mapped[str | None] = mapped_column(String(512), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False, index=True)
     is_moderated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_anonymous: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"), nullable=False)
     created_at: Mapped[DateTime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
     random_key: Mapped[float] = mapped_column(
         Float,
