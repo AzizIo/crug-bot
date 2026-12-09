@@ -144,6 +144,58 @@ async def change_balance(
     return transaction
 
 
+async def credit_withdrawable_balance(
+    session: AsyncSession,
+    user: User,
+    amount: int,
+    kind: str,
+    description: str,
+    idempotency_key: str,
+) -> Transaction:
+    """Credit creator earnings that cannot be spent as Circles Coin."""
+    if not isinstance(amount, int) or isinstance(amount, bool) or amount < 0:
+        raise ValueError("Сумма вывода должна быть неотрицательным целым числом")
+    if not idempotency_key:
+        raise ValueError("Для начисления выводного баланса нужен ключ идемпотентности")
+    user = await _lock_user(session, user)
+    existing = await session.scalar(
+        select(Transaction).where(Transaction.idempotency_key == idempotency_key)
+    )
+    if existing:
+        if (
+            existing.user_id != user.id
+            or existing.amount != amount
+            or existing.type != kind
+        ):
+            raise ValueError("Ключ идемпотентности уже использован для другой операции")
+        return existing
+    new_balance = user.withdrawable_balance + amount
+    if new_balance < 0 or new_balance > MAX_BALANCE:
+        raise ValueError("Выводной баланс выходит за допустимые пределы")
+    user.withdrawable_balance = new_balance
+    transaction = Transaction(
+        user_id=user.id,
+        amount=amount,
+        type=kind,
+        description=description,
+        idempotency_key=idempotency_key,
+    )
+    session.add(transaction)
+    await session.flush()
+    return transaction
+
+
+def configured_creator_circle_reward() -> int:
+    raw = os.getenv("CIRCLE_FEED_REWARD_WITHDRAWAL", "5")
+    try:
+        reward = int(raw)
+    except ValueError as exc:
+        raise ValueError("CIRCLE_FEED_REWARD_WITHDRAWAL must be an integer") from exc
+    if not 0 <= reward <= 1_000_000:
+        raise ValueError("CIRCLE_FEED_REWARD_WITHDRAWAL must be between 0 and 1000000")
+    return reward
+
+
 def configured_feed_view_cost() -> int:
     return DEFAULT_FEED_VIEW_COST_CC
 

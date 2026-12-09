@@ -213,3 +213,108 @@ def test_admin_circle_anonymity_migration_follows_user_anonymity():
     assert 'down_revision = "0017_user_anonymity"' in migration
     assert '"is_anonymous"' in migration
     assert "action = 'trusted_import'" in migration
+
+
+def test_creator_onboarding_uses_one_complete_moderation_submission():
+    from app.handlers.profiles import CREATOR_INTRO_TEXT, creator_intro_keyboard
+
+    callbacks = [
+        button.callback_data
+        for row in creator_intro_keyboard().inline_keyboard
+        for button in row
+    ]
+    assert "creator:onboarding:agree" in callbacks
+    assert "только с 18 лет" in CREATOR_INTRO_TEXT
+    assert "несовершеннолетними" in CREATOR_INTRO_TEXT
+    assert "криптовалюта" in CREATOR_INTRO_TEXT
+    assert "Telegram Stars" in CREATOR_INTRO_TEXT
+    assert "перевод на карту" in CREATOR_INTRO_TEXT
+    assert "@vivod_krug" in CREATOR_INTRO_TEXT
+
+
+def test_withdrawable_balance_migration_follows_anonymity_migration():
+    from pathlib import Path
+
+    migration = (
+        Path(__file__).parents[1]
+        / "migrations"
+        / "versions"
+        / "0019_withdrawable_creator_balance.py"
+    ).read_text(encoding="utf-8")
+    assert 'revision = "0019_creator_withdrawal"' in migration
+    assert 'down_revision = "0018_anonymous_admin_circles"' in migration
+    assert '"withdrawable_balance"' in migration
+
+
+def test_pending_bundle_price_migration_follows_withdrawable_balance():
+    from pathlib import Path
+
+    migration = (
+        Path(__file__).parents[1]
+        / "migrations"
+        / "versions"
+        / "0020_pending_bundle_price.py"
+    ).read_text(encoding="utf-8")
+    assert 'revision = "0020_pending_bundle_price"' in migration
+    assert 'down_revision = "0019_creator_withdrawal"' in migration
+    assert '"pending_collection_price"' in migration
+
+
+def test_creator_onboarding_requests_bundle_price_before_moderation():
+    from app.handlers.states import CreatorOnboarding
+    from app.handlers.profiles import CREATOR_INTRO_TEXT
+
+    assert CreatorOnboarding.price is not None
+    assert "справедливую цену на наборы" in CREATOR_INTRO_TEXT
+
+
+def test_creator_profile_moderation_keeps_photo_description_nickname_and_price_together():
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.services.marketplace import submit_profile_for_moderation, set_profile_moderation
+
+    profile = SimpleNamespace(
+        id=7,
+        user_id=70,
+        nickname="Old name",
+        description="Old description",
+        photo_file_id="old-photo",
+        collection_price=10,
+        pending_nickname=None,
+        pending_description=None,
+        pending_photo_file_id=None,
+        pending_collection_price=None,
+        moderation_status="draft",
+        moderation_note=None,
+        submitted_at=None,
+        reviewed_at=None,
+        has_approved_version=False,
+    )
+    session = SimpleNamespace(
+        add=lambda _item: None,
+        flush=AsyncMock(),
+        scalar=AsyncMock(return_value=None),
+    )
+
+    asyncio.run(submit_profile_for_moderation(
+        session,
+        profile,
+        nickname="New name",
+        description="New description",
+        photo_file_id="new-photo",
+        collection_price=125,
+    ))
+    assert profile.moderation_status == "pending"
+    assert profile.pending_nickname == "New name"
+    assert profile.pending_description == "New description"
+    assert profile.pending_photo_file_id == "new-photo"
+    assert profile.pending_collection_price == 125
+
+    asyncio.run(set_profile_moderation(session, profile, "approved"))
+    assert profile.nickname == "New name"
+    assert profile.description == "New description"
+    assert profile.photo_file_id == "new-photo"
+    assert profile.collection_price == 125
+    assert profile.pending_collection_price is None

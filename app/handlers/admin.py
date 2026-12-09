@@ -62,6 +62,8 @@ from app.services.economy import (
     REFUND_RECONCILIATION_DELAY,
     cancel_pending_refund,
     change_balance,
+    credit_withdrawable_balance,
+    configured_creator_circle_reward,
     configured_first_purchase_bonus,
     confirm_pending_refund,
     refund_payment,
@@ -1080,6 +1082,7 @@ async def _show_admin_user_profile(
             f"Telegram ID: <code>{user.telegram_id}</code>\n"
             f"Внутренний ID: <code>{user.id}</code>\n"
             f"Баланс: <b>{user.balance} CC</b>\n"
+            f"Доступно к выводу: <b>{user.withdrawable_balance} VC</b>\n"
             f"Уровень / XP: <b>{user.level}</b> / {user.xp}\n"
             f"Premium: {premium_status}\n"
             f"Статус: {'заблокирован' if user.is_blocked else 'активен'}\n"
@@ -2334,6 +2337,11 @@ async def _show_profile_review(callback: CallbackQuery, profile_id_text: str) ->
             else profile.description
         )
         photo_file_id = profile.pending_photo_file_id or profile.photo_file_id
+        collection_price = (
+            profile.pending_collection_price
+            if profile.pending_collection_price is not None
+            else profile.collection_price
+        )
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(
@@ -2352,7 +2360,8 @@ async def _show_profile_review(callback: CallbackQuery, profile_id_text: str) ->
     await callback.message.edit_text(
         f"👤 <b>Проверка анкеты #{profile.id}</b>\n"
         f"Автор: {escape(user.full_name or f'User {user.id}')}\n"
-        f"Никнейм: <b>{escape(nickname)}</b>\n\n"
+        f"Никнейм: <b>{escape(nickname)}</b>\n"
+        f"Цена полного набора: <b>{collection_price if collection_price is not None else 'не указана'} CC</b>\n\n"
         f"{escape(description or 'Описание не указано')}",
         reply_markup=keyboard,
     )
@@ -2976,7 +2985,18 @@ async def _moderate_pending_circle(
         circle.is_moderated = True
         inviter_telegram_id = None
         referral_rewarded = False
+        creator_reward = 0
         if approve:
+            creator_reward = configured_creator_circle_reward()
+            if creator_reward and circle.author:
+                await credit_withdrawable_balance(
+                    session,
+                    circle.author,
+                    creator_reward,
+                    "withdrawable_circle_feed_reward",
+                    f"Награда за публикацию кружка #{circle.id}",
+                    idempotency_key=f"circle-feed-reward:{circle.id}",
+                )
             from app.services.users import reward_referrer_for_first_publication
 
             if circle.author and circle.author.referrer_id:
@@ -3017,7 +3037,12 @@ async def _moderate_pending_circle(
     await _notify_author(
         callback,
         author,
-        "✅ Ваш кружок одобрен и опубликован!"
+        (
+            f"✅ Ваш кружок одобрен и опубликован! Вам начислено "
+            f"<b>{creator_reward} VC</b> в валюту для вывода."
+            if creator_reward
+            else "✅ Ваш кружок одобрен и опубликован!"
+        )
         if approve
         else "❌ Ваш кружок отклонён модератором.",
     )

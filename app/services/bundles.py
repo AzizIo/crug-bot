@@ -10,7 +10,7 @@ from app.models.author_bundle import (
 from app.models.creator_profile import CreatorProfile
 from app.models.user import User
 from app.models.videocircle import VideoCircle
-from app.services.economy import MAX_BALANCE, change_balance, lock_user_balances
+from app.services.economy import MAX_BALANCE, change_balance, credit_withdrawable_balance, lock_user_balances
 from app.services.marketplace import platform_commission_percent, profile_is_public
 
 
@@ -348,13 +348,13 @@ async def purchase_author_bundle(
             f"Покупка набора #{bundle.id}: {bundle.name}",
             idempotency_key=f"{idempotency_key}:buyer",
         )
-        await change_balance(
+        await credit_withdrawable_balance(
             session,
             author,
             creator_amount,
-            "author_bundle_sale",
-            f"Продажа набора #{bundle.id}",
-            idempotency_key=f"{idempotency_key}:author",
+            "withdrawable_bundle_sale",
+            f"Доход с продажи набора #{bundle.id}",
+            idempotency_key=f"{idempotency_key}:author-withdrawable",
         )
     await session.flush()
     return purchase, items, True

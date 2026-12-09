@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.db import AsyncSessionLocal
-from app.handlers.states import CreatorProfileEdit
+from app.handlers.states import CreatorOnboarding, CreatorProfileEdit
 from app.models.author_bundle import AuthorBundle
 from app.models.creator_profile import CreatorProfile
 from app.models.user import User
@@ -69,6 +69,7 @@ def profile_keyboard(profile: CreatorProfile, own: bool = False) -> types.Inline
             [types.InlineKeyboardButton(text="📷 Фотография", callback_data="profile_edit:photo")],
             [types.InlineKeyboardButton(text="🎁 Мои наборы", callback_data="author_bundle:list")],
             [types.InlineKeyboardButton(text="🔐 Приватность", callback_data="profile_privacy")],
+            [types.InlineKeyboardButton(text="💸 Вывести VC", url="https://t.me/vivod_krug")],
             [types.InlineKeyboardButton(text="🎬 Мои кружки", callback_data="profile_mycircles")],
             [types.InlineKeyboardButton(text="➕ Загрузить кружок", callback_data="publish:start")],
         ])
@@ -97,8 +98,9 @@ async def public_profile_text(profile: CreatorProfile, user: User, own: bool = F
     parts.append(f"🎬 Опубликовано: <b>{count or 0}</b>")
     parts.append(f"🎁 Доступных наборов: <b>{bundle_count or 0}</b>")
     if own:
-        parts.append(f"💰 Заработано: <b>{stats['earned']}</b> CC")
-        parts.append(f"📦 Авторских наборов куплено: <b>{stats['bundle_sales']}</b>")
+        parts.append(f"💸 Доступно к выводу: <b>{stats['withdrawable_balance']}</b> VC")
+        parts.append(f"📈 Всего заработано: <b>{stats['earned']}</b> VC")
+        parts.append(f"📦 Продаж наборов: <b>{stats['bundle_sales']}</b>")
         parts.append(f"🔓 Контактов открыто: <b>{stats['contact_sales']}</b>")
         if profile.moderation_status == "pending":
             parts.append("⏳ Изменения профиля отправлены на модерацию.")
@@ -559,3 +561,219 @@ async def buy_contact(callback: types.CallbackQuery):
         f"Потрачено: <b>{purchase.amount}</b> CC\nНовый баланс: <b>{buyer.balance}</b> CC"
     )
     await callback.answer("Контакт открыт")
+
+
+CREATOR_INTRO_TEXT = (
+    "<b>Хотите зарабатывать в OnlyКружки?</b>\n\n"
+    "1. 👤 <b>Настройте свой профиль красиво и привлекательно!</b>\n"
+    "   — Поставьте справедливую цену на наборы.\n"
+    "   — Выберите красивую фотографию.\n"
+    "   — Напишите привлекательное описание.\n\n"
+    "2. 🔞 <b>Загружайте интересные кружки</b>, чтобы привлекать аудиторию. "
+    "За каждый одобренный кружок, попавший в ленту, начисляется награда.\n\n"
+    "3. ❓ <b>Как это работает?</b>\n"
+    "Пользователи увидят ваши опубликованные кружки и смогут открыть ваш профиль "
+    "и приобрести набор. Процент с продажи набора поступает в отдельную валюту "
+    "для вывода — её нельзя потратить на покупки внутри бота.\n\n"
+    "4. ⚠️ <b>Запрещено:</b> ссылки, контент с несовершеннолетними, "
+    "насилие, незаконный контент и любые материалы, нарушающие правила платформы. "
+    "Публикации и анкеты проходят модерацию.\n\n"
+    "5. 💸 <b>Способы вывода:</b> криптовалюта 💰, Telegram Stars ⭐, "
+    "перевод на карту 💳. Условия и обработку вывода уточняйте "
+    "в <a href=\"https://t.me/vivod_krug\">@vivod_krug</a>.\n\n"
+    "<b>Важно:</b> создавать анкету автора и публиковать взрослый контент "
+    "можно только с 18 лет. Отправляя анкету, вы подтверждаете свой возраст "
+    "и согласие с правилами.\n\n"
+    "Нажмите кнопку ниже, чтобы начать настройку профиля. "
+    "Все данные анкеты будут отправлены на модерацию одним сообщением."
+)
+
+
+def creator_intro_keyboard() -> types.InlineKeyboardMarkup:
+    return types.InlineKeyboardMarkup(inline_keyboard=[
+        [types.InlineKeyboardButton(
+            text="✅ Мне есть 18 лет, согласен продолжить",
+            callback_data="creator:onboarding:agree",
+        )],
+        [types.InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu")],
+    ])
+
+
+async def _send_creator_intro(message: types.Message, telegram_id: int) -> None:
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
+        if not user:
+            await message.answer("Сначала откройте /start.")
+            return
+        profile = await get_or_create_profile(session, user)
+        status = profile.moderation_status
+        await session.commit()
+    if status == "pending":
+        await message.answer("⏳ Ваша анкета уже отправлена на модерацию. Дождитесь решения.")
+        return
+    if status == "approved":
+        await message.answer(
+            "✅ Вы уже стали автором. Управлять профилем и кружками можно в разделе «Мой профиль»."
+        )
+        return
+    await message.answer(CREATOR_INTRO_TEXT, reply_markup=creator_intro_keyboard())
+
+
+@router.message(F.text.func(lambda value: isinstance(value, str) and value.strip() == "💸 Стать автором"))
+async def creator_onboarding_entry(message: types.Message, state: FSMContext) -> None:
+    await state.clear()
+    await _send_creator_intro(message, message.from_user.id)
+
+
+@router.callback_query(F.data == "creator:onboarding")
+async def creator_onboarding_entry_callback(callback: types.CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    await _send_creator_intro(callback.message, callback.from_user.id)
+    await callback.answer()
+
+
+@router.callback_query(F.data == "creator:onboarding:agree")
+async def creator_onboarding_agree(callback: types.CallbackQuery, state: FSMContext) -> None:
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        if not user:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+        profile = await get_or_create_profile(session, user)
+        if profile.moderation_status == "pending":
+            await callback.answer("Анкета уже находится на модерации.", show_alert=True)
+            return
+        if profile.moderation_status == "approved":
+            await callback.answer("Вы уже стали автором.", show_alert=True)
+            return
+        await session.commit()
+    await state.clear()
+    await state.set_state(CreatorOnboarding.photo)
+    await callback.message.answer(
+        "📷 <b>Шаг 1 из 4 — фотография профиля</b>\n"
+        "Отправьте фотографию, которая будет отображаться в вашей анкете."
+    )
+    await callback.answer()
+
+
+@router.message(CreatorOnboarding.photo, F.photo)
+async def creator_onboarding_photo(message: types.Message, state: FSMContext) -> None:
+    await state.update_data(creator_photo_file_id=message.photo[-1].file_id)
+    await state.set_state(CreatorOnboarding.description)
+    await message.answer(
+        "📝 <b>Шаг 2 из 4 — описание</b>\n"
+        "Расскажите о себе и своих кружках. До 300 символов. Ссылки запрещены."
+    )
+
+
+@router.message(CreatorOnboarding.photo)
+async def creator_onboarding_require_photo(message: types.Message) -> None:
+    await message.answer("Пожалуйста, отправьте именно фотографию профиля.")
+
+
+@router.message(CreatorOnboarding.description, F.text)
+async def creator_onboarding_description(message: types.Message, state: FSMContext) -> None:
+    try:
+        value = validate_description(message.text or "")
+    except ValueError as exc:
+        await message.answer(str(exc))
+        return
+    if not value:
+        await message.answer("Описание не должно быть пустым. Напишите пару предложений о себе.")
+        return
+    await state.update_data(creator_description=value)
+    await state.set_state(CreatorOnboarding.nickname)
+    await message.answer(
+        "👤 <b>Шаг 3 из 4 — никнейм</b>\n"
+        "Придумайте отображаемое имя автора (2–32 символа). Это имя увидят пользователи."
+    )
+
+
+@router.message(CreatorOnboarding.description)
+async def creator_onboarding_require_description(message: types.Message) -> None:
+    await message.answer("Отправьте описание обычным текстовым сообщением.")
+
+
+@router.message(CreatorOnboarding.nickname, F.text)
+async def creator_onboarding_nickname(message: types.Message, state: FSMContext) -> None:
+    try:
+        nickname = validate_nickname(message.text or "")
+    except ValueError as exc:
+        await message.answer(str(exc))
+        return
+    await state.update_data(creator_nickname=nickname)
+    await state.set_state(CreatorOnboarding.price)
+    await message.answer(
+        "💰 <b>Шаг 4 из 4 — цена полного набора</b>\n"
+        "Укажите стоимость всех одобренных кружков в CC. "
+        "Введите целое число от 0 до 2147483647. Ноль означает бесплатный набор."
+    )
+
+
+@router.message(CreatorOnboarding.price, F.text)
+async def creator_onboarding_price(message: types.Message, state: FSMContext) -> None:
+    raw = (message.text or "").strip()
+    if not raw.isascii() or not raw.isdecimal():
+        await message.answer("Цена должна быть целым неотрицательным числом.")
+        return
+    price = int(raw)
+    if price > 2_147_483_647:
+        await message.answer("Максимальная цена — 2147483647 CC.")
+        return
+    data = await state.get_data()
+    photo_file_id = data.get("creator_photo_file_id")
+    description = data.get("creator_description")
+    nickname = data.get("creator_nickname")
+    if (
+        not isinstance(photo_file_id, str)
+        or not photo_file_id
+        or not isinstance(description, str)
+        or not isinstance(nickname, str)
+    ):
+        await state.clear()
+        await message.answer("Анкета устарела. Начните настройку заново: «💸 Стать автором».")
+        return
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
+        if not user:
+            await state.clear()
+            await message.answer("Сначала откройте /start.")
+            return
+        profile = await get_or_create_profile(session, user)
+        if profile.moderation_status in {"pending", "approved"}:
+            await state.clear()
+            await message.answer("Анкета уже отправлена или профиль уже одобрен.")
+            return
+        await submit_profile_for_moderation(
+            session,
+            profile,
+            nickname=nickname,
+            description=description,
+            photo_file_id=photo_file_id,
+            collection_price=price,
+        )
+        profile_id = profile.id
+        author_name = user.full_name or f"User {user.id}"
+        await session.commit()
+    await _notify_profile_submission(
+        message.bot,
+        profile_id=profile_id,
+        author_name=author_name,
+        changed_field="Полная анкета автора: фото, описание, никнейм и цена набора",
+    )
+    await state.clear()
+    await message.answer(
+        "✅ <b>Полная анкета отправлена на модерацию!</b>\n"
+        "Фото, описание, никнейм и цена набора отправлены вместе. "
+        "После проверки вы получите уведомление."
+    )
+
+
+@router.message(CreatorOnboarding.price)
+async def creator_onboarding_require_price(message: types.Message) -> None:
+    await message.answer("Отправьте цену обычным текстом — целым числом CC.")
+
+
+@router.message(CreatorOnboarding.nickname)
+async def creator_onboarding_require_nickname(message: types.Message) -> None:
+    await message.answer("Отправьте никнейм обычным текстовым сообщением.")
