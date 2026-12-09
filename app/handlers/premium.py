@@ -10,7 +10,6 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.db import AsyncSessionLocal
-from app.features import monetization_enabled
 from app.models.payment import Payment
 from app.models.promotion import FirstPurchaseBonusGrant, FirstPurchaseCampaign
 from app.models.transaction import Transaction
@@ -321,12 +320,6 @@ async def buy_coins(callback: types.CallbackQuery):
 
 @router.pre_checkout_query()
 async def pre_checkout(pre_checkout_query: types.PreCheckoutQuery):
-    if not monetization_enabled():
-        await pre_checkout_query.answer(
-            ok=False,
-            error_message="Оплата временно отключена.",
-        )
-        return
     invoice = _parse_star_invoice_payload(pre_checkout_query.invoice_payload)
     if invoice is None:
         await pre_checkout_query.answer(ok=False, error_message="Неизвестный товар")
