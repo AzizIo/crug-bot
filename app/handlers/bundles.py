@@ -45,7 +45,7 @@ def _bundle_purchases_keyboard(
     total: int,
 ) -> types.InlineKeyboardMarkup:
     rows = [[types.InlineKeyboardButton(
-        text=f"📦 Полная коллекция · {purchase.amount} CC",
+        text=f"📦 Покупка #{purchase.id} · {purchase.amount} CC",
         callback_data=f"author_bundle:purchase:{purchase.id}:0",
     )] for purchase in purchases]
     navigation = []
