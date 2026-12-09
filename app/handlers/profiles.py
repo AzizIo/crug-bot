@@ -684,7 +684,7 @@ async def creator_onboarding_description(message: types.Message, state: FSMConte
     await state.update_data(creator_description=value)
     await state.set_state(CreatorOnboarding.nickname)
     await message.answer(
-        "👤 <b>Шаг 3 из 3 — никнейм</b>\n"
+        "👤 <b>Шаг 3 из 4 — никнейм</b>\n"
         "Придумайте отображаемое имя автора (2–32 символа). Это имя увидят пользователи."
     )
 
@@ -701,10 +701,35 @@ async def creator_onboarding_nickname(message: types.Message, state: FSMContext)
     except ValueError as exc:
         await message.answer(str(exc))
         return
+    await state.update_data(creator_nickname=nickname)
+    await state.set_state(CreatorOnboarding.price)
+    await message.answer(
+        "💰 <b>Шаг 4 из 4 — цена полного набора</b>\\n"
+        "Укажите стоимость всех одобренных кружков в CC. "
+        "Введите целое число от 0 до 2147483647. Ноль означает бесплатный набор."
+    )
+
+
+@router.message(CreatorOnboarding.price, F.text)
+async def creator_onboarding_price(message: types.Message, state: FSMContext) -> None:
+    raw = (message.text or "").strip()
+    if not raw.isascii() or not raw.isdecimal():
+        await message.answer("Цена должна быть целым неотрицательным числом.")
+        return
+    price = int(raw)
+    if price > 2_147_483_647:
+        await message.answer("Максимальная цена — 2147483647 CC.")
+        return
     data = await state.get_data()
     photo_file_id = data.get("creator_photo_file_id")
     description = data.get("creator_description")
-    if not isinstance(photo_file_id, str) or not photo_file_id or not isinstance(description, str):
+    nickname = data.get("creator_nickname")
+    if (
+        not isinstance(photo_file_id, str)
+        or not photo_file_id
+        or not isinstance(description, str)
+        or not isinstance(nickname, str)
+    ):
         await state.clear()
         await message.answer("Анкета устарела. Начните настройку заново: «💸 Стать автором».")
         return
@@ -725,6 +750,7 @@ async def creator_onboarding_nickname(message: types.Message, state: FSMContext)
             nickname=nickname,
             description=description,
             photo_file_id=photo_file_id,
+            collection_price=price,
         )
         profile_id = profile.id
         author_name = user.full_name or f"User {user.id}"
@@ -733,13 +759,19 @@ async def creator_onboarding_nickname(message: types.Message, state: FSMContext)
         message.bot,
         profile_id=profile_id,
         author_name=author_name,
-        changed_field="Полная анкета автора: фото, описание и никнейм",
+        changed_field="Полная анкета автора: фото, описание, никнейм и цена набора",
     )
     await state.clear()
     await message.answer(
-        "✅ <b>Анкета отправлена на модерацию!</b>\n"
-        "Фото, описание и никнейм отправлены вместе. После проверки вы получите уведомление."
+        "✅ <b>Полная анкета отправлена на модерацию!</b>\\n"
+        "Фото, описание, никнейм и цена набора отправлены вместе. "
+        "После проверки вы получите уведомление."
     )
+
+
+@router.message(CreatorOnboarding.price)
+async def creator_onboarding_require_price(message: types.Message) -> None:
+    await message.answer("Отправьте цену обычным текстом — целым числом CC.")
 
 
 @router.message(CreatorOnboarding.nickname)
