@@ -1,3 +1,4 @@
+from collections import OrderedDict
 import logging
 import time
 
@@ -12,12 +13,51 @@ from app.models.sponsor import SponsorChannel
 
 logger = logging.getLogger(__name__)
 _CACHE_SECONDS = 30
-_membership_cache: dict[int, tuple[float, bool]] = {}
+_MEMBERSHIP_CACHE_MAX_ENTRIES = 10_000
+_membership_cache: OrderedDict[int, tuple[float, bool]] = OrderedDict()
+_membership_cache_next_cleanup = 0.0
 _sponsor_cache: tuple[float, list[SponsorChannel]] | None = None
 
 
 class SponsorCheckUnavailable(Exception):
     pass
+
+
+def _clear_membership_cache() -> None:
+    global _membership_cache_next_cleanup
+    _membership_cache.clear()
+    _membership_cache_next_cleanup = 0.0
+
+
+def _cached_membership(telegram_id: int, now: float) -> bool | None:
+    cached = _membership_cache.get(telegram_id)
+    if cached is None:
+        return None
+    expires_at, is_member = cached
+    if expires_at <= now:
+        del _membership_cache[telegram_id]
+        return None
+    _membership_cache.move_to_end(telegram_id)
+    return is_member
+
+
+def _remember_membership(telegram_id: int, is_member: bool) -> None:
+    global _membership_cache_next_cleanup
+    now = time.monotonic()
+    if now >= _membership_cache_next_cleanup:
+        expired_ids = [
+            user_id
+            for user_id, (expires_at, _) in _membership_cache.items()
+            if expires_at <= now
+        ]
+        for user_id in expired_ids:
+            del _membership_cache[user_id]
+        _membership_cache_next_cleanup = now + _CACHE_SECONDS
+
+    _membership_cache.pop(telegram_id, None)
+    _membership_cache[telegram_id] = (now + _CACHE_SECONDS, is_member)
+    while len(_membership_cache) > _MEMBERSHIP_CACHE_MAX_ENTRIES:
+        _membership_cache.popitem(last=False)
 
 
 async def get_sponsors(*, force_refresh: bool = False) -> list[SponsorChannel]:
@@ -29,16 +69,16 @@ async def get_sponsors(*, force_refresh: bool = False) -> list[SponsorChannel]:
         sponsors = list((await session.scalars(
             select(SponsorChannel).order_by(SponsorChannel.id)
         )).all())
-    _sponsor_cache = (now + _CACHE_SECONDS, sponsors)
+    _sponsor_cache = (time.monotonic() + _CACHE_SECONDS, sponsors)
     if force_refresh:
-        _membership_cache.clear()
+        _clear_membership_cache()
     return sponsors
 
 
 def invalidate_sponsor_cache() -> None:
     global _sponsor_cache
     _sponsor_cache = None
-    _membership_cache.clear()
+    _clear_membership_cache()
 
 
 def sponsor_keyboard(sponsors: list[SponsorChannel]) -> InlineKeyboardMarkup:
@@ -74,10 +114,10 @@ async def check_sponsor_membership(
     if not sponsors:
         return True, []
 
-    now = time.monotonic()
-    cached = _membership_cache.get(telegram_id)
-    if not force and cached and cached[0] > now:
-        return cached[1], sponsors
+    if not force:
+        cached = _cached_membership(telegram_id, time.monotonic())
+        if cached is not None:
+            return cached, sponsors
 
     for sponsor in sponsors:
         try:
@@ -93,8 +133,8 @@ async def check_sponsor_membership(
             )
             raise SponsorCheckUnavailable from exc
         if not is_sponsor_member(member):
-            _membership_cache[telegram_id] = (now + _CACHE_SECONDS, False)
+            _remember_membership(telegram_id, False)
             return False, sponsors
 
-    _membership_cache[telegram_id] = (now + _CACHE_SECONDS, True)
+    _remember_membership(telegram_id, True)
     return True, sponsors
