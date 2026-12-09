@@ -641,6 +641,9 @@ async def open_feed_circle(
 
     charge_amount = 0
     insufficient_balance: tuple[int, int] | None = None
+    rating = 0
+    public_author_id = None
+    allow_contact = False
     async with AsyncSessionLocal() as session:
         user = await session.scalar(
             select(User).where(User.telegram_id == callback.from_user.id)
