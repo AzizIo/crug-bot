@@ -150,7 +150,11 @@ async def send_due_reactivation_notifications(
         "blocked": 0,
         "failed": 0,
     }
-    for user_id in recipient_ids:
+    for index, user_id in enumerate(recipient_ids):
+        # Stay comfortably below Telegram's global message throughput limit.
+        if index:
+            await asyncio.sleep(0.05)
+
         # Recheck the claim and activity immediately before sending. If the user
         # became active or opted out after the batch was selected, skip delivery.
         async with AsyncSessionLocal() as session:
