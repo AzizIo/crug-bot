@@ -95,7 +95,10 @@ def test_all_main_menu_buttons_are_navigation_labels(is_premium):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("text", ["👥 Смотреть анкеты", "🎁 Бонусы"])
+@pytest.mark.parametrize(
+    "text",
+    ["👥 Смотреть анкеты", "🎁 Бонусы", "🔗 Пригласить друга"],
+)
 async def test_profile_edit_state_clears_before_menu_navigation(text):
     state = SimpleNamespace(
         get_state=AsyncMock(return_value="CreatorProfileEdit:nickname"),

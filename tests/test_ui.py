@@ -33,9 +33,63 @@ def test_main_menu_has_premium_button(monkeypatch):
     premium = next(button for button in buttons if button.text == "💎 Premium активен")
     assert premium.style == ButtonStyle.SUCCESS
     assert premium.icon_custom_emoji_id is None
-    assert len(keyboard.keyboard) == 5
+    assert len(keyboard.keyboard) == 6
     assert "👥 Смотреть анкеты" in labels
     assert "🎁 Бонусы" in labels
+    assert "🔗 Пригласить друга" in labels
+
+
+def test_daily_reward_settings_can_be_reenabled():
+    from app.handlers.start import _daily_keyboard
+
+    disabled_callbacks = [
+        button.callback_data
+        for row in _daily_keyboard(ads_disabled=True).inline_keyboard
+        for button in row
+    ]
+    enabled_callbacks = [
+        button.callback_data
+        for row in _daily_keyboard().inline_keyboard
+        for button in row
+    ]
+    assert "ads:enable" in disabled_callbacks
+    assert "ads:disable" in enabled_callbacks
+
+
+def test_welcome_and_premium_copy_use_actual_product_benefits(monkeypatch):
+    from app.handlers.start import _welcome_text
+    from app.handlers.premium import _premium_text
+
+    monkeypatch.setenv("START_BONUS_CC", "250")
+    welcome = _welcome_text()
+    premium = _premium_text()
+
+    assert "начисляется 250 CC" in welcome
+    assert "×2" in premium
+    assert "1 CC за просмотр" in premium
+    assert "бесплат" not in premium.lower()
+
+
+def test_referral_screen_has_personal_link_and_share_action():
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.handlers.start import _referral_content
+
+    class FakeBot:
+        async def get_me(self):
+            return SimpleNamespace(username="circle_nova_bot")
+
+    text, keyboard = asyncio.run(_referral_content(FakeBot(), 12345))
+    buttons = [
+        button
+        for row in keyboard.inline_keyboard
+        for button in row
+    ]
+
+    assert "https://t.me/circle_nova_bot?start=ref_12345" in text
+    assert any(button.text == "📤 Поделиться ссылкой" for button in buttons)
+    assert any(button.url and button.url.startswith("https://t.me/share/url?") for button in buttons)
 
 
 def test_more_menu_does_not_expose_removed_sections():
@@ -499,6 +553,7 @@ def test_main_registers_author_bundle_and_category_routers(monkeypatch):
 
 def test_admin_panel_has_circle_import_and_delete_actions():
     from app.handlers.admin import (
+        _admin_group_keyboard,
         _admin_delete_queue_keyboard,
         _admin_delete_confirm_keyboard,
         _admin_keyboard,
@@ -516,10 +571,21 @@ def test_admin_panel_has_circle_import_and_delete_actions():
         for button in row
     }
     assert {
-        "admin:users",
-        "admin:add_circles",
-        "admin:delete_circles",
+        "admin:group:users",
+        "admin:group:content",
     } <= panel_callbacks
+    content_callbacks = {
+        button.callback_data
+        for row in _admin_group_keyboard("content").inline_keyboard
+        for button in row
+    }
+    users_callbacks = {
+        button.callback_data
+        for row in _admin_group_keyboard("users").inline_keyboard
+        for button in row
+    }
+    assert {"admin:add_circles", "admin:delete_circles"} <= content_callbacks
+    assert "admin:users" in users_callbacks
     assert "admin:delete_confirm:27" in confirm_callbacks
 
     page_callbacks = {
@@ -543,6 +609,7 @@ def test_admin_users_action_builds_working_list(monkeypatch):
     from types import SimpleNamespace
 
     from app.handlers import admin as admin_handlers
+    from app.models.videocircle import VideoCircle
 
     user = SimpleNamespace(id=23, telegram_id=456, is_blocked=False)
 
@@ -593,7 +660,7 @@ def test_admin_users_action_builds_working_list(monkeypatch):
     ]
     assert "Всего: <b>4</b>" in callback.message.text
     assert "Заблокировано: <b>1</b>" in callback.message.text
-    assert "admin:toggle_block:23" in callbacks
+    assert "admin:toggle_block_confirm:23" in callbacks
     assert callback.answered
 
 
@@ -602,6 +669,7 @@ def test_admin_bulk_add_publishes_video_note_immediately(monkeypatch):
     from types import SimpleNamespace
 
     from app.handlers import admin as admin_handlers
+    from app.models.videocircle import VideoCircle
 
     monkeypatch.setenv("ADMIN_IDS", "123")
     saved_circles = []
@@ -618,6 +686,9 @@ def test_admin_bulk_add_publishes_video_note_immediately(monkeypatch):
 
         def add(self, circle):
             saved_circles.append(circle)
+
+        async def flush(self):
+            saved_circles[0].id = 41
 
         async def commit(self):
             return None
@@ -643,10 +714,15 @@ def test_admin_bulk_add_publishes_video_note_immediately(monkeypatch):
     state = State()
     asyncio.run(admin_handlers.add_admin_circle(message, state))
 
-    assert len(saved_circles) == 1
-    assert saved_circles[0].file_id == "telegram-file-id"
-    assert saved_circles[0].status == "approved"
-    assert saved_circles[0].is_moderated is True
+    imported_circle = next(item for item in saved_circles if isinstance(item, VideoCircle))
+    assert imported_circle.file_id == "telegram-file-id"
+    assert imported_circle.status == "approved"
+    assert imported_circle.is_moderated is True
+    assert any(
+        getattr(log, "action", None) == "trusted_import"
+        and getattr(log, "videocircle_id", None) == 41
+        for log in saved_circles
+    )
     assert "добавлен в ленту" in message.response[0]
     assert not state.cleared
 

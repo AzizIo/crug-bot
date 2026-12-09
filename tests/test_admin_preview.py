@@ -502,10 +502,12 @@ def test_preview_filters_and_pagination_use_expected_query_and_offsets():
     assert "admin:preview:item:all:15:8" in callbacks
 
 
-def test_preview_section_is_wired_into_existing_admin_keyboard():
+def test_preview_section_is_wired_into_moderation_group():
+    from app.handlers.admin import _admin_group_keyboard
+
     callbacks = [
         button.callback_data
-        for row in admin._admin_keyboard().inline_keyboard
+        for row in _admin_group_keyboard("moderation").inline_keyboard
         for button in row
     ]
     assert "admin:preview:filters" in callbacks

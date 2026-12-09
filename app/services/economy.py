@@ -383,6 +383,7 @@ async def apply_first_purchase_bonus(
         select(FirstPurchaseCampaign)
         .where(
             FirstPurchaseCampaign.is_active.is_(True),
+            FirstPurchaseCampaign.started_at <= now,
             FirstPurchaseCampaign.expires_at > now,
         )
         .order_by(FirstPurchaseCampaign.id.desc())
@@ -404,6 +405,7 @@ async def apply_first_purchase_bonus(
     previous = await session.scalar(
         select(Payment.id).where(
             Payment.user_id == user.id,
+            Payment.kind == "currency_pack",
             Payment.status == "completed",
             Payment.telegram_charge_id != charge_id,
         ).limit(1)

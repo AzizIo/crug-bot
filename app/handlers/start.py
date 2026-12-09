@@ -1,9 +1,10 @@
-from aiogram import F, Router, types
+from aiogram import Bot, F, Router, types
 from aiogram.enums import ChatMemberStatus
 from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
 from sqlalchemy import select
+from urllib.parse import quote
 
 from app.db import AsyncSessionLocal
 from app.models.profile_support import AdvertisingTask
@@ -14,28 +15,39 @@ from app.services.sponsors import (
     check_sponsor_membership,
     sponsor_keyboard,
 )
-from app.utils.ui import LOGO, NAME, back_menu, main_menu
+from app.utils.ui import LOGO, NAME, main_menu
 
 router = Router(name="start")
 
 
-def _daily_keyboard() -> types.InlineKeyboardMarkup:
+def _daily_keyboard(*, ads_disabled: bool = False) -> types.InlineKeyboardMarkup:
+    settings_button = types.InlineKeyboardButton(
+        text=(
+            "✅ Включить рекламные задания"
+            if ads_disabled
+            else "🚫 Отключить рекламные задания"
+        ),
+        callback_data="ads:enable" if ads_disabled else "ads:disable",
+    )
     return types.InlineKeyboardMarkup(inline_keyboard=[
         [types.InlineKeyboardButton(text="📢 Рекламные задания", callback_data="ads:list")],
-        [types.InlineKeyboardButton(text="🚫 Отключить задания", callback_data="ads:disable")],
+        [settings_button],
         [types.InlineKeyboardButton(text="◀️ Назад в ленту", callback_data="feed:new")],
         [types.InlineKeyboardButton(text="⌂ Главное меню", callback_data="menu")],
     ])
 
 
-WELCOME = (
-    f"<b>{LOGO}  {NAME.upper()}</b>\n"
-    "<i>Ваша новая лента ярких моментов</i>\n\n"
-    "<b>Смотрите.</b> Открывайте крутые видеокружки.\n"
-    "<b>Создавайте.</b> Публикуйте свои истории.\n"
-    "<b>Развивайтесь.</b> Получайте награды за популярность.\n\n"
-    "Выберите раздел ниже ➡️"
-)
+def _welcome_text() -> str:
+    start_bonus = configured_reward("START_BONUS_CC", 100)
+    return (
+        f"<b>{LOGO}  {NAME.upper()}</b>\n"
+        "<i>Ваша новая лента ярких моментов</i>\n\n"
+        f"<b>Смотрите.</b> Каждый новый кружок стоит 1 CC. "
+        f"Новым участникам начисляется {start_bonus} CC.\n"
+        "<b>Создавайте.</b> Публикуйте свои истории.\n"
+        "<b>Развивайтесь.</b> Забирайте ежедневный бонус, приглашайте друзей и получайте награды.\n\n"
+        "Выберите раздел ниже ➡️"
+    )
 
 
 def _parse_referrer_id(parameter: str | None) -> int | None:
@@ -48,6 +60,33 @@ def _parse_referrer_id(parameter: str | None) -> int | None:
     if not 0 < referrer_id <= 9_223_372_036_854_775_807:
         return None
     return referrer_id
+
+
+async def _referral_content(bot: Bot, telegram_id: int) -> tuple[str, types.InlineKeyboardMarkup]:
+    bot_username = (await bot.get_me()).username
+    if not bot_username:
+        raise RuntimeError("Telegram bot username is unavailable")
+    link = f"https://t.me/{bot_username}?start=ref_{telegram_id}"
+    inviter_reward = configured_reward("REFERRAL_BONUS_CC", 25)
+    friend_reward = configured_reward("REFERRAL_WELCOME_BONUS_CC", 10)
+    start_bonus = configured_reward("START_BONUS_CC", 100)
+    share_url = (
+        "https://t.me/share/url?"
+        f"url={quote(link, safe='')}"
+        f"&text={quote('Присоединяйся к Circle Nova — смотри кружки и публикуй свои!', safe='')}"
+    )
+    return (
+        "<b>🔗 ПРИГЛАСИ ДРУГА</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        f"<b>Ваш бонус:</b> {inviter_reward} CC после первой одобренной публикации друга.\n"
+        f"<b>Бонус друга:</b> {start_bonus + friend_reward} CC при регистрации по ссылке.\n\n"
+        "Поделитесь персональной ссылкой:\n"
+        f"<code>{link}</code>",
+        types.InlineKeyboardMarkup(inline_keyboard=[
+            [types.InlineKeyboardButton(text="📤 Поделиться ссылкой", url=share_url)],
+            [types.InlineKeyboardButton(text="◀️ Назад в меню", callback_data="menu")],
+        ]),
+    )
 
 
 @router.message(CommandStart())
@@ -78,7 +117,7 @@ async def cmd_start(message: types.Message, state: FSMContext):
         )
         return
 
-    await message.answer(WELCOME, reply_markup=main_menu(user.is_premium))
+    await message.answer(_welcome_text(), reply_markup=main_menu(user.is_premium))
 
 
 @router.callback_query(F.data == "sponsors:check")
@@ -112,7 +151,7 @@ async def check_required_sponsors(callback: types.CallbackQuery):
     await callback.message.edit_text("✅ Подписка подтверждена.")
     await callback.bot.send_message(
         callback.from_user.id,
-        WELCOME,
+        _welcome_text(),
         reply_markup=main_menu(bool(user and user.is_premium)),
     )
     await callback.answer()
@@ -127,7 +166,7 @@ async def open_menu(callback: types.CallbackQuery, state: FSMContext):
     await _clear_feed(callback.message, state, delete_current=True)
     await callback.bot.send_message(
         callback.from_user.id,
-        WELCOME,
+        _welcome_text(),
         reply_markup=main_menu(bool(user and user.is_premium)),
     )
     await callback.answer()
@@ -143,7 +182,7 @@ async def removed_more_message(message: types.Message):
     await message.answer("Дополнительный раздел удалён")
 
 
-async def _claim_daily(telegram_id: int) -> tuple[int, int]:
+async def _claim_daily(telegram_id: int) -> tuple[int, int, bool]:
     async with AsyncSessionLocal() as session:
         from sqlalchemy import select
         from app.models.user import User
@@ -151,16 +190,18 @@ async def _claim_daily(telegram_id: int) -> tuple[int, int]:
         if not user:
             raise LookupError("Сначала откройте /start")
         reward, streak = await daily_reward(session, user)
+        ads_disabled = user.disable_ads
         await session.commit()
-        return reward, streak
+        return reward, streak, ads_disabled
 
 
-def _daily_text(reward: int, streak: int) -> str:
+def _daily_text(reward: int, streak: int, *, ads_disabled: bool = False) -> str:
     return (
         f"<b>🎁 ЕЖЕДНЕВНЫЙ БОНУС</b>\n"
         f"━━━━━━━━━━━━━━━━━━\n\n"
         f"<b>+{reward}</b> Circles Coin получено\n"
         f"🔥 Серия: <b>{streak} дн.</b>\n\n"
+        f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\n\n"
         f"<i>Возвращайтесь завтра — награда станет больше.</i>"
     )
 
@@ -168,13 +209,13 @@ def _daily_text(reward: int, streak: int) -> str:
 @router.callback_query(F.data == "daily")
 async def claim_daily(callback: types.CallbackQuery):
     try:
-        reward, streak = await _claim_daily(callback.from_user.id)
+        reward, streak, ads_disabled = await _claim_daily(callback.from_user.id)
     except (ValueError, LookupError) as exc:
         await callback.answer(str(exc), show_alert=True)
         return
     await callback.message.edit_text(
-        _daily_text(reward, streak),
-        reply_markup=_daily_keyboard(),
+        _daily_text(reward, streak, ads_disabled=ads_disabled),
+        reply_markup=_daily_keyboard(ads_disabled=ads_disabled),
     )
     await callback.answer()
 
@@ -183,11 +224,14 @@ async def claim_daily(callback: types.CallbackQuery):
 async def claim_daily_from_keyboard(message: types.Message, state: FSMContext):
     await _clear_feed(message, state)
     try:
-        reward, streak = await _claim_daily(message.from_user.id)
+        reward, streak, ads_disabled = await _claim_daily(message.from_user.id)
     except (ValueError, LookupError) as exc:
         await message.answer(str(exc))
         return
-    await message.answer(_daily_text(reward, streak), reply_markup=_daily_keyboard())
+    await message.answer(
+        _daily_text(reward, streak, ads_disabled=ads_disabled),
+        reply_markup=_daily_keyboard(ads_disabled=ads_disabled),
+    )
 
 
 async def _clear_feed(
@@ -203,16 +247,54 @@ async def _clear_feed(
 
 @router.callback_query(F.data == "ads:disable")
 async def disable_ads(callback: types.CallbackQuery):
+    await callback.message.edit_text(
+        "Отключить рекламные задания? Награды за них перестанут быть доступны. "
+        "Настройку можно будет включить обратно в любой момент.",
+        reply_markup=types.InlineKeyboardMarkup(inline_keyboard=[
+            [types.InlineKeyboardButton(
+                text="🚫 Да, отключить",
+                callback_data="ads:disable:confirm",
+            )],
+            [types.InlineKeyboardButton(text="↩️ Отмена", callback_data="daily")],
+        ]),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data == "ads:disable:confirm")
+async def confirm_disable_ads(callback: types.CallbackQuery):
     async with AsyncSessionLocal() as session:
         from app.models.user import User
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         if not user:
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
-        from app.services.retention import disable_advertising_forever
-        await disable_advertising_forever(session, user)
+        from app.services.retention import set_advertising_enabled
+        await set_advertising_enabled(session, user, False)
         await session.commit()
-    await callback.answer("Рекламные задания отключены навсегда", show_alert=True)
+    await callback.message.edit_text(
+        "Рекламные задания отключены. Их можно включить обратно в любой момент.",
+        reply_markup=_daily_keyboard(ads_disabled=True),
+    )
+    await callback.answer("Настройка сохранена")
+
+
+@router.callback_query(F.data == "ads:enable")
+async def enable_ads(callback: types.CallbackQuery):
+    async with AsyncSessionLocal() as session:
+        from app.models.user import User
+        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        if not user:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+        from app.services.retention import set_advertising_enabled
+        await set_advertising_enabled(session, user, True)
+        await session.commit()
+    await callback.message.edit_text(
+        "Рекламные задания включены. Можно получать CC за доступные задания.",
+        reply_markup=_daily_keyboard(),
+    )
+    await callback.answer("Настройка сохранена")
 
 
 @router.callback_query(F.data == "ads:list")
@@ -225,7 +307,17 @@ async def list_ad_tasks(callback: types.CallbackQuery):
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
         if user.disable_ads:
-            await callback.answer("Рекламные задания отключены", show_alert=True)
+            await callback.message.edit_text(
+                "Рекламные задания сейчас отключены. Включите их, если хотите получать CC за задания.",
+                reply_markup=types.InlineKeyboardMarkup(inline_keyboard=[
+                    [types.InlineKeyboardButton(
+                        text="✅ Включить задания",
+                        callback_data="ads:enable",
+                    )],
+                    [types.InlineKeyboardButton(text="◀️ Назад", callback_data="daily")],
+                ]),
+            )
+            await callback.answer()
             return
         tasks = list((await session.scalars(
             select(AdvertisingTask)
@@ -329,19 +421,13 @@ async def check_ad_task(callback: types.CallbackQuery):
 
 @router.callback_query(F.data == "referral")
 async def referral(callback: types.CallbackQuery):
-    bot_username = (await callback.bot.get_me()).username
-    link = f"https://t.me/{bot_username}?start=ref_{callback.from_user.id}"
-    inviter_reward = configured_reward("REFERRAL_BONUS_CC", 25)
-    friend_reward = configured_reward("REFERRAL_WELCOME_BONUS_CC", 10)
-    start_bonus = configured_reward("START_BONUS_CC", 100)
-    await callback.message.edit_text(
-        "<b>🔗 ПРИГЛАСИ ДРУГА</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
-        f"<b>Ваш бонус:</b> {inviter_reward} CC за первую одобренную публикацию друга\n"
-        f"<b>Бонус друга:</b> {start_bonus + friend_reward} CC при входе\n\n"
-        "Поделитесь персональной ссылкой:\n"
-        f"<code>{link}</code>\n\n"
-        "<i>Бонус за приглашённого начисляется один раз после первой одобренной публикации.</i>",
-        reply_markup=back_menu(),
-    )
+    text, keyboard = await _referral_content(callback.bot, callback.from_user.id)
+    await callback.message.edit_text(text, reply_markup=keyboard)
     await callback.answer()
+
+
+@router.message(F.text.in_({"🔗 Пригласить друга", "Пригласить друга"}))
+async def referral_from_menu(message: types.Message, state: FSMContext):
+    await _clear_feed(message, state, delete_current=False)
+    text, keyboard = await _referral_content(message.bot, message.from_user.id)
+    await message.answer(text, reply_markup=keyboard)
