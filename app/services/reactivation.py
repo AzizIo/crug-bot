@@ -14,8 +14,8 @@ from app.models.user import User
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_INACTIVE_DAYS = 7
-DEFAULT_REPEAT_DAYS = 30
+DEFAULT_INACTIVE_HOURS = 1
+DEFAULT_REPEAT_HOURS = 1
 DEFAULT_INTERVAL_SECONDS = 3600
 DEFAULT_BATCH_SIZE = 100
 CLAIM_TTL = timedelta(hours=2)
@@ -24,8 +24,8 @@ CLAIM_TTL = timedelta(hours=2)
 @dataclass(frozen=True)
 class ReactivationConfig:
     enabled: bool
-    inactive_days: int
-    repeat_days: int
+    inactive_hours: int
+    repeat_hours: int
     interval_seconds: int
     batch_size: int
 
@@ -58,8 +58,8 @@ def _env_int(name: str, default: int, minimum: int, maximum: int) -> int:
 def get_reactivation_config() -> ReactivationConfig:
     return ReactivationConfig(
         enabled=_env_bool("REACTIVATION_ENABLED", True),
-        inactive_days=_env_int("REACTIVATION_INACTIVE_DAYS", DEFAULT_INACTIVE_DAYS, 1, 365),
-        repeat_days=_env_int("REACTIVATION_REPEAT_DAYS", DEFAULT_REPEAT_DAYS, 1, 365),
+        inactive_hours=_env_int("REACTIVATION_INACTIVE_HOURS", DEFAULT_INACTIVE_HOURS, 1, 8760),
+        repeat_hours=_env_int("REACTIVATION_REPEAT_HOURS", DEFAULT_REPEAT_HOURS, 1, 8760),
         interval_seconds=_env_int(
             "REACTIVATION_CHECK_INTERVAL_SECONDS",
             DEFAULT_INTERVAL_SECONDS,
@@ -73,8 +73,8 @@ def get_reactivation_config() -> ReactivationConfig:
 def reactivation_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
-            text="🎬 Открыть Circle Nova",
-            callback_data="menu",
+            text="🎬 Смотреть кружки",
+            callback_data="feed:new",
         )],
     ])
 
@@ -89,12 +89,7 @@ async def send_reactivation_test(bot: Bot, telegram_id: int) -> None:
 
 
 def _notification_text() -> str:
-    return (
-        "👋 Давно не виделись!\n\n"
-        "В Circle Nova можно смотреть видеокружки, знакомиться с авторами "
-        "и опубликовать собственные истории. Загляните, когда будет удобно.\n\n"
-        "Это редкое напоминание; управлять ими можно в разделе «🔔 Уведомления»."
-    )
+    return "Кружки ждут тебя 😘"
 
 
 async def send_due_reactivation_notifications(
@@ -115,8 +110,8 @@ async def send_due_reactivation_notifications(
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
-    inactivity_cutoff = now - timedelta(days=config.inactive_days)
-    repeat_cutoff = now - timedelta(days=config.repeat_days)
+    inactivity_cutoff = now - timedelta(hours=config.inactive_hours)
+    repeat_cutoff = now - timedelta(hours=config.repeat_hours)
     stale_claim_cutoff = now - CLAIM_TTL
     limit = batch_size if batch_size is not None else config.batch_size
     limit = max(1, min(int(limit), 5000))
@@ -237,10 +232,10 @@ async def run_reactivation_scheduler(bot: Bot) -> None:
     """Long-running scheduler loop. Cancellation is handled by the bot entrypoint."""
     config = get_reactivation_config()
     logger.info(
-        "Reactivation scheduler started: enabled=%s inactive_days=%s repeat_days=%s interval_seconds=%s",
+        "Reactivation scheduler started: enabled=%s inactive_hours=%s repeat_hours=%s interval_seconds=%s",
         config.enabled,
-        config.inactive_days,
-        config.repeat_days,
+        config.inactive_hours,
+        config.repeat_hours,
         config.interval_seconds,
     )
     while True:
