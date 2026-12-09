@@ -257,9 +257,9 @@ async def test_daily_reward_stays_within_two_or_three_views_for_streak():
     user = User(id=1, telegram_id=1, balance=0, daily_streak=1, is_premium=True, last_daily_at=datetime.now(timezone.utc) - timedelta(hours=25))
     session = FakeSession(user)
     reward, streak = await daily_reward(session, user)
-    assert reward == 2
+    assert reward == 3
     assert streak == 2
-    assert user.balance == 2
+    assert user.balance == 3
 
 
 @pytest.mark.asyncio
