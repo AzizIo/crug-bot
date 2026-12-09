@@ -207,16 +207,16 @@ async def test_daily_reward_and_cooldown():
     user = User(id=1, telegram_id=1, balance=0)
     session = FakeSession(user)
     reward, streak = await daily_reward(session, user)
-    assert reward == 55
+    assert reward == 2
     assert streak == 1
-    assert user.balance == 55
+    assert user.balance == 2
     with pytest.raises(ValueError, match="уже получена"):
         await daily_reward(session, user)
 
 
 @pytest.mark.asyncio
 async def test_daily_reward_stays_within_two_or_three_views_for_streak_and_premium():
-    user = User(id=1, telegram_id=1, balance=0, daily_streak=1, is_premium=True)
+    user = User(id=1, telegram_id=1, balance=0, daily_streak=1, is_premium=True, last_daily_at=datetime.now(timezone.utc) - timedelta(hours=25))
     session = FakeSession(user)
     reward, streak = await daily_reward(session, user)
     assert reward == 3
@@ -240,7 +240,7 @@ async def test_concurrent_daily_reward_claims_credit_exactly_once():
 
     assert sum(isinstance(result, tuple) for result in results) == 1
     assert sum(isinstance(result, ValueError) for result in results) == 1
-    assert user.balance == 55
+    assert user.balance == 2
     transactions = [
         item
         for session in sessions
