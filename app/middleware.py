@@ -1,3 +1,4 @@
+import logging
 import os
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -5,7 +6,7 @@ from typing import Any
 from aiogram import BaseMiddleware
 from aiogram.types import CallbackQuery, Message, TelegramObject
 from aiogram.exceptions import TelegramAPIError
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 
 from app.db import AsyncSessionLocal
 from app.handlers.states import (
@@ -194,6 +195,37 @@ class BlockedUserMiddleware(BaseMiddleware):
                         await event.answer("⛔ Ваш аккаунт заблокирован администрацией.")
                     return None
         return await handler(event, data)
+
+
+class ActivityTrackingMiddleware(BaseMiddleware):
+    """Persist every human interaction as the user's latest activity."""
+
+    async def __call__(
+        self,
+        handler: Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]],
+        event: TelegramObject,
+        data: dict[str, Any],
+    ) -> Any:
+        telegram_user = getattr(event, "from_user", None)
+        if telegram_user:
+            try:
+                async with AsyncSessionLocal() as session:
+                    await session.execute(
+                        update(User)
+                        .where(User.telegram_id == telegram_user.id)
+                        .values(
+                            last_activity_at=func.now(),
+                            reactivation_claimed_at=None,
+                        )
+                    )
+                    await session.commit()
+            except Exception:
+                logging.getLogger(__name__).exception(
+                    "Could not update last activity for Telegram user %s",
+                    telegram_user.id,
+                )
+        return await handler(event, data)
+
 
 
 class RequiredSponsorsMiddleware(BaseMiddleware):
