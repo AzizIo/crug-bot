@@ -150,8 +150,8 @@ def _coins_keyboard(
         [
             types.InlineKeyboardButton(
                 text=(
-                    f"🔥 Популярное: {format_number(medium)} CC · "
-                    f"{format_number(prices['coins:medium'])} ⭐"
+                    f"🔥 Популярное: {f'{medium:,}'.replace(',', ' ')} CC · "
+                    f"{f"{prices['coins:medium']:,}".replace(',', ' ')} ⭐"
                 ),
                 callback_data="buy_coins:medium",
                 style=ButtonStyle.PRIMARY,
@@ -159,11 +159,11 @@ def _coins_keyboard(
         ],
         [
             types.InlineKeyboardButton(
-                text=f"{format_number(small)} CC · {format_number(prices['coins:small'])} ⭐",
+                text=f"{f'{small:,}'.replace(',', ' ')} CC · {f"{prices['coins:small']:,}".replace(',', ' ')} ⭐",
                 callback_data="buy_coins:small",
             ),
             types.InlineKeyboardButton(
-                text=f"{format_number(large)} CC · {format_number(prices['coins:large'])} ⭐",
+                text=f"{f'{large:,}'.replace(',', ' ')} CC · {f"{prices['coins:large']:,}".replace(',', ' ')} ⭐",
                 callback_data="buy_coins:large",
             ),
         ],
