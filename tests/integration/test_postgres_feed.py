@@ -1936,13 +1936,13 @@ async def test_reactivation_targets_all_inactive_users_and_cannot_be_opted_out(
 
     # Keep simulated time behind migration-seeded users so only this test's
     # explicitly aged recipients can enter the notification batch.
-    now = datetime.now(timezone.utc) - timedelta(days=10)
+    now = datetime.now(timezone.utc) - timedelta(hours=10)
     async with pg_db.sessions.begin() as session:
         for user_id in (due_id, legacy_disabled_id, blocked_id):
             user = await session.get(User, user_id)
-            user.last_activity_at = now - timedelta(days=8)
+            user.last_activity_at = now - timedelta(hours=8)
         active = await session.get(User, active_id)
-        active.last_activity_at = now - timedelta(days=2)
+        active.last_activity_at = now
 
     async with pg_db.sessions() as session:
         due_user = await session.get(User, due_id)
@@ -1952,8 +1952,8 @@ async def test_reactivation_targets_all_inactive_users_and_cannot_be_opted_out(
 
     monkeypatch.setattr(reactivation, "AsyncSessionLocal", pg_db.sessions)
     monkeypatch.setenv("REACTIVATION_ENABLED", "true")
-    monkeypatch.setenv("REACTIVATION_INACTIVE_DAYS", "7")
-    monkeypatch.setenv("REACTIVATION_REPEAT_DAYS", "30")
+    monkeypatch.setenv("REACTIVATION_INACTIVE_HOURS", "1")
+    monkeypatch.setenv("REACTIVATION_REPEAT_HOURS", "1")
 
     class Bot:
         def __init__(self):
@@ -1969,13 +1969,13 @@ async def test_reactivation_targets_all_inactive_users_and_cannot_be_opted_out(
         due_telegram_id,
         legacy_disabled_telegram_id,
     }
-    assert all("Давно не виделись" in item[1] for item in bot.sent)
+    assert all(item[1] == "Кружки ждут тебя 😘" for item in bot.sent)
     callbacks = [
         button.callback_data
         for row in bot.sent[0][2].inline_keyboard
         for button in row
     ]
-    assert "menu" in callbacks
+    assert "feed:new" in callbacks
     assert "notifications:reactivation:disable" not in callbacks
 
     async with pg_db.sessions() as session:
@@ -1991,10 +1991,10 @@ async def test_reactivation_targets_all_inactive_users_and_cannot_be_opted_out(
         # The legacy flag is ignored by the scheduler; the migration clears it.
         assert legacy_disabled.disable_reactivation is True
 
-    # Neither inactive recipient is sent another message inside the repeat window.
+    # Neither inactive recipient is sent again before the one-hour repeat window.
     second = await reactivation.send_due_reactivation_notifications(
         bot,
-        now=now + timedelta(days=1),
+        now=now + timedelta(minutes=30),
     )
     assert second["delivered"] == 0
     assert len(bot.sent) == 2
@@ -2003,18 +2003,18 @@ async def test_reactivation_targets_all_inactive_users_and_cannot_be_opted_out(
     # delivered after seven days even when the previous reminder was recent.
     async with pg_db.sessions.begin() as session:
         due_user = await session.get(User, due_id)
-        due_user.last_activity_at = now + timedelta(days=1)
+        due_user.last_activity_at = now + timedelta(minutes=30)
         active_user = await session.get(User, active_id)
-        active_user.last_activity_at = now + timedelta(days=3)
+        active_user.last_activity_at = now + timedelta(hours=8, minutes=30)
 
     early = await reactivation.send_due_reactivation_notifications(
         bot,
-        now=now + timedelta(days=6),
+        now=now + timedelta(minutes=80),
     )
     assert early["delivered"] == 0
     after_new_idle_period = await reactivation.send_due_reactivation_notifications(
         bot,
-        now=now + timedelta(days=9),
+        now=now + timedelta(minutes=90),
     )
     assert after_new_idle_period["delivered"] == 1
     assert len(bot.sent) == 3
@@ -2033,12 +2033,12 @@ async def test_reactivation_marks_telegram_forbidden_users_as_blocked(
     now = datetime.now(timezone.utc)
     async with pg_db.sessions.begin() as session:
         user = await session.get(User, user_id)
-        user.last_activity_at = now - timedelta(days=10)
+        user.last_activity_at = now - timedelta(hours=10)
         telegram_id = user.telegram_id
 
     monkeypatch.setattr(reactivation, "AsyncSessionLocal", pg_db.sessions)
     monkeypatch.setenv("REACTIVATION_ENABLED", "true")
-    monkeypatch.setenv("REACTIVATION_INACTIVE_DAYS", "7")
+    monkeypatch.setenv("REACTIVATION_INACTIVE_HOURS", "1")
 
     class Bot:
         async def send_message(self, chat_id, text, reply_markup=None):
