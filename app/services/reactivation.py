@@ -79,6 +79,15 @@ def reactivation_keyboard() -> InlineKeyboardMarkup:
     ])
 
 
+async def send_reactivation_test(bot: Bot, telegram_id: int) -> None:
+    """Send the real reactivation message immediately for an admin delivery check."""
+    await bot.send_message(
+        telegram_id,
+        _notification_text(),
+        reply_markup=reactivation_keyboard(),
+    )
+
+
 def _notification_text() -> str:
     return (
         "👋 Давно не виделись!\n\n"
@@ -226,6 +235,14 @@ async def send_due_reactivation_notifications(
 
 async def run_reactivation_scheduler(bot: Bot) -> None:
     """Long-running scheduler loop. Cancellation is handled by the bot entrypoint."""
+    config = get_reactivation_config()
+    logger.info(
+        "Reactivation scheduler started: enabled=%s inactive_days=%s repeat_days=%s interval_seconds=%s",
+        config.enabled,
+        config.inactive_days,
+        config.repeat_days,
+        config.interval_seconds,
+    )
     while True:
         interval_seconds = DEFAULT_INTERVAL_SECONDS
         try:
