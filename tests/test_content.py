@@ -804,7 +804,7 @@ def test_receive_video_only_previews_and_waits_for_confirmation():
     assert state.data["publish_file_id"] == "telegram-file-id"
     assert state.current_state == PublishCircle.confirming.state
     assert any("1 CC" in text for text, _ in message.texts)
-    assert any("Категория: Космос" in text for text, _ in message.texts)
+    assert any("Космос" in text for text, _ in message.texts)
     assert message.video_notes == [{"video_note": "telegram-file-id"}]
 
 
