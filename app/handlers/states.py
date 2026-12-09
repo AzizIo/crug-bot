@@ -88,3 +88,4 @@ class CreatorOnboarding(StatesGroup):
     photo = State()
     description = State()
     nickname = State()
+    price = State()
