@@ -36,9 +36,38 @@ def _daily_keyboard(*, ads_disabled: bool = False) -> types.InlineKeyboardMarkup
     return types.InlineKeyboardMarkup(inline_keyboard=[
         [types.InlineKeyboardButton(text="📢 Рекламные задания", callback_data="ads:list")],
         [settings_button],
+        [types.InlineKeyboardButton(text="🔔 Настройки уведомлений", callback_data="notifications:settings")],
         [types.InlineKeyboardButton(text="◀️ Назад в ленту", callback_data="feed:new")],
         [types.InlineKeyboardButton(text="⌂ Главное меню", callback_data="menu")],
     ])
+
+
+def _notification_settings_view(user: User) -> tuple[str, types.InlineKeyboardMarkup]:
+    ads_disabled = bool(user.disable_ads)
+    reactivation_disabled = bool(user.disable_reactivation)
+    rows = [
+        [types.InlineKeyboardButton(
+            text="✅ Включить рекламные задания" if ads_disabled else "🚫 Отключить рекламные задания",
+            callback_data="ads:enable" if ads_disabled else "ads:disable",
+        )],
+        [types.InlineKeyboardButton(
+            text="✅ Включить напоминания" if reactivation_disabled else "🔕 Отключить напоминания",
+            callback_data=(
+                "notifications:reactivation:enable"
+                if reactivation_disabled
+                else "notifications:reactivation:disable"
+            ),
+        )],
+        [types.InlineKeyboardButton(text="⌂ Главное меню", callback_data="menu")],
+    ]
+    text = (
+        "<b>🔔 НАСТРОЙКИ УВЕДОМЛЕНИЙ</b>\\n\\n"
+        f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\\n"
+        f"Напоминания о возвращении: <b>{'отключены' if reactivation_disabled else 'включены'}</b>.\\n\\n"
+        "Эти настройки независимы: отключение рекламы не отключает напоминания, "
+        "и наоборот. Напоминание отправляется после периода отсутствия активности."
+    )
+    return text, types.InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def _welcome_text() -> str:
@@ -241,6 +270,57 @@ def _daily_text(reward: int, streak: int, *, ads_disabled: bool = False) -> str:
         f"🔥 Серия: <b>{streak} дн.</b>\n\n"
         f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\n\n"
         f"<i>Возвращайтесь завтра за следующим ежедневным бонусом.</i>"
+    )
+
+
+@router.callback_query(F.data == "notifications:settings")
+async def show_notification_settings(callback: types.CallbackQuery):
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(
+            select(User).where(User.telegram_id == callback.from_user.id)
+        )
+        if not user:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+        text, keyboard = _notification_settings_view(user)
+    await callback.message.edit_text(text, reply_markup=keyboard)
+    await callback.answer()
+
+
+@router.message(F.text == "🔔 Уведомления")
+async def show_notification_settings_message(message: types.Message, state: FSMContext):
+    await _clear_feed(message, state)
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(
+            select(User).where(User.telegram_id == message.from_user.id)
+        )
+        if not user:
+            await message.answer("Сначала откройте /start")
+            return
+        text, keyboard = _notification_settings_view(user)
+    await message.answer(text, reply_markup=keyboard)
+
+
+@router.callback_query(F.data.startswith("notifications:reactivation:"))
+async def set_reactivation_notifications(callback: types.CallbackQuery):
+    action = (callback.data or "").rsplit(":", 1)[-1]
+    if action not in {"enable", "disable"}:
+        await callback.answer("Неизвестная настройка", show_alert=True)
+        return
+    enabled = action == "enable"
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(
+            select(User).where(User.telegram_id == callback.from_user.id)
+        )
+        if not user:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+        user.disable_reactivation = not enabled
+        text, keyboard = _notification_settings_view(user)
+        await session.commit()
+    await callback.message.edit_text(text, reply_markup=keyboard)
+    await callback.answer(
+        "Напоминания включены" if enabled else "Напоминания отключены"
     )
 
 
