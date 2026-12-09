@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db import AsyncSessionLocal
 from app.models.payment import Payment
+from app.models.promotion import FirstPurchaseBonusGrant, FirstPurchaseCampaign
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.services.economy import (
@@ -29,11 +30,9 @@ def _premium_text() -> str:
     return (
         "<b>💎 CIRCLE NOVA PREMIUM</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
-        "<b>Без лимита</b> — вся коллекция кружков\n"
-        "<b>×2</b> — ежедневные награды\n"
-        "<b>💎 Diamond</b> — особый профильный статус\n"
-        "<b>🚀 Priority</b> — ускоренная публикация\n\n"
-        "<i>Поддержите Circle Nova и откройте больше возможностей.</i>\n\n"
+        "<b>×2</b> — ежедневная награда Circles Coin\n\n"
+        "<i>Поддержите Circle Nova и получайте увеличенную ежедневную награду.</i>\n"
+        "<i>Новые кружки в ленте по-прежнему стоят 1 CC за просмотр.</i>\n\n"
         "Выберите тариф ➡️"
     )
 
@@ -90,7 +89,7 @@ async def buy_premium(callback: types.CallbackQuery):
     title = "Circle Nova Premium — месяц" if period == "month" else "Circle Nova Premium — год"
     await callback.message.answer_invoice(
         title=title,
-        description="Premium-подписка с бонусами и приоритетом в ленте",
+        description="Premium-подписка с удвоенной ежедневной наградой Circles Coin",
         payload=f"premium:{period}",
         currency="XTR",
         prices=[LabeledPrice(label="Premium", amount=stars)],
@@ -195,13 +194,62 @@ async def balance_from_callback(callback: types.CallbackQuery):
 
 @router.callback_query(F.data == "coins")
 async def coins_menu(callback: types.CallbackQuery):
+    promotion = await _first_coin_purchase_offer(callback.from_user.id)
     await callback.message.edit_text(
         "<b>💰 CIRCLES COIN</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
-        "Выберите пакет внутренней валюты. Оплата проводится через Telegram Stars.",
+        "Выберите пакет внутренней валюты. Оплата проводится через Telegram Stars.\n\n"
+        + (f"{promotion}\n\n" if promotion else "")
+        + "Каждый новый просмотр стоит 1 CC.",
         reply_markup=_coins_keyboard(),
     )
     await callback.answer()
+
+
+async def _first_coin_purchase_offer(telegram_id: int) -> str | None:
+    now = datetime.now(timezone.utc)
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(
+            select(User).where(User.telegram_id == telegram_id)
+        )
+        if not user:
+            return None
+        grant = await session.scalar(
+            select(FirstPurchaseBonusGrant.id).where(
+                FirstPurchaseBonusGrant.user_id == user.id
+            )
+        )
+        previous_payment = await session.scalar(
+            select(Payment.id).where(
+                Payment.user_id == user.id,
+                Payment.kind == "currency_pack",
+                Payment.status == "completed",
+            ).limit(1)
+        )
+        if grant or previous_payment:
+            return None
+        campaign = await session.scalar(
+            select(FirstPurchaseCampaign)
+            .where(
+                FirstPurchaseCampaign.is_active.is_(True),
+                FirstPurchaseCampaign.started_at <= now,
+                FirstPurchaseCampaign.expires_at > now,
+            )
+            .order_by(FirstPurchaseCampaign.id.desc())
+            .limit(1)
+        )
+        if not campaign:
+            return None
+
+    pack_bonuses = [
+        f"{coins + coins * campaign.percent // 100:,}".replace(",", " ")
+        for _, coins in STAR_PACKS.values()
+    ]
+    return (
+        f"🎁 <b>Бонус к первому пополнению: +{campaign.percent}%</b>\n"
+        f"Акция действует ещё до {campaign.expires_at.astimezone(timezone.utc):%d.%m %H:%M UTC}. "
+        f"С пакетами можно получить {', '.join(pack_bonuses)} CC."
+    )
 
 
 @router.callback_query(F.data.startswith("buy_coins:"))

@@ -55,6 +55,7 @@ from app.models.profile_support import AdvertisingTask, ProfileComplaint
 from app.models.promotion import FirstPurchaseBonusGrant, FirstPurchaseCampaign
 from app.models.videocircle import VideoCircle
 from app.models.videocircle_purchase import VideoCirclePurchase
+from app.models.viewrecord import ViewRecord
 from app.services.economy import (
     MAX_BALANCE,
     REFUND_RECONCILIATION_DELAY,
@@ -80,36 +81,134 @@ def _admin_ids() -> set[int]:
 
 def _admin_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="👤 Пользователи", callback_data="admin:users", style=ButtonStyle.PRIMARY)],
-        [
-            InlineKeyboardButton(text="📨 Рассылка", callback_data="admin:broadcast", style=ButtonStyle.PRIMARY),
-            InlineKeyboardButton(text="📢 Реклама", callback_data="admin:ad", style=ButtonStyle.SUCCESS),
-        ],
-        [InlineKeyboardButton(text="📋 Рекламные задания", callback_data="admin:advertising_tasks", style=ButtonStyle.PRIMARY)],
-        [InlineKeyboardButton(text="🎁 Бонус первой покупки", callback_data="admin:first_purchase_bonus", style=ButtonStyle.SUCCESS)],
-        [InlineKeyboardButton(text="🤝 Каналы спонсоров", callback_data="admin:sponsors", style=ButtonStyle.PRIMARY)],
-        [
-            InlineKeyboardButton(text="➕ Добавить кружки", callback_data="admin:add_circles", style=ButtonStyle.SUCCESS),
-            InlineKeyboardButton(text="🗑 Удалить кружки", callback_data="admin:delete_circles", style=ButtonStyle.DANGER),
-        ],
-        [InlineKeyboardButton(text="🎬 Модерация", callback_data="admin:moderation", style=ButtonStyle.PRIMARY)],
-        [InlineKeyboardButton(text="📂 Управление категориями", callback_data="admin:categories", style=ButtonStyle.PRIMARY)],
-        [
-            InlineKeyboardButton(text="👤 Модерация анкет", callback_data="admin:profile_queue", style=ButtonStyle.PRIMARY),
-            InlineKeyboardButton(text="⚠️ Жалобы на анкеты", callback_data="admin:profile_complaints", style=ButtonStyle.DANGER),
-        ],
-        [InlineKeyboardButton(text="👁 Предпросмотр кружков", callback_data="admin:preview:filters", style=ButtonStyle.PRIMARY)],
-        [InlineKeyboardButton(text="⚠️ Жалобы", callback_data="admin:complaints", style=ButtonStyle.DANGER)],
-        [InlineKeyboardButton(text="📊 Аналитика", callback_data="admin:stats", style=ButtonStyle.PRIMARY)],
-        [InlineKeyboardButton(text="🧾 Журнал баланса", callback_data="admin:audit", style=ButtonStyle.PRIMARY)],
+        [InlineKeyboardButton(text="📥 Модерация и жалобы", callback_data="admin:group:moderation", style=ButtonStyle.PRIMARY)],
+        [InlineKeyboardButton(text="👥 Пользователи и платежи", callback_data="admin:group:users", style=ButtonStyle.PRIMARY)],
+        [InlineKeyboardButton(text="📣 Рост и коммуникации", callback_data="admin:group:growth", style=ButtonStyle.SUCCESS)],
+        [InlineKeyboardButton(text="🎬 Контент и категории", callback_data="admin:group:content", style=ButtonStyle.PRIMARY)],
+        [InlineKeyboardButton(text="📊 Аналитика · 7 дней", callback_data="admin:stats:7", style=ButtonStyle.PRIMARY)],
     ])
 
 
+def _admin_group_keyboard(group: str) -> InlineKeyboardMarkup:
+    groups = {
+        "moderation": [
+            [InlineKeyboardButton(text="🎬 Очередь кружков", callback_data="admin:moderation")],
+            [InlineKeyboardButton(text="👤 Очередь анкет", callback_data="admin:profile_queue")],
+            [InlineKeyboardButton(text="⚠️ Жалобы на кружки", callback_data="admin:complaints")],
+            [InlineKeyboardButton(text="⚠️ Жалобы на анкеты", callback_data="admin:profile_complaints")],
+            [InlineKeyboardButton(text="👁 Предпросмотр кружков", callback_data="admin:preview:filters")],
+        ],
+        "users": [
+            [InlineKeyboardButton(text="👤 Пользователи", callback_data="admin:users")],
+            [InlineKeyboardButton(text="🧾 Журнал баланса", callback_data="admin:audit")],
+        ],
+        "growth": [
+            [
+                InlineKeyboardButton(text="📨 Рассылка", callback_data="admin:broadcast"),
+                InlineKeyboardButton(text="📢 Реклама", callback_data="admin:ad"),
+            ],
+            [InlineKeyboardButton(text="📋 Рекламные задания", callback_data="admin:advertising_tasks")],
+            [InlineKeyboardButton(text="🎁 Бонус первой покупки", callback_data="admin:first_purchase_bonus")],
+            [InlineKeyboardButton(text="🤝 Каналы спонсоров", callback_data="admin:sponsors")],
+        ],
+        "content": [
+            [InlineKeyboardButton(text="➕ Доверенный импорт кружков", callback_data="admin:add_circles")],
+            [InlineKeyboardButton(text="🗑 Удалить кружки", callback_data="admin:delete_circles", style=ButtonStyle.DANGER)],
+            [InlineKeyboardButton(text="📂 Управление категориями", callback_data="admin:categories")],
+        ],
+    }
+    rows = [list(row) for row in groups.get(group, [])]
+    rows.append([InlineKeyboardButton(text="↩️ В панель", callback_data="admin:main")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def _admin_dashboard_text(session: AsyncSession) -> str:
+    pending_circles = await session.scalar(
+        select(func.count()).select_from(VideoCircle).where(
+            VideoCircle.status == "pending",
+            VideoCircle.is_moderated.is_(False),
+        )
+    )
+    pending_profiles = await session.scalar(
+        select(func.count()).select_from(CreatorProfile).where(
+            CreatorProfile.moderation_status == "pending"
+        )
+    )
+    circle_complaints = await session.scalar(
+        select(func.count(func.distinct(Complaint.videocircle_id))).where(
+            Complaint.status == "open"
+        )
+    )
+    profile_complaints = await session.scalar(
+        select(func.count()).select_from(ProfileComplaint).where(
+            ProfileComplaint.status == "open"
+        )
+    )
+    return (
+        "<b>🛡 ADMIN CONSOLE</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "<b>Требуют внимания</b>\n"
+        f"🎬 Кружки на модерации: <b>{pending_circles or 0}</b>\n"
+        f"👤 Анкеты на модерации: <b>{pending_profiles or 0}</b>\n"
+        f"⚠️ Жалобы: <b>{(circle_complaints or 0) + (profile_complaints or 0)}</b>\n\n"
+        "Выберите раздел:"
+    )
+
+
+async def _show_admin_analytics(callback: CallbackQuery, days: int) -> None:
+    if days not in {7, 30}:
+        await callback.answer("Некорректный период", show_alert=True)
+        return
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    async with AsyncSessionLocal() as session:
+        users = await session.scalar(
+            select(func.count()).select_from(User).where(User.created_at >= since)
+        )
+        circles = await session.scalar(
+            select(func.count()).select_from(VideoCircle).where(
+                VideoCircle.created_at >= since
+            )
+        )
+        views = await session.scalar(
+            select(func.count()).select_from(ViewRecord).where(
+                ViewRecord.created_at >= since,
+                ViewRecord.source == "feed",
+            )
+        )
+        payments, stars = (
+            await session.execute(
+                select(func.count(Payment.id), func.coalesce(func.sum(Payment.stars), 0))
+                .where(
+                    Payment.created_at >= since,
+                    Payment.status == "completed",
+                )
+            )
+        ).one()
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="7 дней", callback_data="admin:stats:7"),
+            InlineKeyboardButton(text="30 дней", callback_data="admin:stats:30"),
+        ],
+        [InlineKeyboardButton(text="↩️ В панель", callback_data="admin:main")],
+    ])
+    await callback.message.edit_text(
+        f"<b>📊 Аналитика · последние {days} дней</b>\n\n"
+        f"👥 Новые пользователи: <b>{users or 0}</b>\n"
+        f"🎬 Новые публикации: <b>{circles or 0}</b>\n"
+        f"▶️ Уникальные просмотры ленты: <b>{views or 0}</b>\n"
+        f"⭐ Завершённые платежи: <b>{payments or 0}</b> · "
+        f"<b>{stars or 0} Stars</b>\n\n"
+        "<i>Stars указаны по завершённым платежам; возвраты отдельно не вычитаются.</i>",
+        reply_markup=keyboard,
+    )
+    await callback.answer()
 def _queue_keyboard(
     circles: list[VideoCircle],
     *,
     action: str,
     complaint_counts: dict[int, int] | None = None,
+    offset: int = 0,
+    total: int = 0,
 ) -> InlineKeyboardMarkup:
     rows = []
     for circle in circles:
@@ -125,12 +224,28 @@ def _queue_keyboard(
                 style=ButtonStyle.PRIMARY,
             )
         ])
+    navigation = []
+    callback_prefix = "moderation" if action == "review" else "complaints"
+    if offset:
+        navigation.append(InlineKeyboardButton(
+            text="⬅️",
+            callback_data=f"admin:{callback_prefix}:page:{max(0, offset - 20)}",
+        ))
+    if offset + len(circles) < total:
+        navigation.append(InlineKeyboardButton(
+            text="➡️",
+            callback_data=f"admin:{callback_prefix}:page:{offset + 20}",
+        ))
+    if navigation:
+        rows.append(navigation)
     rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 async def _load_complaint_queue(
     session: AsyncSession,
+    *,
+    offset: int = 0,
 ) -> tuple[list[VideoCircle], dict[int, int]]:
     rows = (await session.execute(
         select(VideoCircle, func.count(Complaint.id))
@@ -143,6 +258,7 @@ async def _load_complaint_queue(
         )
         .group_by(VideoCircle.id)
         .order_by(VideoCircle.created_at.asc(), VideoCircle.id.asc())
+        .offset(offset)
         .limit(20)
     )).all()
     circles = [circle for circle, _ in rows]
@@ -201,7 +317,7 @@ def _admin_user_keyboard(users: list[User]) -> InlineKeyboardMarkup:
             ),
             InlineKeyboardButton(
                 text=label,
-                callback_data=f"admin:toggle_block:{user.id}",
+                callback_data=f"admin:toggle_block_confirm:{user.id}",
                 style=style,
             )
         ])
@@ -228,7 +344,7 @@ def _admin_user_profile_keyboard(user: User) -> InlineKeyboardMarkup:
         ],
         [InlineKeyboardButton(
             text=block_label,
-            callback_data=f"admin:toggle_block:{user.id}",
+            callback_data=f"admin:toggle_block_confirm:{user.id}",
             style=block_style,
         )],
         [InlineKeyboardButton(
@@ -430,17 +546,29 @@ def _sponsor_admin_keyboard(sponsors: list[SponsorChannel]) -> InlineKeyboardMar
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+def _confirm_action_keyboard(
+    confirm_callback: str,
+    cancel_callback: str,
+    confirm_text: str,
+) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text=confirm_text,
+            callback_data=confirm_callback,
+            style=ButtonStyle.DANGER,
+        )],
+        [InlineKeyboardButton(text="↩️ Отмена", callback_data=cancel_callback)],
+    ])
+
+
 @router.message(Command("admin"))
 async def admin(message: Message):
     if message.from_user.id not in _admin_ids():
         await message.answer("⛔ Доступ запрещён.")
         return
-    await message.answer(
-        "<b>🛡 ADMIN CONSOLE</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
-        "Управление продуктом и контентом:",
-        reply_markup=_admin_keyboard(),
-    )
+    async with AsyncSessionLocal() as session:
+        text = await _admin_dashboard_text(session)
+    await message.answer(text, reply_markup=_admin_keyboard())
 
 
 @router.callback_query(F.data.startswith("admin:"))
@@ -453,11 +581,56 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
     if data.startswith("admin:preview:"):
         await handle_preview_callback(callback, state)
         return
+    if data.startswith("admin:group:"):
+        group = data.rsplit(":", 1)[-1]
+        if group not in {"moderation", "users", "growth", "content"}:
+            await callback.answer("Неизвестный раздел", show_alert=True)
+            return
+        await callback.message.edit_text(
+            {
+                "moderation": "📥 <b>Модерация и жалобы</b>\nВыберите очередь или откройте предпросмотр.",
+                "users": "👥 <b>Пользователи и платежи</b>\nПоиск, профиль, баланс и платежи.",
+                "growth": "📣 <b>Рост и коммуникации</b>\nРассылки, рекламные задания и акции.",
+                "content": "🎬 <b>Контент и категории</b>\nИмпорт, управление публикациями и категориями.",
+            }[group],
+            reply_markup=_admin_group_keyboard(group),
+        )
+        await callback.answer()
+        return
+    if data in {"admin:stats:7", "admin:stats:30"}:
+        await _show_admin_analytics(callback, int(data.rsplit(":", 1)[1]))
+        return
+    if data == "admin:stats":
+        await _show_admin_analytics(callback, 7)
+        return
+    if data == "admin:main":
+        async with AsyncSessionLocal() as session:
+            text = await _admin_dashboard_text(session)
+        await callback.message.edit_text(text, reply_markup=_admin_keyboard())
+        await callback.answer()
+        return
     if data == "admin:add_circles":
+        await callback.message.edit_text(
+            "<b>Доверенный импорт кружков</b>\n\n"
+            "Импортированные видео будут сразу опубликованы без обычной модерации. "
+            "Используйте это только для проверенного контента.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(
+                    text="✅ Продолжить импорт",
+                    callback_data="admin:add_circles:confirm",
+                    style=ButtonStyle.SUCCESS,
+                )],
+                [InlineKeyboardButton(text="↩️ Отмена", callback_data="admin:group:content")],
+            ]),
+        )
+        await callback.answer()
+        return
+    if data == "admin:add_circles:confirm":
         await state.set_state(AdminBulkAddCircles.waiting_for_video)
         await callback.message.edit_text(
-            "<b>Добавление кружков</b>\n"
-            "Отправляйте видеокружки по одному — они сразу появятся в ленте.\n"
+            "<b>Доверенный импорт</b>\n"
+            "Отправляйте проверенные видеокружки по одному — они сразу появятся в ленте "
+            "без обычной модерации.\n"
             "Когда закончите, нажмите кнопку ниже.",
             reply_markup=_admin_bulk_add_keyboard(),
         )
@@ -503,9 +676,12 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         )
         await callback.answer()
         return
-    if data.startswith("admin:sponsor_remove:"):
+    if data.startswith("admin:sponsor_remove_confirm:"):
         await state.clear()
         await _remove_sponsor_channel(callback, data.rsplit(":", 1)[1])
+        return
+    if data.startswith("admin:sponsor_remove:"):
+        await _show_sponsor_remove_confirmation(callback, data.rsplit(":", 1)[1])
         return
     if data == "admin:bulk_done":
         await state.clear()
@@ -583,9 +759,12 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
             parts[4],
         )
         return
-    if data.startswith("admin:toggle_block:"):
+    if data.startswith("admin:toggle_block_apply:"):
         await state.clear()
         await _toggle_admin_user_block(callback, data.rsplit(":", 1)[1])
+        return
+    if data.startswith("admin:toggle_block_confirm:") or data.startswith("admin:toggle_block:"):
+        await _show_toggle_block_confirmation(callback, data.rsplit(":", 1)[1])
         return
     if data.startswith("admin:profile:"):
         parts = data.split(":")
@@ -695,8 +874,22 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
     if data == "admin:moderation":
         await _show_pending_queue(callback)
         return
+    if data.startswith("admin:moderation:page:"):
+        page_text = data.rsplit(":", 1)[1]
+        if not page_text.isascii() or not page_text.isdecimal():
+            await callback.answer("Некорректная страница", show_alert=True)
+            return
+        await _show_pending_queue(callback, offset=int(page_text))
+        return
     if data == "admin:complaints":
         await _show_complaint_queue(callback)
+        return
+    if data.startswith("admin:complaints:page:"):
+        page_text = data.rsplit(":", 1)[1]
+        if not page_text.isascii() or not page_text.isdecimal():
+            await callback.answer("Некорректная страница", show_alert=True)
+            return
+        await _show_complaint_queue(callback, offset=int(page_text))
         return
     if data.startswith("admin:review:"):
         await _show_pending_circle(callback, data.rsplit(":", 1)[1])
@@ -715,33 +908,7 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         await _dismiss_complaints(callback, data.rsplit(":", 1)[1])
         return
 
-    async with AsyncSessionLocal() as session:
-        if data == "admin:stats":
-            from sqlalchemy import func
-
-            users = await session.scalar(select(func.count()).select_from(User))
-            circles = await session.scalar(select(func.count()).select_from(VideoCircle))
-            pending = await session.scalar(
-                select(func.count()).select_from(VideoCircle).where(VideoCircle.status == "pending")
-            )
-            complaints = await session.scalar(
-                select(func.count()).select_from(Complaint).where(Complaint.status == "open")
-            )
-            text = (
-                f"📊 <b>Аналитика</b>\n\n"
-                f"👥 Пользователей: <b>{users or 0}</b>\n"
-                f"🎬 Всего кружков: <b>{circles or 0}</b>\n"
-                f"📝 На модерации: <b>{pending or 0}</b>\n"
-                f"⚠️ Открытых жалоб: <b>{complaints or 0}</b>"
-            )
-        elif data == "admin:main":
-            text = "🛡 <b>Панель администрирования</b>\n\nВыберите модуль:"
-        else:
-            await callback.answer("Неизвестный модуль", show_alert=True)
-            return
-
-    await callback.message.edit_text(text, reply_markup=_admin_keyboard())
-    await callback.answer()
+    await callback.answer("Неизвестный модуль", show_alert=True)
 
 
 async def _show_admin_users(
@@ -1235,6 +1402,33 @@ async def _toggle_admin_user_block(callback: CallbackQuery, user_id_text: str) -
     await _show_admin_users(callback, answer_callback=False)
 
 
+async def _show_toggle_block_confirmation(
+    callback: CallbackQuery,
+    user_id_text: str,
+) -> None:
+    if not user_id_text.isascii() or not user_id_text.isdecimal():
+        await callback.answer("Некорректный пользователь", show_alert=True)
+        return
+    async with AsyncSessionLocal() as session:
+        target = await session.scalar(
+            select(User).where(User.id == int(user_id_text))
+        )
+    if not target:
+        await callback.answer("Пользователь не найден", show_alert=True)
+        return
+    action = "разблокировать" if target.is_blocked else "заблокировать"
+    await callback.message.edit_text(
+        f"Подтвердите действие: {action} пользователя "
+        f"<code>{target.telegram_id}</code>?",
+        reply_markup=_confirm_action_keyboard(
+            f"admin:toggle_block_apply:{target.id}",
+            f"admin:user:{target.id}",
+            f"✅ Да, {action}",
+        ),
+    )
+    await callback.answer()
+
+
 async def _ensure_admin_message(message: Message, state: FSMContext) -> bool:
     if message.from_user.id in _admin_ids():
         return True
@@ -1657,6 +1851,32 @@ async def _show_sponsor_channels(
         await callback.answer()
 
 
+async def _show_sponsor_remove_confirmation(
+    callback: CallbackQuery,
+    sponsor_id_text: str,
+) -> None:
+    if not sponsor_id_text.isascii() or not sponsor_id_text.isdecimal():
+        await callback.answer("Некорректный канал", show_alert=True)
+        return
+    async with AsyncSessionLocal() as session:
+        sponsor = await session.scalar(
+            select(SponsorChannel).where(SponsorChannel.id == int(sponsor_id_text))
+        )
+    if not sponsor:
+        await callback.answer("Канал не найден", show_alert=True)
+        return
+    await callback.message.edit_text(
+        f"Удалить канал <b>{escape(sponsor.title)}</b> из списка обязательной подписки?\n"
+        "Пользователи больше не будут проверяться на его подписку.",
+        reply_markup=_confirm_action_keyboard(
+            f"admin:sponsor_remove_confirm:{sponsor.id}",
+            "admin:sponsors",
+            "🗑 Да, удалить канал",
+        ),
+    )
+    await callback.answer()
+
+
 @router.message(AdminSponsor.waiting_for_channel, F.text)
 async def receive_sponsor_channel(message: Message, state: FSMContext) -> None:
     if message.from_user.id not in _admin_ids():
@@ -1749,11 +1969,19 @@ async def add_admin_circle(message: Message, state: FSMContext) -> None:
         return
     async with AsyncSessionLocal() as session:
         user = await get_or_create_user(session, message.from_user)
-        session.add(VideoCircle(
+        circle = VideoCircle(
             author_id=user.id,
             file_id=message.video_note.file_id,
             status="approved",
             is_moderated=True,
+        )
+        session.add(circle)
+        await session.flush()
+        session.add(AdminActionLog(
+            admin_telegram_id=message.from_user.id,
+            action="trusted_import",
+            videocircle_id=circle.id,
+            reason="Trusted administrator import; immediate publication",
         ))
         await session.commit()
     await message.answer(
@@ -1864,13 +2092,29 @@ async def _delete_admin_circle(
     )
 
 
-async def _show_pending_queue(callback: CallbackQuery) -> None:
+async def _show_pending_queue(
+    callback: CallbackQuery,
+    *,
+    offset: int = 0,
+) -> None:
     async with AsyncSessionLocal() as session:
+        total = await session.scalar(
+            select(func.count()).select_from(VideoCircle).where(
+                VideoCircle.status == "pending",
+                VideoCircle.is_moderated.is_(False),
+            )
+        )
+        total = total or 0
+        offset = min(
+            (max(0, offset) // 20) * 20,
+            max(0, ((total - 1) // 20) * 20),
+        )
         circles = list((await session.scalars(
             select(VideoCircle)
             .options(selectinload(VideoCircle.author))
             .where(VideoCircle.status == "pending", VideoCircle.is_moderated.is_(False))
             .order_by(VideoCircle.created_at.asc(), VideoCircle.id.asc())
+            .offset(offset)
             .limit(20)
         )).all())
 
@@ -1878,7 +2122,17 @@ async def _show_pending_queue(callback: CallbackQuery) -> None:
         text = "✅ Нет кружков для модерации."
     else:
         text = "<b>📝 Кружки на проверку</b>\nВыберите кружок, чтобы посмотреть видео и данные автора."
-    await callback.message.edit_text(text, reply_markup=_queue_keyboard(circles, action="review"))
+    if circles:
+        text += f"\nПоказано {offset + 1}–{offset + len(circles)} из {total}."
+    await callback.message.edit_text(
+        text,
+        reply_markup=_queue_keyboard(
+            circles,
+            action="review",
+            offset=offset,
+            total=total,
+        ),
+    )
     await callback.answer()
 
 
@@ -2444,17 +2698,46 @@ async def _act_on_profile_complaint(
     await callback.answer("Решение сохранено")
 
 
-async def _show_complaint_queue(callback: CallbackQuery) -> None:
+async def _show_complaint_queue(
+    callback: CallbackQuery,
+    *,
+    offset: int = 0,
+) -> None:
     async with AsyncSessionLocal() as session:
-        circles, counts = await _load_complaint_queue(session)
+        total = await session.scalar(
+            select(func.count(func.distinct(VideoCircle.id)))
+            .select_from(VideoCircle)
+            .join(Complaint, Complaint.videocircle_id == VideoCircle.id)
+            .where(
+                Complaint.status == "open",
+                VideoCircle.status == "approved",
+                VideoCircle.is_moderated.is_(True),
+            )
+        )
+        total = total or 0
+        offset = min(
+            (max(0, offset) // 20) * 20,
+            max(0, ((total - 1) // 20) * 20),
+        )
+        circles, counts = await _load_complaint_queue(session, offset=offset)
 
     if not circles:
         text = "✅ Открытых жалоб нет."
     else:
-        text = "<b>⚠️ Жалобы на кружки</b>\nОткройте карточку, чтобы посмотреть видео и причины."
+        text = (
+            "<b>⚠️ Жалобы на кружки</b>\n"
+            "Откройте карточку, чтобы посмотреть видео и причины.\n"
+            f"Показано {offset + 1}–{offset + len(circles)} из {total}."
+        )
     await callback.message.edit_text(
         text,
-        reply_markup=_queue_keyboard(circles, action="complaint", complaint_counts=counts),
+        reply_markup=_queue_keyboard(
+            circles,
+            action="complaint",
+            complaint_counts=counts,
+            offset=offset,
+            total=total,
+        ),
     )
     await callback.answer()
 

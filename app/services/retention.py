@@ -54,6 +54,14 @@ async def complete_advertising_task(
     return task, True
 
 
-async def disable_advertising_forever(session: AsyncSession, user: User) -> None:
-    user.disable_ads = True
+async def set_advertising_enabled(
+    session: AsyncSession,
+    user: User,
+    enabled: bool,
+) -> None:
+    user.disable_ads = not enabled
     await session.flush()
+
+
+async def disable_advertising_forever(session: AsyncSession, user: User) -> None:
+    await set_advertising_enabled(session, user, False)

@@ -1302,6 +1302,56 @@ async def test_first_purchase_campaign_is_time_limited_and_granted_once(pg_db):
 
 
 @pytest.mark.asyncio
+async def test_prior_premium_payment_does_not_consume_first_coin_purchase_bonus(pg_db):
+    user_id = await pg_db.create_user()
+    now = datetime.now(timezone.utc)
+    coin_charge_id = f"first-coin-after-premium-{user_id}"
+    async with pg_db.sessions.begin() as session:
+        campaign = FirstPurchaseCampaign(
+            percent=25,
+            duration_hours=24,
+            started_at=now,
+            expires_at=now + timedelta(hours=24),
+            is_active=True,
+        )
+        session.add_all([
+            campaign,
+            Payment(
+                user_id=user_id,
+                telegram_charge_id=f"premium-before-coins-{user_id}",
+                stars=500,
+                kind="premium",
+                payload="premium:month",
+                status="completed",
+            ),
+            Payment(
+                user_id=user_id,
+                telegram_charge_id=coin_charge_id,
+                stars=100,
+                kind="currency_pack",
+                payload="coins:small",
+                status="completed",
+            ),
+        ])
+        await session.flush()
+        campaign_id = campaign.id
+
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        result = await apply_first_purchase_bonus(
+            session,
+            user,
+            1000,
+            f"stars-pack-first:{coin_charge_id}",
+        )
+        campaign = await session.get(FirstPurchaseCampaign, campaign_id)
+        campaign.is_active = False
+
+    assert result["applied"] is True
+    assert result["bonus"] == 250
+
+
+@pytest.mark.asyncio
 async def test_refunding_currency_pack_reverses_first_purchase_bonus_atomically(pg_db):
     user_id = await pg_db.create_user()
     charge_id = f"refund-bonus-{user_id}"
