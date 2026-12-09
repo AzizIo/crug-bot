@@ -5,6 +5,7 @@ from app.handlers import (
     admin_router,
     author_bundles_router,
     categories_admin_router,
+    coin_checks_router,
     feed_router,
     premium_router,
     profiles_router,
@@ -30,6 +31,7 @@ def setup_routers():
         publish_router,
         premium_router,
         categories_admin_router,
+        coin_checks_router,
         withdrawals_router,
         admin_router,
     )
