@@ -232,6 +232,7 @@ async def claim_next_creator_profile(
     bundle_count = await session.scalar(
         select(func.count()).select_from(AuthorBundle).where(
             AuthorBundle.author_id == profile.user_id,
+            AuthorBundle.is_full_collection.is_(True),
             AuthorBundle.is_active.is_(True),
         )
     )

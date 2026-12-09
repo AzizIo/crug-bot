@@ -38,17 +38,107 @@ def validate_bundle_description(value: str) -> str:
     return value
 
 
+async def sync_full_author_bundle_items(
+    session: AsyncSession,
+    author_id: int,
+    bundle: AuthorBundle,
+) -> list[VideoCircle]:
+    """Refresh the live full-collection index from all currently approved circles.
+
+    Purchased snapshots live in AuthorBundlePurchaseItem and are never changed here.
+    """
+    circles = list((await session.scalars(
+        select(VideoCircle)
+        .where(
+            VideoCircle.author_id == author_id,
+            VideoCircle.status == "approved",
+            VideoCircle.is_moderated.is_(True),
+        )
+        .order_by(VideoCircle.id)
+    )).all())
+    by_id = {circle.id: circle for circle in circles}
+    existing_items = list((await session.scalars(
+        select(AuthorBundleItem).where(AuthorBundleItem.bundle_id == bundle.id)
+    )).all())
+    indexed = {
+        item.videocircle_id: item
+        for item in existing_items
+        if item.videocircle_id is not None
+    }
+    for item in existing_items:
+        circle_id = item.videocircle_id
+        if circle_id is None or circle_id not in by_id:
+            await session.delete(item)
+    for circle in circles:
+        item = indexed.get(circle.id)
+        if item is None:
+            session.add(AuthorBundleItem(
+                bundle_id=bundle.id,
+                videocircle_id=circle.id,
+                file_id=circle.file_id,
+                title=circle.title,
+                description=circle.description,
+            ))
+        else:
+            item.file_id = circle.file_id
+            item.title = circle.title
+            item.description = circle.description
+    await session.flush()
+    return circles
+
+
+async def get_or_create_full_author_bundle(
+    session: AsyncSession,
+    author_id: int,
+) -> tuple[AuthorBundle, list[VideoCircle]]:
+    """Return the single automatic full collection for an author."""
+    author = await session.scalar(
+        select(User).where(User.id == author_id).with_for_update()
+    )
+    if not author:
+        raise ValueError("Автор не найден")
+    bundle = await session.scalar(
+        select(AuthorBundle)
+        .where(
+            AuthorBundle.author_id == author_id,
+            AuthorBundle.is_full_collection.is_(True),
+        )
+        .with_for_update()
+    )
+    if bundle is None:
+        profile = await session.scalar(
+            select(CreatorProfile).where(CreatorProfile.user_id == author_id)
+        )
+        configured_price = profile.collection_price if profile else None
+        bundle = AuthorBundle(
+            author_id=author_id,
+            name="Полная коллекция",
+            description="",
+            cover_file_id=profile.photo_file_id if profile else None,
+            price=validate_bundle_price(configured_price if configured_price is not None else 0),
+            is_active=configured_price is not None,
+            is_full_collection=True,
+        )
+        session.add(bundle)
+        await session.flush()
+    circles = await sync_full_author_bundle_items(session, author_id, bundle)
+    return bundle, circles
+
+
 async def list_author_bundles(
     session: AsyncSession,
     author_id: int,
     *,
     active_only: bool = False,
 ) -> list[AuthorBundle]:
-    query = select(AuthorBundle).where(AuthorBundle.author_id == author_id)
+    query = select(AuthorBundle).where(
+        AuthorBundle.author_id == author_id,
+        AuthorBundle.is_full_collection.is_(True),
+    )
     if active_only:
         query = query.where(AuthorBundle.is_active.is_(True))
     result = await session.scalars(
-        query.order_by(AuthorBundle.created_at.desc(), AuthorBundle.id.desc())
+        query.order_by(AuthorBundle.created_at.asc(), AuthorBundle.id.asc())
     )
     return list(result.all())
 
@@ -86,32 +176,22 @@ async def create_author_bundle(
     circle_ids: list[int],
     price: int,
 ) -> AuthorBundle:
-    name = validate_bundle_name(name)
-    description = validate_bundle_description(description)
+    """Compatibility wrapper: creates/updates the one full collection.
+
+    Legacy metadata and selected circle IDs are intentionally ignored. The live
+    composition is always all approved circles owned by the author.
+    """
     price = validate_bundle_price(price)
-    circles = await _eligible_circles(session, author_id, circle_ids)
-    if cover_file_id is not None and len(cover_file_id) > 256:
-        raise ValueError("Некорректная обложка")
-    bundle = AuthorBundle(
-        author_id=author_id,
-        name=name,
-        description=description,
-        cover_file_id=cover_file_id,
-        price=price,
-        is_active=True,
+    bundle, _ = await get_or_create_full_author_bundle(session, author_id)
+    bundle.price = price
+    # Compatibility callers use this helper as an explicit publish/create action.
+    # The Telegram flow creates the bundle separately and requires an explicit toggle.
+    bundle.is_active = True
+    profile = await session.scalar(
+        select(CreatorProfile).where(CreatorProfile.user_id == author_id)
     )
-    session.add(bundle)
-    await session.flush()
-    session.add_all([
-        AuthorBundleItem(
-            bundle_id=bundle.id,
-            videocircle_id=circle.id,
-            file_id=circle.file_id,
-            title=circle.title,
-            description=circle.description,
-        )
-        for circle in circles
-    ])
+    if profile:
+        profile.collection_price = price
     await session.flush()
     return bundle
 
@@ -122,42 +202,7 @@ async def update_author_bundle_items(
     bundle_id: int,
     circle_ids: list[int],
 ) -> AuthorBundle:
-    bundle = await session.scalar(
-        select(AuthorBundle)
-        .where(
-            AuthorBundle.id == bundle_id,
-            AuthorBundle.author_id == author_id,
-        )
-        .with_for_update()
-    )
-    if not bundle:
-        raise ValueError("Набор не найден")
-    circles = await _eligible_circles(session, author_id, circle_ids)
-    old_items = list((await session.scalars(
-        select(AuthorBundleItem).where(AuthorBundleItem.bundle_id == bundle.id)
-    )).all())
-    existing_by_circle = {
-        item.videocircle_id: item
-        for item in old_items
-        if item.videocircle_id is not None
-    }
-    new_by_circle = {circle.id: circle for circle in circles}
-    for circle_id, item in existing_by_circle.items():
-        if circle_id not in new_by_circle:
-            await session.delete(item)
-    session.add_all([
-        AuthorBundleItem(
-            bundle_id=bundle.id,
-            videocircle_id=circle.id,
-            file_id=circle.file_id,
-            title=circle.title,
-            description=circle.description,
-        )
-        for circle in circles
-        if circle.id not in existing_by_circle
-    ])
-    await session.flush()
-    return bundle
+    raise ValueError("Состав полной коллекции формируется автоматически из всех одобренных кружков")
 
 
 async def update_author_bundle(
@@ -173,23 +218,20 @@ async def update_author_bundle(
         .where(
             AuthorBundle.id == bundle_id,
             AuthorBundle.author_id == author_id,
+            AuthorBundle.is_full_collection.is_(True),
         )
         .with_for_update()
     )
     if not bundle:
-        raise ValueError("Набор не найден")
-    if field == "name" and isinstance(value, str):
-        bundle.name = validate_bundle_name(value)
-    elif field == "description" and isinstance(value, str):
-        bundle.description = validate_bundle_description(value)
-    elif field == "cover_file_id" and (isinstance(value, str) or value is None):
-        if value is not None and len(value) > 256:
-            raise ValueError("Некорректная обложка")
-        bundle.cover_file_id = value
-    elif field == "price" and isinstance(value, int) and not isinstance(value, bool):
-        bundle.price = validate_bundle_price(value)
-    else:
-        raise ValueError("Некорректное поле набора")
+        raise ValueError("Полная коллекция не найдена")
+    if field != "price" or not isinstance(value, int) or isinstance(value, bool):
+        raise ValueError("Для полной коллекции можно изменять только цену")
+    bundle.price = validate_bundle_price(value)
+    profile = await session.scalar(
+        select(CreatorProfile).where(CreatorProfile.user_id == author_id)
+    )
+    if profile:
+        profile.collection_price = bundle.price
     await session.flush()
     return bundle
 
@@ -215,8 +257,8 @@ async def purchase_author_bundle(
     expected_price: int | None = None,
 ) -> tuple[AuthorBundlePurchase, list[AuthorBundlePurchaseItem], bool]:
     initial_bundle = await session.get(AuthorBundle, bundle_id)
-    if not initial_bundle:
-        raise ValueError("Набор не найден")
+    if not initial_bundle or not initial_bundle.is_full_collection:
+        raise ValueError("Полная коллекция не найдена")
     buyer, author = await _lock_buyer_and_author(
         session, buyer.id, initial_bundle.author_id
     )
@@ -254,19 +296,20 @@ async def purchase_author_bundle(
     if not profile or profile.is_hidden or not profile_is_public(profile):
         raise ValueError("Профиль автора недоступен")
 
-    rows = list((await session.execute(
-        select(AuthorBundleItem, VideoCircle)
-        .join(VideoCircle, VideoCircle.id == AuthorBundleItem.videocircle_id)
+    if not bundle.is_full_collection:
+        raise ValueError("Этот набор больше недоступен")
+    circles = list((await session.scalars(
+        select(VideoCircle)
         .where(
-            AuthorBundleItem.bundle_id == bundle.id,
             VideoCircle.author_id == author.id,
             VideoCircle.status == "approved",
             VideoCircle.is_moderated.is_(True),
         )
         .order_by(VideoCircle.id)
     )).all())
-    if not rows:
-        raise ValueError("В наборе нет доступных одобренных кружков")
+    if not circles:
+        raise ValueError("У автора пока нет одобренных кружков")
+    await sync_full_author_bundle_items(session, author.id, bundle)
     price = validate_bundle_price(bundle.price)
     if buyer.balance < price:
         raise ValueError("Недостаточно Circles Coin")
@@ -293,7 +336,7 @@ async def purchase_author_bundle(
             title=circle.title,
             description=circle.description,
         )
-        for _, circle in rows
+        for circle in circles
     ]
     session.add_all(items)
     if price:

@@ -1,13 +1,16 @@
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -19,6 +22,13 @@ class AuthorBundle(Base):
     __table_args__ = (
         CheckConstraint("price >= 0", name="ck_author_bundles_price"),
         UniqueConstraint("id", "author_id", name="uq_author_bundles_id_author"),
+        Index(
+            "uq_author_bundle_full_collection_author",
+            "author_id",
+            unique=True,
+            postgresql_where=text("is_full_collection IS TRUE"),
+            sqlite_where=text("is_full_collection = 1"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -30,6 +40,7 @@ class AuthorBundle(Base):
     cover_file_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
     price: Mapped[int] = mapped_column(BigInteger, nullable=False)
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+    is_full_collection: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[DateTime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

@@ -218,49 +218,36 @@ def test_author_bundle_purchase_history_is_paginated():
     assert "author_bundle:purchases:page:40" not in last_callbacks
 
 
-def test_author_bundle_circle_selection_is_paginated():
-    from types import SimpleNamespace
+def test_author_bundle_controls_manage_one_automatic_full_collection():
+    from app.handlers.bundles import _owned_bundle_keyboard
+    from app.models.author_bundle import AuthorBundle
 
-    from app.handlers.bundles import PAGE_SIZE, _circle_selection_keyboard
-
-    first_page = _circle_selection_keyboard(
-        [
-            SimpleNamespace(id=circle_id, title=f"Circle {circle_id}")
-            for circle_id in range(1, PAGE_SIZE + 1)
-        ],
-        set(),
-        0,
-        PAGE_SIZE + 3,
-        editing=False,
-        bundle_id=None,
+    bundle = AuthorBundle(
+        id=7,
+        author_id=42,
+        name="Полная коллекция",
+        description="",
+        price=25,
+        is_active=True,
+        is_full_collection=True,
     )
-    first_callbacks = [
+    keyboard = _owned_bundle_keyboard(bundle, 3)
+    callbacks = [
         button.callback_data
-        for row in first_page.inline_keyboard
+        for row in keyboard.inline_keyboard
         for button in row
     ]
-    assert f"author_bundle:compose:page:{PAGE_SIZE}" in first_callbacks
-    assert len(first_page.inline_keyboard) <= PAGE_SIZE + 3
-    assert all(len(callback.encode("utf-8")) <= 64 for callback in first_callbacks)
 
-    last_page = _circle_selection_keyboard(
-        [
-            SimpleNamespace(id=circle_id, title=f"Circle {circle_id}")
-            for circle_id in range(PAGE_SIZE + 1, PAGE_SIZE + 4)
-        ],
-        set(),
-        PAGE_SIZE,
-        PAGE_SIZE + 3,
-        editing=True,
-        bundle_id=42,
+    assert "author_bundle:price:7" in callbacks
+    assert "author_bundle:toggle:7" in callbacks
+    assert "author_bundle:public:42" in callbacks
+    assert "author_bundle:purchases" in callbacks
+    assert not any(
+        callback.startswith("author_bundle:compose:")
+        or callback.startswith("author_bundle:edit-circles:")
+        for callback in callbacks
     )
-    last_callbacks = [
-        button.callback_data
-        for row in last_page.inline_keyboard
-        for button in row
-    ]
-    assert "author_bundle:compose:page:0" in last_callbacks
-    assert f"author_bundle:compose:page:{PAGE_SIZE * 2}" not in last_callbacks
+    assert all(len(callback.encode("utf-8")) <= 64 for callback in callbacks)
 
 
 def test_admin_circle_details_hide_description_and_category():
