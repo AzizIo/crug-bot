@@ -121,6 +121,40 @@ def test_feed_card_sends_only_video_note_and_inline_controls():
     assert state_data["feed_details_message_id"] is None
 
 
+def test_author_bundle_purchase_history_is_paginated():
+    from types import SimpleNamespace
+
+    from app.handlers.bundles import PAGE_SIZE, _bundle_purchases_keyboard
+
+    purchases = [
+        SimpleNamespace(id=purchase_id, amount=15)
+        for purchase_id in range(1, PAGE_SIZE + 1)
+    ]
+
+    first_page = _bundle_purchases_keyboard(purchases, 0, PAGE_SIZE + 1)
+    first_callbacks = [
+        button.callback_data
+        for row in first_page.inline_keyboard
+        for button in row
+    ]
+    assert len(first_page.inline_keyboard) <= PAGE_SIZE + 2
+    assert "author_bundle:purchases:page:20" in first_callbacks
+    assert "author_bundle:purchases:page:0" not in first_callbacks
+
+    last_page = _bundle_purchases_keyboard(
+        [SimpleNamespace(id=PAGE_SIZE + 1, amount=25)],
+        PAGE_SIZE,
+        PAGE_SIZE + 1,
+    )
+    last_callbacks = [
+        button.callback_data
+        for row in last_page.inline_keyboard
+        for button in row
+    ]
+    assert "author_bundle:purchases:page:0" in last_callbacks
+    assert "author_bundle:purchases:page:40" not in last_callbacks
+
+
 def test_admin_circle_details_hide_description_and_category():
     from app.handlers.admin import _circle_details
     from app.models.videocircle import VideoCircle
