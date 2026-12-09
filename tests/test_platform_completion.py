@@ -213,3 +213,34 @@ def test_admin_circle_anonymity_migration_follows_user_anonymity():
     assert 'down_revision = "0017_user_anonymity"' in migration
     assert '"is_anonymous"' in migration
     assert "action = 'trusted_import'" in migration
+
+
+def test_creator_onboarding_uses_one_complete_moderation_submission():
+    from app.handlers.profiles import CREATOR_INTRO_TEXT, creator_intro_keyboard
+
+    callbacks = [
+        button.callback_data
+        for row in creator_intro_keyboard().inline_keyboard
+        for button in row
+    ]
+    assert "creator:onboarding:agree" in callbacks
+    assert "Мне есть 18 лет" in CREATOR_INTRO_TEXT
+    assert "несовершеннолетними" in CREATOR_INTRO_TEXT
+    assert "криптовалюта" in CREATOR_INTRO_TEXT
+    assert "Telegram Stars" in CREATOR_INTRO_TEXT
+    assert "перевод на карту" in CREATOR_INTRO_TEXT
+    assert "@vivod_krug" in CREATOR_INTRO_TEXT
+
+
+def test_withdrawable_balance_migration_follows_anonymity_migration():
+    from pathlib import Path
+
+    migration = (
+        Path(__file__).parents[1]
+        / "migrations"
+        / "versions"
+        / "0019_withdrawable_creator_balance.py"
+    ).read_text(encoding="utf-8")
+    assert 'revision = "0019_withdrawable_creator_balance"' in migration
+    assert 'down_revision = "0018_anonymous_admin_circles"' in migration
+    assert '"withdrawable_balance"' in migration
