@@ -23,6 +23,15 @@ def upgrade() -> None:
             nullable=False,
         ),
     )
+    op.execute(
+        sa.text(
+            "UPDATE videocircles SET is_anonymous = true "
+            "WHERE id IN ("
+            "SELECT videocircle_id FROM admin_action_logs "
+            "WHERE action = 'trusted_import' AND videocircle_id IS NOT NULL"
+            ")"
+        )
+    )
 
 
 def downgrade() -> None:
