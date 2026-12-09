@@ -119,11 +119,14 @@ async def set_profile_moderation(
                 profile.description = profile.pending_description
             if profile.pending_photo_file_id is not None:
                 profile.photo_file_id = profile.pending_photo_file_id
+            if profile.pending_collection_price is not None:
+                profile.collection_price = profile.pending_collection_price
             profile.has_approved_version = True
         if status in {"approved", "rejected", "suspended"}:
             profile.pending_nickname = None
             profile.pending_description = None
             profile.pending_photo_file_id = None
+            profile.pending_collection_price = None
     session.add(ProfileModerationDecision(
         profile_id=profile.id,
         actor_id=actor_id,
@@ -141,6 +144,7 @@ async def submit_profile_for_moderation(
     nickname: str | None = None,
     description: str | None = None,
     photo_file_id: str | None = None,
+    collection_price: int | None = None,
 ) -> None:
     if nickname is not None:
         profile.pending_nickname = nickname
@@ -148,6 +152,10 @@ async def submit_profile_for_moderation(
         profile.pending_description = description
     if photo_file_id is not None:
         profile.pending_photo_file_id = photo_file_id
+    if collection_price is not None:
+        if not isinstance(collection_price, int) or isinstance(collection_price, bool) or not 0 <= collection_price <= 2_147_483_647:
+            raise ValueError("Цена полного набора должна быть от 0 до 2147483647 CC")
+        profile.pending_collection_price = collection_price
     await set_profile_moderation(session, profile, "pending")
 
 
