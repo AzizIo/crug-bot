@@ -15,7 +15,9 @@ from app.services.economy import (
     apply_stars_pack_payment,
     MAX_BALANCE,
     change_balance,
+    credit_withdrawable_balance,
     charge_feed_view,
+    configured_creator_circle_reward,
     configured_feed_view_cost,
     daily_reward,
     has_videocircle_access,
@@ -451,3 +453,57 @@ async def test_refunding_earlier_premium_period_shifts_renewal_forward():
     assert user.premium_until == renewal.expires_at
     assert user.is_premium is True
     assert first_expiry == first_day + timedelta(days=30)
+
+
+@pytest.mark.asyncio
+async def test_withdrawable_creator_credit_is_separate_and_idempotent():
+    user = User(id=1, telegram_id=1, balance=80, withdrawable_balance=0)
+    session = FakeSession(user)
+
+    first = await credit_withdrawable_balance(
+        session,
+        user,
+        25,
+        "withdrawable_bundle_sale",
+        "Bundle sale",
+        idempotency_key="bundle:1:creator",
+    )
+    duplicate = await credit_withdrawable_balance(
+        session,
+        user,
+        25,
+        "withdrawable_bundle_sale",
+        "Bundle sale",
+        idempotency_key="bundle:1:creator",
+    )
+
+    assert duplicate is first
+    assert user.balance == 80
+    assert user.withdrawable_balance == 25
+    assert len([item for item in session.items if isinstance(item, Transaction)]) == 1
+
+
+@pytest.mark.asyncio
+async def test_withdrawable_creator_credit_rejects_reused_key_with_different_amount():
+    user = User(id=1, telegram_id=1, balance=80, withdrawable_balance=0)
+    session = FakeSession(user)
+    await credit_withdrawable_balance(
+        session, user, 25, "withdrawable_bundle_sale", "sale",
+        idempotency_key="bundle:1:creator",
+    )
+    with pytest.raises(ValueError, match="Ключ идемпотентности"):
+        await credit_withdrawable_balance(
+            session, user, 30, "withdrawable_bundle_sale", "sale",
+            idempotency_key="bundle:1:creator",
+        )
+    assert user.withdrawable_balance == 25
+
+
+def test_creator_circle_reward_has_safe_configurable_default(monkeypatch):
+    monkeypatch.delenv("CIRCLE_FEED_REWARD_WITHDRAWAL", raising=False)
+    assert configured_creator_circle_reward() == 5
+    monkeypatch.setenv("CIRCLE_FEED_REWARD_WITHDRAWAL", "12")
+    assert configured_creator_circle_reward() == 12
+    monkeypatch.setenv("CIRCLE_FEED_REWARD_WITHDRAWAL", "-1")
+    with pytest.raises(ValueError, match="between 0 and 1000000"):
+        configured_creator_circle_reward()
