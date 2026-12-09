@@ -227,8 +227,8 @@ def _balance_text(balance: int, transactions: list[Transaction]) -> str:
             )
             lines.append(f"• {signed_amount} CC · {description}")
     else:
-        lines.append("\\nОпераций пока нет.")
-    return "\\n".join(lines)
+        lines.append("\nОпераций пока нет.")
+    return "\n".join(lines)
 
 @router.message(F.text.in_(BALANCE_BUTTON_LABELS))
 async def balance_from_keyboard(message: types.Message, state: FSMContext):
