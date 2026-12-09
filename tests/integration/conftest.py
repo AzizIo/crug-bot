@@ -33,7 +33,7 @@ async def pg_db():
         if revision != "0015_user_reactivation":
             pytest.fail(
                 "PostgreSQL integration database must be migrated to "
-                "0014_full_author_bundle; current revision: "
+                "0015_user_reactivation; current revision: "
                 f"{revision!r}"
             )
 
