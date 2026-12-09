@@ -44,28 +44,19 @@ def _daily_keyboard(*, ads_disabled: bool = False) -> types.InlineKeyboardMarkup
 
 def _notification_settings_view(user: User) -> tuple[str, types.InlineKeyboardMarkup]:
     ads_disabled = bool(user.disable_ads)
-    reactivation_disabled = bool(user.disable_reactivation)
     rows = [
         [types.InlineKeyboardButton(
             text="✅ Включить рекламные задания" if ads_disabled else "🚫 Отключить рекламные задания",
             callback_data="ads:enable" if ads_disabled else "ads:disable",
-        )],
-        [types.InlineKeyboardButton(
-            text="✅ Включить напоминания" if reactivation_disabled else "🔕 Отключить напоминания",
-            callback_data=(
-                "notifications:reactivation:enable"
-                if reactivation_disabled
-                else "notifications:reactivation:disable"
-            ),
         )],
         [types.InlineKeyboardButton(text="⌂ Главное меню", callback_data="menu")],
     ]
     text = (
         "<b>🔔 НАСТРОЙКИ УВЕДОМЛЕНИЙ</b>\n\n"
         f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\n"
-        f"Напоминания о возвращении: <b>{'отключены' if reactivation_disabled else 'включены'}</b>.\n\n"
-        "Эти настройки независимы: отключение рекламы не отключает напоминания, "
-        "и наоборот. Напоминание отправляется после периода отсутствия активности."
+        "Напоминания о возвращении: <b>включены</b>.\n\n"
+        "Напоминания отправляются автоматически после периода отсутствия активности "
+        "и всегда остаются включёнными."
     )
     return text, types.InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -287,9 +278,9 @@ async def show_notification_settings(callback: types.CallbackQuery):
     await callback.answer()
 
 
-@router.message(F.text == "🔔 Уведомления")
-async def show_notification_settings_message(message: types.Message, state: FSMContext):
-    await _clear_feed(message, state)
+@router.message(F.text.func(lambda value: isinstance(value, str) and value.strip() == "🔔 Уведомления"))
+async def show_notification_settings_message(message: types.Message):
+    # This is a standalone menu action; do not make it depend on deleting old feed messages.
     async with AsyncSessionLocal() as session:
         user = await session.scalar(
             select(User).where(User.telegram_id == message.from_user.id)
@@ -304,10 +295,12 @@ async def show_notification_settings_message(message: types.Message, state: FSMC
 @router.callback_query(F.data.startswith("notifications:reactivation:"))
 async def set_reactivation_notifications(callback: types.CallbackQuery):
     action = (callback.data or "").rsplit(":", 1)[-1]
-    if action not in {"enable", "disable"}:
+    if action == "disable":
+        await callback.answer("Напоминания всегда включены.", show_alert=True)
+        return
+    if action != "enable":
         await callback.answer("Неизвестная настройка", show_alert=True)
         return
-    enabled = action == "enable"
     async with AsyncSessionLocal() as session:
         user = await session.scalar(
             select(User).where(User.telegram_id == callback.from_user.id)
@@ -315,13 +308,11 @@ async def set_reactivation_notifications(callback: types.CallbackQuery):
         if not user:
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
-        user.disable_reactivation = not enabled
+        user.disable_reactivation = False
         text, keyboard = _notification_settings_view(user)
         await session.commit()
     await callback.message.edit_text(text, reply_markup=keyboard)
-    await callback.answer(
-        "Напоминания включены" if enabled else "Напоминания отключены"
-    )
+    await callback.answer("Напоминания всегда включены")
 
 
 @router.callback_query(F.data == "daily")
