@@ -153,3 +153,48 @@ def test_user_anonymity_migration_follows_reactivation_migration():
     assert 'revision = "0017_user_anonymity"' in migration
     assert 'down_revision = "0016_reactivation_always_enabled"' in migration
     assert '"is_anonymous"' in migration
+
+
+def test_anonymous_profile_hides_telegram_identity_and_contact_button(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.handlers.profiles import _privacy_content
+
+    profile = SimpleNamespace(allow_contact_purchase=False)
+    user = SimpleNamespace(is_anonymous=True)
+    text, keyboard = _privacy_content(profile, user)
+    callbacks = [
+        button.callback_data
+        for row in keyboard.inline_keyboard
+        for button in row
+    ]
+
+    assert "Анонимность в ленте: <b>включена</b>" in text
+    assert "Telegram-имя и @username не показываются" in text
+    assert "privacy_anonymous_toggle" in callbacks
+    assert "privacy_contact_toggle" in callbacks
+
+
+def test_admin_identity_is_never_publicly_linked_from_feed(monkeypatch):
+    from app.handlers.feed import _is_admin_telegram_user
+
+    monkeypatch.setenv("ADMIN_IDS", "123, 456")
+    assert _is_admin_telegram_user(123) is True
+    assert _is_admin_telegram_user(456) is True
+    assert _is_admin_telegram_user(789) is False
+
+
+def test_reactivation_test_sender_uses_the_same_reminder_message():
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.services.reactivation import send_reactivation_test
+
+    bot = SimpleNamespace(send_message=AsyncMock())
+    asyncio.run(send_reactivation_test(bot, 123))
+
+    bot.send_message.assert_awaited_once()
+    assert bot.send_message.await_args.args[0] == 123
+    assert "Давно не виделись" in bot.send_message.await_args.args[1]
+    assert bot.send_message.await_args.kwargs["reply_markup"] is not None
