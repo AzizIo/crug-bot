@@ -15,6 +15,7 @@ from app.handlers import (
 from app.middleware import (
     ActivityTrackingMiddleware,
     BlockedUserMiddleware,
+    MonetizationDisabledMiddleware,
     PublishNavigationMiddleware,
     RequiredSponsorsMiddleware,
 )
@@ -41,6 +42,9 @@ def setup_routers():
     dp.callback_query.outer_middleware(PublishNavigationMiddleware())
     dp.message.outer_middleware(RequiredSponsorsMiddleware())
     dp.callback_query.outer_middleware(RequiredSponsorsMiddleware())
+    for feature_router in (profiles_router, author_bundles_router, premium_router):
+        feature_router.message.outer_middleware(MonetizationDisabledMiddleware())
+        feature_router.callback_query.outer_middleware(MonetizationDisabledMiddleware())
 
 
 async def main():
