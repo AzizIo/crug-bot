@@ -226,8 +226,10 @@ async def send_due_reactivation_notifications(
 async def run_reactivation_scheduler(bot: Bot) -> None:
     """Long-running scheduler loop. Cancellation is handled by the bot entrypoint."""
     while True:
+        interval_seconds = DEFAULT_INTERVAL_SECONDS
         try:
             config = get_reactivation_config()
+            interval_seconds = config.interval_seconds
             if config.enabled:
                 stats = await send_due_reactivation_notifications(bot)
                 if stats["claimed"]:
@@ -237,5 +239,4 @@ async def run_reactivation_scheduler(bot: Bot) -> None:
         except Exception:
             logger.exception("Reactivation scheduler iteration failed")
 
-        config = get_reactivation_config()
-        await asyncio.sleep(config.interval_seconds)
+        await asyncio.sleep(interval_seconds)
