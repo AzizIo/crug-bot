@@ -108,11 +108,11 @@ async def publish_start(callback: types.CallbackQuery, state: FSMContext) -> Non
     await state.update_data(publish_category_page=0)
     await state.set_state(PublishCircle.waiting_for_category)
     prompt = (
-        "<b>🎬 Новая публикация</b>\n"
-        "Шаг 1 из 3. Выберите категорию — так пользователям будет проще найти ваш кружок. Затем добавьте заголовок, описание и само видеосообщение."
+        "<b>🎬 Новый кружок · 1/3</b>\n"
+        "Выберите категорию."
         if total
-        else "<b>🎬 Новая публикация</b>\n"
-        "Активных категорий пока нет. Можно продолжить без категории, затем добавить описание и отправить видеокружок."
+        else "<b>🎬 Новый кружок</b>\n"
+        "Категорий пока нет — продолжайте без категории."
     )
     await callback.message.edit_text(
         prompt,
@@ -140,11 +140,11 @@ async def publish_from_keyboard(message: types.Message, state: FSMContext) -> No
     await state.update_data(publish_category_page=0)
     await state.set_state(PublishCircle.waiting_for_category)
     prompt = (
-        "<b>🎬 Создание кружка</b>\n"
-        "Выберите активную категорию."
+        "<b>🎬 Новый кружок · 1/3</b>\n"
+        "Выберите категорию."
         if total
-        else "<b>🎬 Создание кружка</b>\n"
-        "Активных категорий пока нет — продолжите без категории."
+        else "<b>🎬 Новый кружок</b>\n"
+        "Категорий пока нет — продолжайте без категории."
     )
     await message.answer(
         prompt,
@@ -233,9 +233,8 @@ async def select_category(callback: types.CallbackQuery, state: FSMContext) -> N
     await state.update_data(publish_category_id=category_id)
     await state.set_state(PublishCircle.waiting_for_metadata)
     await callback.message.edit_text(
-        "Отправьте заголовок и описание (необязательно).\n"
-        "Для заголовка начните с <code>Заголовок: ...</code>, "
-        "описание укажите со следующей строки. Можно пропустить.",
+        "<b>2/3 · Описание</b>\n"
+        "Заголовок: ... · описание — следующей строкой. Можно пропустить.",
         reply_markup=types.InlineKeyboardMarkup(inline_keyboard=[[
             types.InlineKeyboardButton(
                 text="Пропустить",
@@ -244,7 +243,7 @@ async def select_category(callback: types.CallbackQuery, state: FSMContext) -> N
         ]]),
     )
     await callback.message.answer(
-        "Стоимость просмотра после публикации: <b>1 Circle Coin</b>."
+        "Просмотр — <b>1 CC</b>. Premium — безлимит.",
     )
     await callback.answer("Категория выбрана" if category_id else "Без категории")
 
@@ -257,9 +256,8 @@ async def skip_metadata(callback: types.CallbackQuery, state: FSMContext) -> Non
     await state.update_data(publish_title=None, publish_description=None)
     await state.set_state(PublishCircle.waiting_for_video)
     await callback.message.edit_text(
-        "<b>Шаг 3 из 3 — видеокружок</b>\n"
-        "Отправьте именно круглое видеосообщение Telegram (кружок), не обычное видео. "
-        "Перед отправкой публикации вы увидите предпросмотр и сможете подтвердить её."
+        "<b>3/3 · Видеокружок</b>\n"
+        "Отправьте круглое видеосообщение Telegram.",
     )
     await callback.answer()
 
@@ -276,9 +274,9 @@ async def receive_metadata(message: types.Message, state: FSMContext) -> None:
     await state.update_data(publish_title=title, publish_description=description)
     await state.set_state(PublishCircle.waiting_for_video)
     await message.answer(
-        "✅ Данные сохранены.\n"
-        "<b>Шаг 3 из 3 — видеокружок</b>\n"
-        "Теперь отправьте именно круглое видеосообщение Telegram, а не обычный видеофайл."
+        "✅ Сохранено.\n"
+        "<b>3/3 · Видеокружок</b>\n"
+        "Отправьте круглое видеосообщение Telegram.",
     )
 
 
@@ -295,13 +293,11 @@ async def receive_video(message: types.Message, state: FSMContext) -> None:
     description = escape(str(data.get("publish_description") or "Описание не добавлено"))
     category_name = escape(str(data.get("publish_category_name") or "Без категории"))
     await message.answer(
-        f"<b>🔎 Проверьте публикацию</b>\n"
-        f"Категория: {category_name}\n"
-        f"Заголовок: <b>{title}</b>\n"
-        f"Описание: {description}\n"
-        f"Цена просмотра для зрителя: <b>{FIXED_CIRCLE_VIEW_PRICE_CC} CC</b>.\n\n"
-        "После отправки кружок попадёт на модерацию. Пока он не одобрен, другие пользователи не увидят его в ленте.\n\n"
-        "Всё верно? Отправить на проверку?",
+        f"<b>🔎 Проверьте</b>\n"
+        f"{category_name} · <b>{title}</b>\n"
+        f"{description}\n"
+        f"Просмотр — <b>{FIXED_CIRCLE_VIEW_PRICE_CC} CC</b> · Premium — безлимит.\n\n"
+        "Отправить на модерацию?",
         reply_markup=_confirm_keyboard(),
     )
     await message.answer_video_note(message.video_note.file_id)
@@ -397,9 +393,7 @@ async def confirm_publication(callback: types.CallbackQuery, state: FSMContext) 
     )
     await state.clear()
     await callback.message.edit_text(
-        "<b>✅ КРУЖОК ОТПРАВЛЕН</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
-        "Публикация ожидает модерации. После одобрения она появится в случайной ленте.",
+        "✅ Отправлено на модерацию. После одобрения появится в ленте.",
         reply_markup=back_menu(),
     )
     await callback.answer("Отправлено на модерацию")
@@ -417,12 +411,12 @@ async def cancel_publication(callback: types.CallbackQuery, state: FSMContext) -
 
 @router.message(PublishCircle.waiting_for_category)
 async def require_category_choice(message: types.Message) -> None:
-    await message.answer("Выберите категорию кнопкой или продолжите без категории.")
+    await message.answer("Выберите категорию кнопкой.")
 
 
 @router.message(PublishCircle.waiting_for_video)
 async def require_video(message: types.Message) -> None:
-    await message.answer("Пожалуйста, отправьте именно видеокружок, а не обычное видео.")
+    await message.answer("Отправьте видеокружок Telegram, не обычное видео.")
 
 
 @router.message(PublishCircle.confirming)

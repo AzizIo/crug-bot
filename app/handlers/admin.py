@@ -150,9 +150,7 @@ async def _show_star_pricing(callback: CallbackQuery) -> None:
     ])
     await callback.message.edit_text(
         "<b>⭐ Цены в Telegram Stars</b>\n\n"
-        "Задайте цену каждого пакета Circle Coin и тарифов Premium. "
-        "Количество CC и срок подписки не меняются.\n"
-        "Новая цена применяется к следующим счетам.",
+        "Выставляйте цены пакетов CC и Premium здесь. Новая цена действует для новых счетов.",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
     )
     await callback.answer()

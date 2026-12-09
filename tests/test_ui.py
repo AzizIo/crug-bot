@@ -29,8 +29,8 @@ def test_main_menu_has_premium_button(monkeypatch):
     labels = [button.text for button in buttons]
     assert FEED_BUTTON_TEXT in labels
     assert BALANCE_BUTTON_TEXT in labels
-    assert "💎 Premium активен" in labels
-    premium = next(button for button in buttons if button.text == "💎 Premium активен")
+    assert "💎 Premium ✓" in labels
+    premium = next(button for button in buttons if button.text == "💎 Premium ✓")
     assert premium.style == ButtonStyle.SUCCESS
     assert premium.icon_custom_emoji_id is None
     assert len(keyboard.keyboard) == 5
@@ -65,10 +65,9 @@ def test_welcome_and_premium_copy_use_actual_product_benefits(monkeypatch):
     welcome = _welcome_text()
     premium = _premium_text()
 
-    assert "начисляется 250 CC" in welcome
-    assert "×2" in premium
-    assert "1 CC за просмотр" in premium
-    assert "бесплат" not in premium.lower()
+    assert "Новичкам: +250 CC" in welcome
+    assert "безлимитные просмотры кружков" in premium.lower()
+    assert "ежедневная награда" not in premium.lower()
 
 
 def test_referral_screen_has_personal_link_and_share_action():
@@ -98,8 +97,8 @@ def test_daily_reward_copy_does_not_promise_growth_after_the_cap():
 
     text = _daily_text(100, 10)
 
-    assert "следующим ежедневным бонусом" in text
-    assert "станет больше" not in text
+    assert "+100 CC" in text
+    assert "завтра" not in text.lower()
 
 
 def test_more_menu_does_not_expose_removed_sections():

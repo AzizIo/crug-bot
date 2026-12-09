@@ -236,10 +236,10 @@ def test_creator_onboarding_uses_one_complete_moderation_submission():
     assert "TON" in CREATOR_INTRO_TEXT
     assert "вручную" in CREATOR_INTRO_TEXT
     assert "уникальный просмотр" in CREATOR_INTRO_TEXT
-    assert "авторский доход не начисляется" in CREATOR_INTRO_TEXT.lower()
-    assert "автоматические выплаты" in CREATOR_INTRO_TEXT.lower()
+    assert "авторский доход" in CREATOR_INTRO_TEXT.lower()
+    assert "не начисляется" in CREATOR_INTRO_TEXT.lower()
     assert "6 CC" in CREATOR_INTRO_TEXT
-    assert "справедливую цену на наборы" in CREATOR_INTRO_TEXT.lower()
+    assert "цена набора" in CREATOR_INTRO_TEXT.lower()
     assert "VC" in CREATOR_INTRO_TEXT
     assert "CC" in CREATOR_INTRO_TEXT
     assert "перевод на карту" not in CREATOR_INTRO_TEXT
@@ -281,7 +281,7 @@ def test_creator_onboarding_requests_bundle_price_before_moderation():
     from app.handlers.profiles import CREATOR_INTRO_TEXT
 
     assert CreatorOnboarding.price is not None
-    assert "справедливую цену на наборы" in CREATOR_INTRO_TEXT
+    assert "цена набора" in CREATOR_INTRO_TEXT.lower()
 
 
 def test_creator_profile_moderation_keeps_photo_description_nickname_and_price_together():

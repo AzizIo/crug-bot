@@ -783,7 +783,7 @@ def test_select_category_reads_the_current_active_category_from_database(monkeyp
 
     assert state.data["publish_category_id"] == 14
     assert state.current_state == PublishCircle.waiting_for_metadata.state
-    assert any("1 Circle Coin" in text for text, _ in callback.message.texts)
+    assert any("Просмотр — <b>1 CC</b>. Premium — безлимит." in text for text, _ in callback.message.texts)
 
 
 def test_receive_video_only_previews_and_waits_for_confirmation():
@@ -804,7 +804,7 @@ def test_receive_video_only_previews_and_waits_for_confirmation():
     assert state.data["publish_file_id"] == "telegram-file-id"
     assert state.current_state == PublishCircle.confirming.state
     assert any("1 CC" in text for text, _ in message.texts)
-    assert any("Категория: Космос" in text for text, _ in message.texts)
+    assert any("Космос" in text for text, _ in message.texts)
     assert message.video_notes == [{"video_note": "telegram-file-id"}]
 
 
@@ -963,7 +963,7 @@ def test_feed_preview_shows_one_coin_cost_before_video_and_has_open_button():
     text, kwargs = message.texts[0]
     assert "&lt;Circle title&gt;" in text
     assert "Description &amp; details" in text
-    assert "Стоимость просмотра: <b>1 Circle Coin</b>" in text
+    assert "Просмотр — 1 CC. Premium — безлимит." in text
     callbacks = [
         button.callback_data
         for row in kwargs["reply_markup"].inline_keyboard

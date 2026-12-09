@@ -55,13 +55,14 @@ def _utc(value: datetime) -> datetime:
 
 
 def premium_is_active(user: User, now: datetime | None = None) -> bool:
-    if not user.is_premium:
+    if not getattr(user, "is_premium", False):
         return False
-    if user.premium_until is None:
+    premium_until = getattr(user, "premium_until", None)
+    if premium_until is None:
         return True
 
     now = now or datetime.now(timezone.utc)
-    if _utc(user.premium_until) <= _utc(now):
+    if _utc(premium_until) <= _utc(now):
         user.is_premium = False
         return False
     return True
@@ -205,6 +206,9 @@ async def charge_feed_view(
     user: User,
     videocircle_id: int,
 ) -> tuple[int, int]:
+    if premium_is_active(user):
+        return 0, user.balance
+
     cost = configured_feed_view_cost()
     if cost:
         balance_before = user.balance
@@ -724,10 +728,8 @@ async def daily_reward(session: AsyncSession, user: User) -> tuple[int, int]:
 
     user.daily_streak, user.is_premium, user.premium_until = claimed
     user.last_daily_at = now
-    # Daily rewards should cover only 2–3 feed views, including Premium.
+    # Premium only changes feed-view cost; it does not boost daily rewards.
     reward = min(2 + min(user.daily_streak - 1, 1), 3)
-    if premium_is_active(user):
-        reward = min(reward * 2, 3)
     await change_balance(
         session,
         user,

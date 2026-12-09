@@ -21,6 +21,7 @@ from app.services.economy import (
     configured_feed_view_cost,
     has_videocircle_access,
     lock_user_balances,
+    premium_is_active,
 )
 from app.utils.ui import FEED_BUTTON_TEXT, format_number
 
@@ -92,9 +93,9 @@ def _feed_mode_is_valid(mode: str) -> bool:
 
 def _insufficient_balance_keyboard() -> types.InlineKeyboardMarkup:
     return types.InlineKeyboardMarkup(inline_keyboard=[
-        [types.InlineKeyboardButton(text="💰 Купить Circles Coin", callback_data="coins")],
-        [types.InlineKeyboardButton(text="🎁 Ежедневный бонус", callback_data="daily")],
-        [types.InlineKeyboardButton(text="🔗 Пригласить друга", callback_data="referral")],
+        [types.InlineKeyboardButton(text="⭐ Купить CC", callback_data="coins")],
+        [types.InlineKeyboardButton(text="🎁 Бонусы", callback_data="daily")],
+        [types.InlineKeyboardButton(text="🔗 Пригласить", callback_data="referral")],
         [types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")],
     ])
 
@@ -438,7 +439,9 @@ async def _render_feed(
             return False
 
         await lock_user_balances(session, (user.id, circle.author_id))
+        premium_active = premium_is_active(user)
         has_access = await has_videocircle_access(session, user, circle.id)
+        charge_label = "💎 Premium" if premium_active else ("✅ Доступ" if has_access else "🪙 Просмотр")
         charge_amount = 0
         rating = 0
         allow_contact = False
@@ -508,9 +511,7 @@ async def _render_feed(
             preserve_cards=navigation_action is not None,
         )
         await message.answer(
-            "Похоже, CC закончились — следующий кружок пока не откроется.\n\n"
-            "Получить бесплатные CC можно через ежедневный бонус, рекламные задания, приглашения и промо-чеки. "
-            "Если хотите продолжить сразу, пополните баланс за Telegram Stars.",
+            "CC закончились. Забери бонус или пополни баланс.",
             reply_markup=_insufficient_balance_keyboard(),
         )
         return True
@@ -534,8 +535,9 @@ async def _render_feed(
         allow_contact=allow_contact,
         charge_amount=charge_amount,
         balance_after=user.balance,
+        charge_label=charge_label,
         charge_note=(
-            "Вы уже видели этот кружок в текущей ленте."
+            "Уже просмотрен в этой ленте."
             if is_revisiting
             else None
         ),
@@ -561,9 +563,9 @@ async def _send_feed_preview(
         else "Без категории"
     )
     access_message = (
-        "У вас уже есть доступ к этому кружку — повторного списания не будет."
+        "Доступ уже открыт."
         if has_access
-        else "Стоимость просмотра: <b>1 Circle Coin</b>."
+        else "Просмотр — 1 CC. Premium — безлимит."
     )
     preview_text = (
         f"<b>{title}</b>\n"
@@ -627,7 +629,9 @@ async def open_feed_circle(
 
         await session.execute(select(func.pg_advisory_xact_lock(184227, user.id)))
         await lock_user_balances(session, (user.id, circle.author_id))
+        premium_active = premium_is_active(user)
         has_access = await has_videocircle_access(session, user, circle.id)
+        charge_label = "💎 Premium" if premium_active else ("✅ Доступ" if has_access else "🪙 Просмотр")
         if not has_access:
             try:
                 charge_amount, _ = await charge_feed_view(session, user, circle.id)
@@ -668,7 +672,7 @@ async def open_feed_circle(
     if insufficient_balance is not None:
         required, available = insufficient_balance
         await callback.answer(
-            f"Нужно {format_number(required)} CC; на балансе {format_number(available)} CC.",
+            f"Нужно {format_number(required)} CC. Баланс: {format_number(available)} CC.",
             show_alert=True,
         )
         return
@@ -690,16 +694,19 @@ async def open_feed_circle(
         allow_contact=allow_contact,
         charge_amount=charge_amount,
         balance_after=user.balance,
+        charge_label=charge_label,
     )
     await callback.answer(
-        "Доступ уже был оплачен" if charge_amount == 0 else "Кружок открыт"
+        "Premium: просмотры без списания CC"
+        if premium_active
+        else ("Доступ открыт" if charge_amount == 0 else "Кружок открыт")
     )
 
 
 @router.callback_query(F.data.startswith("purchase:"))
 async def reject_legacy_circle_purchase(callback: types.CallbackQuery) -> None:
     await callback.answer(
-        "Индивидуальные цены отключены. Стоимость нового просмотра — 1 CC.",
+        "Просмотр — 1 CC. Premium — безлимит.",
         show_alert=True,
     )
 
@@ -717,7 +724,7 @@ async def _send_circle_card(
     allow_contact: bool = False,
     charge_amount: int = 0,
     balance_after: int | None = None,
-    charge_label: str = "Списано за просмотр",
+    charge_label: str = "🪙 Просмотр",
     charge_note: str | None = None,
 ) -> None:
     video_note = await message.answer_video_note(
@@ -735,10 +742,10 @@ async def _send_circle_card(
     )
     details_message_id = None
     if balance_after is not None:
-        amount_text = f"−{format_number(charge_amount)}" if charge_amount else "0"
+        amount_text = f"−{format_number(charge_amount)} CC" if charge_amount else "без списания CC"
         details_text = (
-            f"🪙 {charge_label}: <b>{amount_text} CC</b>\n"
-            f"💰 Осталось: <b>{format_number(balance_after)} CC</b>"
+            f"{charge_label}: <b>{amount_text}</b>\n"
+            f"💰 Баланс: <b>{format_number(balance_after)} CC</b>"
         )
         if charge_note:
             details_text += f"\n<i>{escape(charge_note)}</i>"

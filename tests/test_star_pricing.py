@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from app.handlers.premium import _balance_keyboard, _coins_keyboard, _premium_keyboard
+from app.handlers.premium import _balance_keyboard, _coins_keyboard, _premium_keyboard, _premium_text
 from app.services.star_pricing import (
     DEFAULT_STAR_PRICES,
     MAX_STAR_PRICE,
@@ -33,7 +33,9 @@ def test_coin_and_premium_menus_show_configured_star_prices():
     assert "🔥 Популярное: 5 500 CC · 500 ⭐" in coin_labels
     assert "12 000 CC · 1 000 ⭐" in coin_labels
     assert "💎  1 месяц · 45 ⭐" in premium_labels
-    assert "💎  1 год · 67 ⭐  ·  ВЫГОДНЕЕ" in premium_labels
+    assert "💎  1 год · 67 ⭐" in premium_labels
+    assert "безлимитные просмотры кружков" in _premium_text().lower()
+    assert "ежедневная награда" not in _premium_text().lower()
 
 
 @pytest.mark.parametrize(

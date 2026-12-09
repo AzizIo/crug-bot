@@ -12,7 +12,7 @@ from app.db import AsyncSessionLocal
 from app.models.profile_support import AdvertisingTask
 from app.models.user import User
 from app.services.users import configured_reward, get_or_create_user
-from app.services.economy import daily_reward
+from app.services.economy import daily_reward, premium_is_active
 from app.services.coin_checks import redeem_coin_check
 from app.services.sponsors import (
     SponsorCheckUnavailable,
@@ -53,11 +53,9 @@ def _notification_settings_view(user: User) -> tuple[str, types.InlineKeyboardMa
         [types.InlineKeyboardButton(text="⌂ Главное меню", callback_data="menu")],
     ]
     text = (
-        "<b>🔔 НАСТРОЙКИ УВЕДОМЛЕНИЙ</b>\n\n"
+        "<b>🔔 УВЕДОМЛЕНИЯ</b>\n"
         f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\n"
-        "Напоминания о возвращении: <b>включены</b>.\n\n"
-        "Напоминания отправляются автоматически после периода отсутствия активности "
-        "и всегда остаются включёнными."
+        "Напоминания о возвращении: <b>включены</b>."
     )
     return text, types.InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -65,19 +63,11 @@ def _notification_settings_view(user: User) -> tuple[str, types.InlineKeyboardMa
 def _welcome_text() -> str:
     start_bonus = configured_reward("START_BONUS_CC", 3)
     return (
-        f"<b>{LOGO}  {NAME.upper()}</b>\n"
-        "<i>Платформа коротких видеокружков и авторских анкет</i>\n\n"
-        f"🎬 <b>Смотреть кружки</b> — листайте публикации. Новый просмотр стоит 1 CC.\n"
-        "👥 <b>Смотреть анкеты</b> — знакомьтесь с авторами, их профилями и коллекциями.\n"
-        "➕ <b>Загрузить кружок</b> — отправьте видеосообщение на модерацию. После одобрения оно появится в общей ленте.\n"
-        "👤 <b>Мой профиль</b> — управляйте анкетой, публикациями и наборами.\n"
-        "💰 <b>Мой баланс</b> — проверяйте CC и историю операций.\n"
-        "🎁 <b>Бонусы</b> — забирайте ежедневную награду и смотрите доступные задания.\n"
-        "🔗 <b>Пригласить друга</b> — делитесь ссылкой и получайте реферальные бонусы.\n"
-        "💎 <b>Premium</b> — увеличьте ежедневную награду.\n\n"
-        f"🎁 Новым участникам начисляется {start_bonus} CC при регистрации.\n"
-        "Если CC закончатся, их можно получить через бонусы, задания, приглашения и промо-чеки либо пополнить за Telegram Stars.\n\n"
-        "Выберите раздел в меню ниже 👇"
+        f"<b>{LOGO} {NAME.upper()}</b>\n"
+        "Кружки · авторы · коллекции.\n"
+        "🎬 Просмотр — 1 CC · 💎 Premium — безлимит.\n"
+        f"🎁 Новичкам: +{start_bonus} CC.\n\n"
+        "Выбери раздел ниже 👇"
     )
 
 
@@ -107,13 +97,9 @@ async def _referral_content(bot: Bot, telegram_id: int) -> tuple[str, types.Inli
         f"&text={quote('Присоединяйся к Circle Nova — смотри кружки и публикуй свои!', safe='')}"
     )
     return (
-        "<b>🔗 ПРИГЛАСИТЬ ДРУГА</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
-        "Приглашайте друзей по своей ссылке.\n"
-        f"🎁 Вы получите <b>{inviter_reward} CC</b>, когда приглашённый друг впервые опубликует одобренный кружок.\n"
-        f"🎉 Друг получит приветственные бонусы — <b>{start_bonus + friend_reward} CC</b> при регистрации по ссылке.\n\n"
-        "Бонус начисляется автоматически при выполнении условий.\n\n"
-        "Ваша персональная ссылка:\n"
+        "<b>🔗 ПРИГЛАСИ ДРУГА</b>\n\n"
+        f"Тебе: <b>+{inviter_reward} CC</b> за первый одобренный кружок друга.\n"
+        f"Другу: <b>+{start_bonus + friend_reward} CC</b> при регистрации.\n\n"
         f"<code>{link}</code>",
         types.InlineKeyboardMarkup(inline_keyboard=[
             [types.InlineKeyboardButton(text="📤 Поделиться ссылкой", url=share_url)],
@@ -142,6 +128,7 @@ async def cmd_start(message: types.Message, state: FSMContext):
             inviter_telegram_id = await session.scalar(
                 select(User.telegram_id).where(User.id == user.referrer_id)
             )
+        premium_active = premium_is_active(user)
         await session.commit()
 
     if inviter_telegram_id:
@@ -152,14 +139,12 @@ async def cmd_start(message: types.Message, state: FSMContext):
         inviter_bonus = configured_reward("REFERRAL_BONUS_CC", 3)
         if inviter_bonus:
             notification = (
-                "🎉 По вашей ссылке зарегистрировался новый пользователь!\n"
-                f"Друг получил {friend_bonus} CC. Ваш бонус {inviter_bonus} CC "
-                "будет начислен после его первой одобренной публикации."
+                "🎉 Друг зарегистрировался по вашей ссылке.\n"
+                f"Ему начислено {friend_bonus} CC. Ваши {inviter_bonus} CC — после первой одобренной публикации."
             )
         else:
             notification = (
-                "🎉 По вашей ссылке зарегистрировался новый пользователь!\n"
-                f"Друг получил {friend_bonus} CC за регистрацию."
+                f"🎉 Друг зарегистрировался по вашей ссылке и получил {friend_bonus} CC."
             )
         try:
             await message.bot.send_message(inviter_telegram_id, notification)
@@ -193,7 +178,7 @@ async def cmd_start(message: types.Message, state: FSMContext):
         if result_text:
             await message.answer(result_text)
 
-    await message.answer(_welcome_text(), reply_markup=main_menu(user.is_premium))
+    await message.answer(_welcome_text(), reply_markup=main_menu(premium_active))
 
 
 
@@ -236,11 +221,11 @@ async def check_required_sponsors(callback: types.CallbackQuery, state: FSMConte
         return
 
     async with AsyncSessionLocal() as session:
-        from app.models.user import User
-
         user = await session.scalar(
             select(User).where(User.telegram_id == callback.from_user.id)
         )
+        premium_active = premium_is_active(user) if user else False
+        await session.commit()
     await callback.message.edit_text("✅ Подписка подтверждена.")
     pending = (await state.get_data()).get("pending_coin_check")
     if pending:
@@ -250,7 +235,7 @@ async def check_required_sponsors(callback: types.CallbackQuery, state: FSMConte
     await callback.bot.send_message(
         callback.from_user.id,
         _welcome_text(),
-        reply_markup=main_menu(bool(user and user.is_premium)),
+        reply_markup=main_menu(premium_active),
     )
     await callback.answer()
 
@@ -258,14 +243,14 @@ async def check_required_sponsors(callback: types.CallbackQuery, state: FSMConte
 @router.callback_query(F.data == "menu")
 async def open_menu(callback: types.CallbackQuery, state: FSMContext):
     async with AsyncSessionLocal() as session:
-        from sqlalchemy import select
-        from app.models.user import User
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        premium_active = premium_is_active(user) if user else False
+        await session.commit()
     await _clear_feed(callback.message, state, delete_current=True)
     await callback.bot.send_message(
         callback.from_user.id,
         _welcome_text(),
-        reply_markup=main_menu(bool(user and user.is_premium)),
+        reply_markup=main_menu(premium_active),
     )
     await callback.answer()
 
@@ -295,13 +280,9 @@ async def _claim_daily(telegram_id: int) -> tuple[int, int, bool]:
 
 def _daily_text(reward: int, streak: int, *, ads_disabled: bool = False) -> str:
     return (
-        f"<b>🎁 ЕЖЕДНЕВНЫЙ БОНУС</b>\n"
-        f"━━━━━━━━━━━━━━━━━━\n\n"
-        f"<b>+{reward} CC</b> начислено на ваш баланс.\n"
-        f"🔥 Серия ежедневных посещений: <b>{streak} дн.</b>\n\n"
-        f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\n"
-        "Выполняйте доступные задания, приглашайте друзей и активируйте промо-чеки, чтобы получать дополнительные CC.\n\n"
-        "<i>Возвращайтесь завтра за следующим ежедневным бонусом.</i>"
+        f"<b>🎁 +{reward} CC</b>\n"
+        f"🔥 Серия: <b>{streak} дн.</b>\n"
+        f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>."
     )
 
 

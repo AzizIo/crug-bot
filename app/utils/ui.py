@@ -45,7 +45,7 @@ def progress_bar(current: int, total: int, length: int = 8) -> str:
 
 def main_menu(is_premium: bool = False) -> ReplyKeyboardMarkup:
     emoji_id = os.getenv("PREMIUM_EMOJI_ID", "").strip()
-    premium_label = "Premium активен" if is_premium else "Premium"
+    premium_label = "Premium ✓" if is_premium else "Premium"
     if not emoji_id:
         premium_label = f"💎 {premium_label}"
     return ReplyKeyboardMarkup(
@@ -67,7 +67,7 @@ def main_menu(is_premium: bool = False) -> ReplyKeyboardMarkup:
         ],
         resize_keyboard=True,
         is_persistent=True,
-        input_field_placeholder="Выберите раздел — кружки, анкеты, профиль, бонусы",
+        input_field_placeholder="Выберите раздел",
     )
 
 def more_menu() -> InlineKeyboardMarkup:

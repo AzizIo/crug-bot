@@ -150,6 +150,44 @@ async def test_change_balance_rejects_balance_overflow():
 
 
 @pytest.mark.asyncio
+async def test_active_premium_views_do_not_consume_cc():
+    user = User(
+        id=1,
+        telegram_id=1,
+        balance=7,
+        is_premium=True,
+        premium_until=datetime.now(timezone.utc) + timedelta(days=1),
+    )
+    session = FakeSession(user)
+
+    first = await charge_feed_view(session, user, 42)
+    second = await charge_feed_view(session, user, 43)
+
+    assert first == (0, 7)
+    assert second == (0, 7)
+    assert user.balance == 7
+    assert not [item for item in session.items if isinstance(item, Transaction)]
+
+
+@pytest.mark.asyncio
+async def test_expired_premium_is_charged_for_feed_views():
+    user = User(
+        id=1,
+        telegram_id=1,
+        balance=7,
+        is_premium=True,
+        premium_until=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    session = FakeSession(user)
+
+    result = await charge_feed_view(session, user, 42)
+
+    assert result == (1, 6)
+    assert user.is_premium is False
+    assert [item.amount for item in session.items if isinstance(item, Transaction)] == [-1]
+
+
+@pytest.mark.asyncio
 async def test_feed_view_charge_is_idempotent_across_feed_sessions(monkeypatch):
     monkeypatch.setenv("FEED_VIEW_COST_CC", "3")
     user = User(id=1, telegram_id=1, balance=10)
@@ -215,13 +253,25 @@ async def test_daily_reward_and_cooldown():
 
 
 @pytest.mark.asyncio
-async def test_daily_reward_stays_within_two_or_three_views_for_streak_and_premium():
+async def test_daily_reward_stays_within_two_or_three_views_for_streak():
     user = User(id=1, telegram_id=1, balance=0, daily_streak=1, is_premium=True, last_daily_at=datetime.now(timezone.utc) - timedelta(hours=25))
     session = FakeSession(user)
     reward, streak = await daily_reward(session, user)
     assert reward == 3
     assert streak == 2
     assert user.balance == 3
+
+
+@pytest.mark.asyncio
+async def test_premium_does_not_increase_daily_reward():
+    user = User(id=1, telegram_id=1, balance=0, is_premium=True)
+    session = FakeSession(user)
+
+    reward, streak = await daily_reward(session, user)
+
+    assert reward == 2
+    assert streak == 1
+    assert user.balance == 2
 
 
 @pytest.mark.asyncio
@@ -318,6 +368,27 @@ async def test_premium_purchase_renews_from_current_expiry():
     assert first_expiry == first_day + timedelta(days=30)
     assert second_expiry == first_expiry + timedelta(days=365)
     assert user.premium_until == second_expiry
+    assert user.is_premium is True
+
+
+@pytest.mark.asyncio
+async def test_premium_purchase_accepts_admin_configured_price_snapshot():
+    user = User(id=1, telegram_id=1, balance=0)
+    session = FakeSession(user)
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    _, expires, created = await activate_premium_purchase(
+        session,
+        user,
+        "premium-custom-price",
+        "month",
+        37,
+        now,
+        expected_stars=37,
+    )
+
+    assert created is True
+    assert expires == now + timedelta(days=30)
     assert user.is_premium is True
 
 
