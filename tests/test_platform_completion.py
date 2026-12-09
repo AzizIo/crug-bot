@@ -239,7 +239,7 @@ def test_withdrawable_balance_migration_follows_anonymity_migration():
         Path(__file__).parents[1]
         / "migrations"
         / "versions"
-        / "0019_creator_withdrawal.py"
+        / "0019_withdrawable_creator_balance.py"
     ).read_text(encoding="utf-8")
     assert 'revision = "0019_creator_withdrawal"' in migration
     assert 'down_revision = "0018_anonymous_admin_circles"' in migration
