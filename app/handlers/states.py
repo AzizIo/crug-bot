@@ -54,6 +54,14 @@ class AdminStarPricing(StatesGroup):
     waiting_for_value = State()
 
 
+class AdminCoinPackAmount(StatesGroup):
+    waiting_for_value = State()
+
+
+class CustomCoinPurchase(StatesGroup):
+    waiting_for_amount = State()
+
+
 class AdminCircleRejectReason(StatesGroup):
     waiting_for_reason = State()
 
