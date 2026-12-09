@@ -215,6 +215,16 @@ async def test_daily_reward_and_cooldown():
 
 
 @pytest.mark.asyncio
+async def test_daily_reward_stays_within_two_or_three_views_for_streak_and_premium():
+    user = User(id=1, telegram_id=1, balance=0, daily_streak=1, is_premium=True)
+    session = FakeSession(user)
+    reward, streak = await daily_reward(session, user)
+    assert reward == 3
+    assert streak == 2
+    assert user.balance == 3
+
+
+@pytest.mark.asyncio
 async def test_concurrent_daily_reward_claims_credit_exactly_once():
     user = User(id=1, telegram_id=1, balance=0)
     lock = asyncio.Lock()
