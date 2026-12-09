@@ -70,7 +70,7 @@ from app.services.sponsors import invalidate_sponsor_cache
 logger = logging.getLogger(__name__)
 router = Router(name="admin")
 CAMPAIGN_RECIPIENT_BATCH_SIZE = 500
-PROFILE_QUEUE_PAGE_SIZE = 25
+ADMIN_QUEUE_PAGE_SIZE = 25
 
 
 def _admin_ids() -> set[int]:
@@ -630,6 +630,13 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         return
     if data == "admin:advertising_tasks":
         await _show_advertising_tasks(callback)
+        return
+    if data.startswith("admin:advertising_tasks:page:"):
+        page_text = data.rsplit(":", 1)[1]
+        if not page_text.isascii() or not page_text.isdecimal():
+            await callback.answer("Некорректная страница", show_alert=True)
+            return
+        await _show_advertising_tasks(callback, offset=int(page_text))
         return
     if data == "admin:first_purchase_bonus":
         await _show_first_purchase_bonus(callback)
@@ -1888,15 +1895,15 @@ async def _show_profile_queue(
         )
         total = total or 0
         offset = min(
-            (max(0, offset) // PROFILE_QUEUE_PAGE_SIZE) * PROFILE_QUEUE_PAGE_SIZE,
-            max(0, ((total - 1) // PROFILE_QUEUE_PAGE_SIZE) * PROFILE_QUEUE_PAGE_SIZE),
+            (max(0, offset) // ADMIN_QUEUE_PAGE_SIZE) * ADMIN_QUEUE_PAGE_SIZE,
+            max(0, ((total - 1) // ADMIN_QUEUE_PAGE_SIZE) * ADMIN_QUEUE_PAGE_SIZE),
         )
         profiles = list((await session.scalars(
             select(CreatorProfile)
             .where(CreatorProfile.moderation_status == "pending")
             .order_by(CreatorProfile.submitted_at.asc(), CreatorProfile.id.asc())
             .offset(offset)
-            .limit(PROFILE_QUEUE_PAGE_SIZE)
+            .limit(ADMIN_QUEUE_PAGE_SIZE)
         )).all())
     if not profiles:
         await callback.message.edit_text(
@@ -1917,12 +1924,12 @@ async def _show_profile_queue(
     if offset:
         navigation.append(InlineKeyboardButton(
             text="⬅️",
-            callback_data=f"admin:profile_queue:page:{offset - PROFILE_QUEUE_PAGE_SIZE}",
+            callback_data=f"admin:profile_queue:page:{offset - ADMIN_QUEUE_PAGE_SIZE}",
         ))
     if offset + len(profiles) < total:
         navigation.append(InlineKeyboardButton(
             text="➡️",
-            callback_data=f"admin:profile_queue:page:{offset + PROFILE_QUEUE_PAGE_SIZE}",
+            callback_data=f"admin:profile_queue:page:{offset + ADMIN_QUEUE_PAGE_SIZE}",
         ))
     if navigation:
         rows.append(navigation)
@@ -1997,15 +2004,15 @@ async def _show_profile_complaints(
         )
         total = total or 0
         offset = min(
-            (max(0, offset) // PROFILE_QUEUE_PAGE_SIZE) * PROFILE_QUEUE_PAGE_SIZE,
-            max(0, ((total - 1) // PROFILE_QUEUE_PAGE_SIZE) * PROFILE_QUEUE_PAGE_SIZE),
+            (max(0, offset) // ADMIN_QUEUE_PAGE_SIZE) * ADMIN_QUEUE_PAGE_SIZE,
+            max(0, ((total - 1) // ADMIN_QUEUE_PAGE_SIZE) * ADMIN_QUEUE_PAGE_SIZE),
         )
         complaints = list((await session.scalars(
             select(ProfileComplaint)
             .where(ProfileComplaint.status == "open")
             .order_by(ProfileComplaint.created_at.asc(), ProfileComplaint.id.asc())
             .offset(offset)
-            .limit(PROFILE_QUEUE_PAGE_SIZE)
+            .limit(ADMIN_QUEUE_PAGE_SIZE)
         )).all())
     if not complaints:
         await callback.message.edit_text(
@@ -2026,12 +2033,12 @@ async def _show_profile_complaints(
     if offset:
         navigation.append(InlineKeyboardButton(
             text="⬅️",
-            callback_data=f"admin:profile_complaints:page:{offset - PROFILE_QUEUE_PAGE_SIZE}",
+            callback_data=f"admin:profile_complaints:page:{offset - ADMIN_QUEUE_PAGE_SIZE}",
         ))
     if offset + len(complaints) < total:
         navigation.append(InlineKeyboardButton(
             text="➡️",
-            callback_data=f"admin:profile_complaints:page:{offset + PROFILE_QUEUE_PAGE_SIZE}",
+            callback_data=f"admin:profile_complaints:page:{offset + ADMIN_QUEUE_PAGE_SIZE}",
         ))
     if navigation:
         rows.append(navigation)
@@ -2045,17 +2052,43 @@ async def _show_profile_complaints(
     await callback.answer()
 
 
-async def _show_advertising_tasks(callback: CallbackQuery) -> None:
+async def _show_advertising_tasks(
+    callback: CallbackQuery,
+    *,
+    offset: int = 0,
+) -> None:
     async with AsyncSessionLocal() as session:
+        total = await session.scalar(
+            select(func.count()).select_from(AdvertisingTask)
+        )
+        total = total or 0
+        offset = min(
+            (max(0, offset) // ADMIN_QUEUE_PAGE_SIZE) * ADMIN_QUEUE_PAGE_SIZE,
+            max(0, ((total - 1) // ADMIN_QUEUE_PAGE_SIZE) * ADMIN_QUEUE_PAGE_SIZE),
+        )
         tasks = list((await session.scalars(
             select(AdvertisingTask)
             .order_by(AdvertisingTask.id.desc())
-            .limit(25)
+            .offset(offset)
+            .limit(ADMIN_QUEUE_PAGE_SIZE)
         )).all())
     rows = [[InlineKeyboardButton(
         text=f"{'🟢' if task.is_active else '⚪'} {task.title[:36]} · {task.reward_amount} CC",
         callback_data=f"admin:advertising_task_toggle:{task.id}",
     )] for task in tasks]
+    navigation = []
+    if offset:
+        navigation.append(InlineKeyboardButton(
+            text="⬅️",
+            callback_data=f"admin:advertising_tasks:page:{offset - ADMIN_QUEUE_PAGE_SIZE}",
+        ))
+    if offset + len(tasks) < total:
+        navigation.append(InlineKeyboardButton(
+            text="➡️",
+            callback_data=f"admin:advertising_tasks:page:{offset + ADMIN_QUEUE_PAGE_SIZE}",
+        ))
+    if navigation:
+        rows.append(navigation)
     rows.extend([
         [InlineKeyboardButton(
             text="➕ Создать задание",
@@ -2066,7 +2099,12 @@ async def _show_advertising_tasks(callback: CallbackQuery) -> None:
     ])
     await callback.message.edit_text(
         "<b>📋 Рекламные задания</b>\n"
-        "Нажмите на задание, чтобы переключить его активность.",
+        "Нажмите на задание, чтобы переключить его активность.\n"
+        + (
+            f"Показано {offset + 1}–{offset + len(tasks)} из {total}."
+            if tasks
+            else "Заданий пока нет."
+        ),
         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
     )
     await callback.answer()

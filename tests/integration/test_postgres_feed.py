@@ -1731,3 +1731,73 @@ async def test_admin_profile_review_and_complaint_queues_are_paginated(
     ]
     assert "Показано 26–26 из 26." in last_complaints_text
     assert "admin:profile_complaints:page:0" in last_complaints_callbacks
+
+
+@pytest.mark.asyncio
+async def test_admin_advertising_tasks_are_paginated(pg_db, monkeypatch):
+    admin_id = 900000001
+    monkeypatch.setenv("ADMIN_IDS", str(admin_id))
+    monkeypatch.setattr(admin_handlers, "AsyncSessionLocal", pg_db.sessions)
+
+    task_ids = []
+    async with pg_db.sessions() as session:
+        existing_task_count = await session.scalar(
+            select(func.count()).select_from(AdvertisingTask)
+        )
+    expected_total = (existing_task_count or 0) + 26
+    async with pg_db.sessions.begin() as session:
+        for index in range(26):
+            task = AdvertisingTask(
+                code=f"pagination-test-{index}",
+                title=f"Pagination test {index}",
+                description="Integration fixture",
+                url="https://example.com",
+                reward_amount=0,
+            )
+            session.add(task)
+            await session.flush()
+            task_ids.append(task.id)
+
+    def callback(callback_data):
+        return SimpleNamespace(
+            data=callback_data,
+            from_user=SimpleNamespace(id=admin_id),
+            message=SimpleNamespace(edit_text=AsyncMock()),
+            answer=AsyncMock(),
+        )
+
+    try:
+        first_page = callback("admin:advertising_tasks")
+        await admin_handlers.admin_callbacks(first_page, None)
+        first_text = first_page.message.edit_text.await_args.args[0]
+        first_keyboard = first_page.message.edit_text.await_args.kwargs[
+            "reply_markup"
+        ]
+        first_callbacks = [
+            button.callback_data
+            for row in first_keyboard.inline_keyboard
+            for button in row
+        ]
+        assert f"Показано 1–25 из {expected_total}." in first_text
+        assert "admin:advertising_tasks:page:25" in first_callbacks
+
+        last_page = callback("admin:advertising_tasks:page:25")
+        await admin_handlers.admin_callbacks(last_page, None)
+        last_text = last_page.message.edit_text.await_args.args[0]
+        last_keyboard = last_page.message.edit_text.await_args.kwargs[
+            "reply_markup"
+        ]
+        last_callbacks = [
+            button.callback_data
+            for row in last_keyboard.inline_keyboard
+            for button in row
+        ]
+        expected_page_end = min(50, expected_total)
+        assert f"Показано 26–{expected_page_end} из {expected_total}." in last_text
+        assert f"admin:advertising_task_toggle:{task_ids[0]}" in last_callbacks
+        assert "admin:advertising_tasks:page:0" in last_callbacks
+    finally:
+        async with pg_db.sessions.begin() as session:
+            await session.execute(
+                delete(AdvertisingTask).where(AdvertisingTask.id.in_(task_ids))
+            )
