@@ -61,9 +61,9 @@ def _notification_settings_view(user: User) -> tuple[str, types.InlineKeyboardMa
         [types.InlineKeyboardButton(text="⌂ Главное меню", callback_data="menu")],
     ]
     text = (
-        "<b>🔔 НАСТРОЙКИ УВЕДОМЛЕНИЙ</b>\\n\\n"
-        f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\\n"
-        f"Напоминания о возвращении: <b>{'отключены' if reactivation_disabled else 'включены'}</b>.\\n\\n"
+        "<b>🔔 НАСТРОЙКИ УВЕДОМЛЕНИЙ</b>\n\n"
+        f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\n"
+        f"Напоминания о возвращении: <b>{'отключены' if reactivation_disabled else 'включены'}</b>.\n\n"
         "Эти настройки независимы: отключение рекламы не отключает напоминания, "
         "и наоборот. Напоминание отправляется после периода отсутствия активности."
     )
