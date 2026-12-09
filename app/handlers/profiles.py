@@ -22,8 +22,6 @@ from app.services.marketplace import (
     validate_description,
     validate_nickname,
 )
-from app.services.bundles import list_author_bundles
-
 router = Router(name="profiles")
 
 
@@ -386,12 +384,13 @@ async def _next_profile_card(message: types.Message, viewer_telegram_id: int, st
         f"🎬 Кружков: <b>{count or 0}</b>"
     )
     async with AsyncSessionLocal() as session:
-        bundles = await list_author_bundles(
-            session,
-            profile.user_id,
-            active_only=True,
+        bundle_count = await session.scalar(
+            select(func.count()).select_from(AuthorBundle).where(
+                AuthorBundle.author_id == profile.user_id,
+                AuthorBundle.is_active.is_(True),
+            )
         )
-    text += f"\n🎁 Доступных наборов: <b>{len(bundles)}</b>"
+    text += f"\n🎁 Доступных наборов: <b>{bundle_count or 0}</b>"
 
     rows = [[
         types.InlineKeyboardButton(text="👤 Профиль", callback_data=f"profile_author:{profile.user_id}"),
