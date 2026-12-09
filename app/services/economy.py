@@ -25,6 +25,7 @@ PLATFORM_COMMISSION_PERCENT = 20
 MAX_BALANCE = 2**63 - 1
 MIN_BALANCE = -(2**63)
 DEFAULT_FEED_VIEW_COST_CC = 1
+REFUND_RECONCILIATION_DELAY = timedelta(minutes=5)
 
 
 def configured_first_purchase_bonus() -> dict:
@@ -456,6 +457,48 @@ async def refund_payment(
     charge_id: str,
     now: datetime | None = None,
 ) -> bool:
+    user, payment = await _lock_user_payment(session, user, charge_id)
+    if payment.refunded_at is not None or payment.status == "refunded":
+        return False
+    if payment.status not in {"completed", "refund_confirmed"}:
+        raise ValueError("Платёж нельзя вернуть в текущем статусе")
+
+    return await _apply_locked_payment_refund(
+        session,
+        user,
+        payment,
+        _utc(now or datetime.now(timezone.utc)),
+    )
+
+
+async def confirm_pending_refund(
+    session: AsyncSession,
+    user: User,
+    charge_id: str,
+    now: datetime | None = None,
+) -> bool:
+    user, payment = await _lock_user_payment(session, user, charge_id)
+    if payment.status != "refund_pending":
+        return False
+    now = _utc(now or datetime.now(timezone.utc))
+    _require_refund_reconciliation_delay(
+        payment,
+        now,
+    )
+    payment.status = "refund_confirmed"
+    return await _apply_locked_payment_refund(
+        session,
+        user,
+        payment,
+        now,
+    )
+
+
+async def _lock_user_payment(
+    session: AsyncSession,
+    user: User,
+    charge_id: str,
+) -> tuple[User, Payment]:
     user = await _lock_user(session, user)
     payment = await session.scalar(
         select(Payment)
@@ -465,12 +508,16 @@ async def refund_payment(
     )
     if not payment or payment.user_id != user.id:
         raise ValueError("Платёж не найден")
-    if payment.refunded_at is not None or payment.status == "refunded":
-        return False
-    if payment.status != "completed":
-        raise ValueError("Платёж нельзя вернуть в текущем статусе")
+    return user, payment
 
-    now = _utc(now or datetime.now(timezone.utc))
+
+async def _apply_locked_payment_refund(
+    session: AsyncSession,
+    user: User,
+    payment: Payment,
+    now: datetime,
+) -> bool:
+    charge_id = payment.telegram_charge_id
     if payment.kind == "currency_pack" and payment.payload:
         pack_id = payment.payload.removeprefix("coins:")
         pack = STAR_PACKS.get(pack_id)
@@ -539,6 +586,34 @@ async def refund_payment(
     payment.refunded_at = now
     await session.flush()
     return True
+
+
+async def cancel_pending_refund(
+    session: AsyncSession,
+    user: User,
+    charge_id: str,
+    now: datetime | None = None,
+) -> bool:
+    user, payment = await _lock_user_payment(session, user, charge_id)
+    if payment.status != "refund_pending":
+        return False
+
+    _require_refund_reconciliation_delay(
+        payment,
+        _utc(now or datetime.now(timezone.utc)),
+    )
+    payment.status = "completed"
+    payment.refund_requested_at = None
+    await session.flush()
+    return True
+
+
+def _require_refund_reconciliation_delay(payment: Payment, now: datetime) -> None:
+    requested_at = payment.refund_requested_at
+    if requested_at is None:
+        raise ValueError("У запроса возврата отсутствует время начала")
+    if _utc(now) < _utc(requested_at) + REFUND_RECONCILIATION_DELAY:
+        raise ValueError("Запрос возврата ещё выполняется; повторите позже")
 
 
 async def daily_reward(session: AsyncSession, user: User) -> tuple[int, int]:

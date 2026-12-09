@@ -18,4 +18,5 @@ class Payment(Base):
         String(16), default="completed", server_default="completed", nullable=False
     )
     refunded_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    refund_requested_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[DateTime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

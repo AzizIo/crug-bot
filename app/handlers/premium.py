@@ -1,4 +1,5 @@
 
+from datetime import datetime, timezone
 from html import escape
 
 from aiogram import F, Router, types
@@ -335,7 +336,7 @@ async def successful_payment(message: types.Message):
 
 
 async def refund_telegram_payment(bot, session, user: User, charge_id: str) -> bool:
-    """Request a Telegram Stars refund and apply its local ledger reversal."""
+    """Request a Telegram refund and persist each recoverable local state."""
     payment = await session.scalar(
         select(Payment)
         .where(Payment.telegram_charge_id == charge_id)
@@ -346,6 +347,15 @@ async def refund_telegram_payment(bot, session, user: User, charge_id: str) -> b
         raise ValueError("Платёж не найден")
     if payment.status == "refunded" or payment.refunded_at is not None:
         return False
+    if payment.status == "refund_confirmed":
+        refunded = await refund_payment(session, user, charge_id)
+        if refunded:
+            await session.commit()
+        return refunded
+    if payment.status == "refund_pending":
+        raise RuntimeError(
+            "Результат возврата в Telegram не подтверждён; требуется сверка"
+        )
     if payment.status != "completed":
         raise ValueError("Платёж нельзя вернуть в текущем статусе")
     if payment.kind not in {"currency_pack", "premium"}:
@@ -355,12 +365,40 @@ async def refund_telegram_payment(bot, session, user: User, charge_id: str) -> b
     }:
         raise ValueError("Неизвестный пакет для возврата")
 
+    payment.status = "refund_pending"
+    payment.refund_requested_at = datetime.now(timezone.utc)
+    await session.commit()
+
     telegram_refunded = await bot.refund_star_payment(
         user_id=user.telegram_id,
         telegram_payment_charge_id=charge_id,
     )
+
+    payment = await session.scalar(
+        select(Payment)
+        .where(Payment.telegram_charge_id == charge_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if not payment or payment.user_id != user.id:
+        raise ValueError("Платёж не найден")
+    if payment.status == "refunded":
+        return False
+    if payment.status == "refund_confirmed":
+        refunded = await refund_payment(session, user, charge_id)
+        if refunded:
+            await session.commit()
+        return refunded
+    if payment.status != "refund_pending":
+        raise RuntimeError("Статус возврата изменился во время запроса")
     if not telegram_refunded:
-        raise RuntimeError("Telegram did not confirm the Stars refund")
+        payment.status = "completed"
+        payment.refund_requested_at = None
+        await session.commit()
+        return False
+
+    payment.status = "refund_confirmed"
+    await session.commit()
     refunded = await refund_payment(session, user, charge_id)
     if refunded:
         await session.commit()

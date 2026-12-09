@@ -1016,6 +1016,216 @@ async def test_refunding_currency_pack_reverses_first_purchase_bonus_atomically(
 
 
 @pytest.mark.asyncio
+async def test_stars_refund_persists_confirmation_before_local_ledger_update(
+    pg_db,
+    monkeypatch,
+):
+    from app.handlers import premium as premium_handlers
+    from app.services.economy import refund_payment as apply_refund_payment
+
+    user_id = await pg_db.create_user()
+    charge_id = f"confirmed-refund-{user_id}"
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        await apply_stars_pack_payment(session, user, charge_id, "small", 100)
+
+    bot = SimpleNamespace(refund_star_payment=AsyncMock(return_value=True))
+
+    async def fail_local_finalization(*_args, **_kwargs):
+        raise RuntimeError("local ledger temporarily unavailable")
+
+    monkeypatch.setattr(
+        premium_handlers,
+        "refund_payment",
+        fail_local_finalization,
+    )
+    async with pg_db.sessions() as session:
+        user = await session.get(User, user_id)
+        with pytest.raises(RuntimeError, match="local ledger temporarily unavailable"):
+            await premium_handlers.refund_telegram_payment(
+                bot,
+                session,
+                user,
+                charge_id,
+            )
+
+    async with pg_db.sessions() as session:
+        user = await session.get(User, user_id)
+        payment = await session.scalar(
+            select(Payment).where(Payment.telegram_charge_id == charge_id)
+        )
+        assert user.balance == 1_000
+        assert payment.status == "refund_confirmed"
+        assert payment.refund_requested_at is not None
+
+    monkeypatch.setattr(
+        premium_handlers,
+        "refund_payment",
+        apply_refund_payment,
+    )
+    async with pg_db.sessions() as session:
+        user = await session.get(User, user_id)
+        assert await premium_handlers.refund_telegram_payment(
+            bot,
+            session,
+            user,
+            charge_id,
+        )
+    async with pg_db.sessions() as session:
+        user = await session.get(User, user_id)
+        payment = await session.scalar(
+            select(Payment).where(Payment.telegram_charge_id == charge_id)
+        )
+        assert user.balance == 0
+        assert payment.status == "refunded"
+
+    async with pg_db.sessions() as session:
+        user = await session.get(User, user_id)
+        assert not await premium_handlers.refund_telegram_payment(
+            bot,
+            session,
+            user,
+            charge_id,
+        )
+    bot.refund_star_payment.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_unconfirmed_stars_refund_reopens_payment_without_reversing_balance(pg_db):
+    from app.handlers.premium import refund_telegram_payment
+
+    user_id = await pg_db.create_user()
+    charge_id = f"rejected-refund-{user_id}"
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        await apply_stars_pack_payment(session, user, charge_id, "small", 100)
+
+    bot = SimpleNamespace(refund_star_payment=AsyncMock(return_value=False))
+    async with pg_db.sessions() as session:
+        user = await session.get(User, user_id)
+        assert not await refund_telegram_payment(bot, session, user, charge_id)
+
+    async with pg_db.sessions() as session:
+        user = await session.get(User, user_id)
+        payment = await session.scalar(
+            select(Payment).where(Payment.telegram_charge_id == charge_id)
+        )
+    assert payment.status == "completed"
+    assert payment.refund_requested_at is None
+    assert user.balance == 1_000
+    bot.refund_star_payment.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_ambiguous_stars_refund_can_be_reconciled_without_second_api_call(pg_db):
+    from app.handlers.premium import refund_telegram_payment
+    from app.services.economy import confirm_pending_refund
+
+    user_id = await pg_db.create_user()
+    charge_id = f"ambiguous-refund-{user_id}"
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        await apply_stars_pack_payment(session, user, charge_id, "small", 100)
+
+    bot = SimpleNamespace(
+        refund_star_payment=AsyncMock(side_effect=RuntimeError("response lost"))
+    )
+    async with pg_db.sessions() as session:
+        user = await session.get(User, user_id)
+        with pytest.raises(RuntimeError, match="response lost"):
+            await refund_telegram_payment(bot, session, user, charge_id)
+
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        payment = await session.scalar(
+            select(Payment).where(Payment.telegram_charge_id == charge_id)
+        )
+        assert payment.status == "refund_pending"
+        assert payment.refund_requested_at is not None
+        assert user.balance == 1_000
+        confirmed_at = payment.refund_requested_at + timedelta(minutes=5)
+        with pytest.raises(ValueError, match="ещё выполняется"):
+            await confirm_pending_refund(
+                session,
+                user,
+                charge_id,
+                confirmed_at - timedelta(seconds=1),
+            )
+        assert await confirm_pending_refund(
+            session,
+            user,
+            charge_id,
+            confirmed_at,
+        )
+
+    async with pg_db.sessions() as session:
+        user = await session.get(User, user_id)
+        payment = await session.scalar(
+            select(Payment).where(Payment.telegram_charge_id == charge_id)
+        )
+    assert payment.status == "refunded"
+    assert user.balance == 0
+    bot.refund_star_payment.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("external_result", "expected_status", "expected_balance"),
+    [
+        ("confirmed", "refunded", 0),
+        ("not_refunded", "completed", 1_000),
+    ],
+)
+async def test_admin_can_reconcile_stale_stars_refund(
+    pg_db,
+    monkeypatch,
+    external_result,
+    expected_status,
+    expected_balance,
+):
+    from app.handlers import admin as admin_handlers
+
+    admin_id = 987654321
+    monkeypatch.setenv("ADMIN_IDS", str(admin_id))
+    user_id = await pg_db.create_user()
+    charge_id = f"admin-reconcile-{user_id}-{external_result}"
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        await apply_stars_pack_payment(session, user, charge_id, "small", 100)
+        payment = await session.scalar(
+            select(Payment).where(Payment.telegram_charge_id == charge_id)
+        )
+        payment.status = "refund_pending"
+        payment.refund_requested_at = datetime.now(timezone.utc) - timedelta(minutes=6)
+
+    async with pg_db.sessions() as session:
+        payment = await session.scalar(
+            select(Payment).where(Payment.telegram_charge_id == charge_id)
+        )
+        payment_id = payment.id
+    monkeypatch.setattr(admin_handlers, "AsyncSessionLocal", pg_db.sessions)
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=admin_id),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+        answer=AsyncMock(),
+    )
+
+    await admin_handlers._reconcile_admin_payment_refund(
+        callback,
+        str(user_id),
+        str(payment_id),
+        external_result,
+    )
+
+    async with pg_db.sessions() as session:
+        user = await session.get(User, user_id)
+        payment = await session.get(Payment, payment_id)
+    assert payment.status == expected_status
+    assert user.balance == expected_balance
+    callback.message.edit_text.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_expired_first_purchase_campaign_does_not_grant_bonus(pg_db):
     user_id = await pg_db.create_user()
     charge_id = f"expired-campaign-{user_id}"
