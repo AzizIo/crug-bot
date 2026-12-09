@@ -704,7 +704,7 @@ async def creator_onboarding_nickname(message: types.Message, state: FSMContext)
     await state.update_data(creator_nickname=nickname)
     await state.set_state(CreatorOnboarding.price)
     await message.answer(
-        "💰 <b>Шаг 4 из 4 — цена полного набора</b>\\n"
+        "💰 <b>Шаг 4 из 4 — цена полного набора</b>\n"
         "Укажите стоимость всех одобренных кружков в CC. "
         "Введите целое число от 0 до 2147483647. Ноль означает бесплатный набор."
     )
@@ -763,7 +763,7 @@ async def creator_onboarding_price(message: types.Message, state: FSMContext) ->
     )
     await state.clear()
     await message.answer(
-        "✅ <b>Полная анкета отправлена на модерацию!</b>\\n"
+        "✅ <b>Полная анкета отправлена на модерацию!</b>\n"
         "Фото, описание, никнейм и цена набора отправлены вместе. "
         "После проверки вы получите уведомление."
     )
