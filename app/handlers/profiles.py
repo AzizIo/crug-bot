@@ -14,10 +14,8 @@ from app.models.creator_profile import CreatorProfile
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.services.admin_notifications import notify_admins
-from app.services.economy import configured_creator_circle_reward
 from app.services.marketplace import (
-    author_earnings,
-    platform_commission_percent,
+    author_activity_stats,
     claim_next_creator_profile,
     get_or_create_profile,
     purchase_contact,
@@ -62,20 +60,28 @@ OWN_PROFILE_BUTTON_LABELS = {
 }
 
 
-def profile_keyboard(profile: CreatorProfile, own: bool = False) -> types.InlineKeyboardMarkup:
+def profile_keyboard(
+    profile: CreatorProfile,
+    own: bool = False,
+    *,
+    has_withdrawable_balance: bool = False,
+) -> types.InlineKeyboardMarkup:
     rows = []
     if own:
         rows.extend([
             [types.InlineKeyboardButton(text="⚙️ Настроить профиль", callback_data="profile_manage")],
-            [
-                types.InlineKeyboardButton(text="🎁 Мои наборы", callback_data="author_bundle:list"),
-                types.InlineKeyboardButton(text="💸 Вывести VC", callback_data="creator:withdrawal:start"),
-            ],
+            [types.InlineKeyboardButton(text="🎁 Мои наборы", callback_data="author_bundle:list")],
             [
                 types.InlineKeyboardButton(text="🎬 Мои кружки", callback_data="profile_mycircles"),
                 types.InlineKeyboardButton(text="➕ Загрузить", callback_data="publish:start"),
             ],
         ])
+        # Old balances remain withdrawable; don't show an empty payout action to new creators.
+        if has_withdrawable_balance:
+            rows.append([types.InlineKeyboardButton(
+                text="💸 Вывести старый баланс VC",
+                callback_data="creator:withdrawal:start",
+            )])
         if getattr(profile, "moderation_status", "draft") not in {"pending", "approved"}:
             rows.append([types.InlineKeyboardButton(
                 text="🌟 Стать автором",
@@ -109,7 +115,7 @@ async def public_profile_text(profile: CreatorProfile, user: User, own: bool = F
                 AuthorBundle.is_active.is_(True),
             )
         )
-        stats = await author_earnings(session, user.id) if own else None
+        stats = await author_activity_stats(session, user.id) if own else None
     parts = [
         "<b>👤 ПРОФИЛЬ АВТОРА</b>",
         "━━━━━━━━━━━━━━━━━━",
@@ -120,14 +126,10 @@ async def public_profile_text(profile: CreatorProfile, user: User, own: bool = F
     parts.append(f"🎬 Опубликовано: <b>{count or 0}</b>")
     parts.append(f"🎁 Доступных наборов: <b>{bundle_count or 0}</b>")
     if own:
-        parts.append(f"👀 Уникальных просмотров: <b>{stats['circle_views']}</b>")
-        parts.append(f"💸 Доступно к выводу: <b>{stats['withdrawable_balance']}</b> VC")
-        parts.append(f"📈 Всего начислено: <b>{stats['earned']}</b> VC")
-        parts.append(f"📦 Продаж наборов: <b>{stats['bundle_sales']}</b>")
+        parts.append(f"📦 Покупок наборов: <b>{stats['bundle_sales']}</b>")
         parts.append(f"🔓 Открытий контакта: <b>{stats['contact_sales']}</b>")
         parts.append(
-            f"💡 За одобренный кружок начисляется {configured_creator_circle_reward()} VC; "
-            "уникальный просмотр приносит 1 CC на основной баланс."
+            "ℹ️ Анкета и покупки доступны, но новые авторские начисления отключены."
         )
         if profile.moderation_status == "pending":
             parts.append("⏳ Изменения профиля отправлены на модерацию.")
@@ -150,7 +152,11 @@ async def close_profile_manage(callback: types.CallbackQuery):
             await callback.answer("Профиль не найден", show_alert=True)
             return
         profile = await get_or_create_profile(session, user)
-    await callback.message.edit_reply_markup(reply_markup=profile_keyboard(profile, own=True))
+    await callback.message.edit_reply_markup(reply_markup=profile_keyboard(
+        profile,
+        own=True,
+        has_withdrawable_balance=user.withdrawable_balance > 0,
+    ))
     await callback.answer()
 
 
@@ -164,7 +170,14 @@ async def show_own_profile(callback: types.CallbackQuery):
         profile = await get_or_create_profile(session, user)
         await session.commit()
         text = await public_profile_text(profile, user, own=True)
-    await callback.message.answer(text, reply_markup=profile_keyboard(profile, own=True))
+    await callback.message.answer(
+        text,
+        reply_markup=profile_keyboard(
+            profile,
+            own=True,
+            has_withdrawable_balance=user.withdrawable_balance > 0,
+        ),
+    )
     await callback.answer()
 
 
@@ -178,7 +191,14 @@ async def show_own_profile_message(message: types.Message):
         profile = await get_or_create_profile(session, user)
         await session.commit()
         text = await public_profile_text(profile, user, own=True)
-    await message.answer(text, reply_markup=profile_keyboard(profile, own=True))
+    await message.answer(
+        text,
+        reply_markup=profile_keyboard(
+            profile,
+            own=True,
+            has_withdrawable_balance=user.withdrawable_balance > 0,
+        ),
+    )
 
 
 @router.callback_query(F.data.startswith("profile_author:"))
@@ -609,32 +629,19 @@ async def buy_contact(callback: types.CallbackQuery):
 
 
 CREATOR_INTRO_TEXT = (
-    "<b>Станьте автором OnlyКружки и зарабатывайте на своих кружках</b>\n\n"
-    "<b>Как работает доход:</b>\n"
-    f"• За каждый одобренный и опубликованный кружок — "
-    f"<b>{configured_creator_circle_reward()} VC</b> на вывод.\n"
-    "• За каждый уникальный просмотр вашего кружка — <b>1 CC</b> "
-    "на основной баланс, которым можно пользоваться внутри бота.\n"
-    f"• С продажи полной коллекции вы получаете "
-    f"<b>{100 - platform_commission_percent()}%</b> цены в VC для вывода. "
-    "Новые одобренные кружки автоматически добавляются в коллекцию.\n"
-    "• Можно дополнительно включить платное открытие Telegram username — "
-    "ваша доля поступит в CC.\n\n"
-    "<b>Как начать:</b> заполните профиль, установите справедливую цену на наборы "
-    "и отправьте его на модерацию, а затем регулярно загружайте новые кружки. "
-    "Чем больше интересного контента, "
-    "тем больше возможностей получить просмотры и продажи.\n\n"
-    "<b>Вывод заработка:</b> подайте заявку в профиле. Доступны Telegram Stars ⭐ "
-    "и TON 💎. Администратор проверит заявку и проведёт выплату вручную. "
-    "VC предназначены для вывода, а CC остаются внутренней валютой бота.\n\n"
-    "<b>Правила:</b> ссылки, контент с несовершеннолетними, насилие, незаконный "
-    "контент и любые материалы, нарушающие правила платформы, запрещены. "
-    "Публикации и анкеты проходят модерацию.\n\n"
-    "<b>Важно:</b> создавать анкету автора и публиковать взрослый контент "
-    "можно только с 18 лет. Отправляя анкету, вы подтверждаете свой возраст "
-    "и согласие с правилами.\n\n"
-    "Нажмите кнопку ниже, чтобы начать настройку профиля. "
-    "Все данные анкеты будут отправлены на модерацию одним сообщением."
+    "<b>Создайте анкету автора OnlyКружки</b>\n\n"
+    "Заполните никнейм, описание и фотографию. После модерации анкета станет доступна другим пользователям.\n"
+    "Вы сможете публиковать кружки и формировать полную коллекцию. Пользователи смогут просматривать анкету, "
+    "покупать доступ к коллекции за Circle Coin (CC) и открывать Telegram-контакт, если вы разрешите эту функцию.\n\n"
+    "<b>Начисления авторам отключены:</b> за публикации, уникальный просмотр, покупки наборов и открытие контактов "
+    "авторский доход не начисляется. Оплаты остаются на балансе проекта.\n\n"
+    "Ранее начисленные VC сохраняются. Их можно вывести вручную через Telegram Stars ⭐ или TON 💎 "
+    "после проверки администратором.\n\n"
+    "<b>Правила:</b> ссылки, контент с несовершеннолетними, насилие, незаконный контент и любые материалы, "
+    "нарушающие правила платформы, запрещены. Публикации и анкеты проходят модерацию.\n\n"
+    "<b>Важно:</b> создавать анкету автора и публиковать взрослый контент можно только с 18 лет. "
+    "Отправляя анкету, вы подтверждаете свой возраст и согласие с правилами.\n\n"
+    "Нажмите кнопку ниже, чтобы начать настройку профиля. Все данные анкеты будут отправлены на модерацию одним сообщением."
 )
 
 

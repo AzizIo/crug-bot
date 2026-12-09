@@ -10,10 +10,8 @@ from app.models.creator_collection_purchase import CreatorCollectionPurchase, Cr
 from app.models.creator_contact_purchase import CreatorContactPurchase
 from app.models.creator_profile import CreatorProfile
 from app.models.profile_support import ProfileView
-from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.videocircle import VideoCircle
-from app.models.videocircle_purchase import VideoCirclePurchase
 from app.services.economy import change_balance
 
 
@@ -326,9 +324,9 @@ async def purchase_contact(session: AsyncSession, buyer: User, author_id: int) -
     if buyer.balance < price:
         raise ValueError("Недостаточно Circles Coin")
 
-    commission = platform_commission_percent()
-    commission_amount = price * commission // 100
-    creator_amount = price - commission_amount
+    # Contact opening remains a paid feature; no share is credited to authors.
+    creator_amount = 0
+    commission_amount = price
     idempotency_key = f"contact:{buyer.id}:{author.id}"
     existing_key = await session.scalar(select(CreatorContactPurchase).where(CreatorContactPurchase.idempotency_key == idempotency_key))
     if existing_key:
@@ -346,31 +344,24 @@ async def purchase_contact(session: AsyncSession, buyer: User, author_id: int) -
     session.add(purchase)
     await session.flush()
     await change_balance(session, buyer, -price, "contact_purchase", f"Открытие контакта автора #{author.id}", idempotency_key=f"{idempotency_key}:buyer")
-    await change_balance(session, author, creator_amount, "contact_sale", f"Доход от открытия контакта #{buyer.id}", idempotency_key=f"{idempotency_key}:author")
     return purchase, username, True
 
 
-async def author_earnings(session: AsyncSession, author_id: int) -> dict:
+async def author_activity_stats(session: AsyncSession, author_id: int) -> dict:
+    """Return non-financial profile activity; creator payouts are disabled."""
     from app.models.author_bundle import AuthorBundlePurchase
 
-    earned = await session.scalar(select(func.coalesce(func.sum(Transaction.amount), 0)).where(Transaction.user_id == author_id, Transaction.amount > 0, Transaction.type.in_(("withdrawable_circle_feed_reward", "withdrawable_bundle_sale"))))
-    author = await session.get(User, author_id)
-    circle_sales = await session.scalar(select(func.count()).select_from(VideoCirclePurchase).where(VideoCirclePurchase.author_id == author_id))
-    circle_views = await session.scalar(
-        select(func.coalesce(func.sum(VideoCircle.earnings), 0)).where(
-            VideoCircle.author_id == author_id,
-            VideoCircle.status == "approved",
-            VideoCircle.is_moderated.is_(True),
+    bundle_sales = await session.scalar(
+        select(func.count()).select_from(AuthorBundlePurchase).where(
+            AuthorBundlePurchase.author_id == author_id
         )
     )
-    collection_sales = await session.scalar(select(func.count()).select_from(CreatorCollectionPurchase).where(CreatorCollectionPurchase.author_id == author_id))
-    bundle_sales = await session.scalar(select(func.count()).select_from(AuthorBundlePurchase).where(AuthorBundlePurchase.author_id == author_id))
-    contact_sales = await session.scalar(select(func.count()).select_from(CreatorContactPurchase).where(CreatorContactPurchase.author_id == author_id))
+    contact_sales = await session.scalar(
+        select(func.count()).select_from(CreatorContactPurchase).where(
+            CreatorContactPurchase.author_id == author_id
+        )
+    )
     return {
-        "earned": earned or 0,
-        "withdrawable_balance": author.withdrawable_balance if author else 0,
-        "circle_sales": circle_sales or 0,
-        "circle_views": circle_views or 0,
-        "bundle_sales": (collection_sales or 0) + (bundle_sales or 0),
+        "bundle_sales": bundle_sales or 0,
         "contact_sales": contact_sales or 0,
     }
