@@ -66,3 +66,62 @@ def test_full_author_bundle_migration_is_present():
     assert "uq_author_bundle_full_collection_author" in migration
     assert "author_bundle_purchases" in migration
     assert "NOT EXISTS" in migration
+
+
+def test_reactivation_configuration_has_safe_defaults_and_valid_overrides(monkeypatch):
+    from app.services.reactivation import get_reactivation_config
+
+    for key in (
+        "REACTIVATION_ENABLED",
+        "REACTIVATION_INACTIVE_DAYS",
+        "REACTIVATION_REPEAT_DAYS",
+        "REACTIVATION_CHECK_INTERVAL_SECONDS",
+        "REACTIVATION_BATCH_SIZE",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    assert get_reactivation_config().enabled is True
+    assert get_reactivation_config().inactive_days == 7
+    assert get_reactivation_config().repeat_days == 30
+    assert get_reactivation_config().interval_seconds == 3600
+    assert get_reactivation_config().batch_size == 100
+
+    monkeypatch.setenv("REACTIVATION_ENABLED", "false")
+    monkeypatch.setenv("REACTIVATION_INACTIVE_DAYS", "14")
+    monkeypatch.setenv("REACTIVATION_REPEAT_DAYS", "45")
+    monkeypatch.setenv("REACTIVATION_CHECK_INTERVAL_SECONDS", "600")
+    monkeypatch.setenv("REACTIVATION_BATCH_SIZE", "250")
+    config = get_reactivation_config()
+    assert config.enabled is False
+    assert config.inactive_days == 14
+    assert config.repeat_days == 45
+    assert config.interval_seconds == 600
+    assert config.batch_size == 250
+
+
+def test_reactivation_configuration_rejects_invalid_values(monkeypatch):
+    from app.services.reactivation import get_reactivation_config
+
+    monkeypatch.setenv("REACTIVATION_INACTIVE_DAYS", "0")
+    try:
+        get_reactivation_config()
+    except ValueError as exc:
+        assert "REACTIVATION_INACTIVE_DAYS" in str(exc)
+    else:
+        raise AssertionError("Invalid reactivation inactivity window was accepted")
+
+
+def test_reactivation_migration_is_chained_after_full_author_bundle():
+    from pathlib import Path
+
+    migration = (
+        Path(__file__).parents[1]
+        / "migrations"
+        / "versions"
+        / "0015_user_reactivation.py"
+    ).read_text(encoding="utf-8")
+    assert 'revision = "0015_user_reactivation"' in migration
+    assert 'down_revision = "0014_full_author_bundle"' in migration
+    assert "last_activity_at" in migration
+    assert "disable_reactivation" in migration
+    assert "ix_users_reactivation_candidates" in migration
