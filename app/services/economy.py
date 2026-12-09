@@ -286,7 +286,7 @@ async def apply_stars_pack_payment(
         pack[0] if pack is not None else None
     )
     if (
-        pack is None
+        (pack is None and pack_base_id != "custom")
         or coins is None
         or required_stars is None
         or stars != required_stars
@@ -621,7 +621,10 @@ async def _apply_locked_payment_refund(
         coins = coin_pack_amount_from_token(pack_id)
         if (
             coins is None
-            or pack_id.split(":", 1)[0] not in STAR_PACKS
+            or (
+                pack_id.split(":", 1)[0] not in STAR_PACKS
+                and pack_id.split(":", 1)[0] != "custom"
+            )
             or payment.payload != f"coins:{pack_id}"
         ):
             raise ValueError("Неизвестный пакет для возврата")
