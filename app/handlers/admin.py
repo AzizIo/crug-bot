@@ -1082,6 +1082,7 @@ async def _show_admin_user_profile(
             f"Telegram ID: <code>{user.telegram_id}</code>\n"
             f"Внутренний ID: <code>{user.id}</code>\n"
             f"Баланс: <b>{user.balance} CC</b>\n"
+            f"Доступно к выводу: <b>{user.withdrawable_balance} VC</b>\n"
             f"Уровень / XP: <b>{user.level}</b> / {user.xp}\n"
             f"Premium: {premium_status}\n"
             f"Статус: {'заблокирован' if user.is_blocked else 'активен'}\n"
