@@ -367,3 +367,75 @@ async def test_admin_notifications_are_sent_to_each_unique_configured_admin(monk
         == "admin:moderation"
         for call in bot.send_message.await_args_list
     )
+
+
+@pytest.mark.asyncio
+async def test_approved_circle_awards_author_six_cc_once(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "42")
+    author = User(id=9, telegram_id=9009, balance=10, referrer_id=None)
+    circle = SimpleNamespace(
+        id=123,
+        author_id=9,
+        author=author,
+        status="pending",
+        is_moderated=False,
+    )
+
+    class ModerationSession:
+        committed = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return circle
+
+        def add(self, _record):
+            pass
+
+        async def commit(self):
+            self.committed = True
+
+    session = ModerationSession()
+    monkeypatch.setattr(admin, "AsyncSessionLocal", lambda: session)
+    credit = AsyncMock()
+
+    async def apply_credit(db_session, user, amount, kind, description, **kwargs):
+        user.balance += amount
+        return SimpleNamespace(id=777)
+
+    credit.side_effect = apply_credit
+    monkeypatch.setattr(admin, "change_balance", credit)
+    monkeypatch.setattr(
+        "app.services.users.reward_referrer_for_first_publication",
+        AsyncMock(return_value=False),
+    )
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=42),
+        bot=SimpleNamespace(send_message=AsyncMock()),
+        answer=AsyncMock(),
+        message=SimpleNamespace(
+            edit_reply_markup=AsyncMock(),
+            answer=AsyncMock(),
+        ),
+    )
+
+    await admin._moderate_pending_circle(callback, "123", approve=True)
+
+    credit.assert_awaited_once_with(
+        session,
+        author,
+        6,
+        "circle_approval_reward",
+        "Награда за одобрение кружка #123",
+        idempotency_key="circle-approval-reward:123",
+    )
+    assert author.balance == 16
+    assert circle.status == "approved"
+    assert circle.is_moderated is True
+    assert session.committed
+    callback.bot.send_message.assert_awaited_once()
+    assert "6 CC" in callback.bot.send_message.await_args.args[1]

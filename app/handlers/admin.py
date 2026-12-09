@@ -59,6 +59,7 @@ from app.models.videocircle_purchase import VideoCirclePurchase
 from app.models.viewrecord import ViewRecord
 from app.services.economy import (
     MAX_BALANCE,
+    change_balance,
     REFUND_RECONCILIATION_DELAY,
     cancel_pending_refund,
     change_balance,
@@ -2985,10 +2986,20 @@ async def _moderate_pending_circle(
         circle.is_moderated = True
         inviter_telegram_id = None
         referral_rewarded = False
-        # Creator income from author profiles/publications is disabled.
-        # Referral rewards remain active and are handled independently below.
-        creator_reward = 0
+        # Pay a one-time 6 CC reward for this circle's first successful approval.
+        # The idempotency key prevents duplicate credits if the callback is retried.
+        creator_reward = 6 if approve else 0
         if approve:
+            if circle.author:
+                await change_balance(
+                    session,
+                    circle.author,
+                    creator_reward,
+                    "circle_approval_reward",
+                    f"Награда за одобрение кружка #{circle.id}",
+                    idempotency_key=f"circle-approval-reward:{circle.id}",
+                )
+
             from app.services.users import reward_referrer_for_first_publication
 
             if circle.author and circle.author.referrer_id:
@@ -3031,7 +3042,7 @@ async def _moderate_pending_circle(
         author,
         (
             f"✅ Ваш кружок одобрен и опубликован! Вам начислено "
-            f"<b>{creator_reward} VC</b> в валюту для вывода."
+            f"<b>{creator_reward} CC</b> на баланс."
             if creator_reward
             else "✅ Ваш кружок одобрен и опубликован!"
         )
