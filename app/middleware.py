@@ -53,8 +53,10 @@ _PUBLISH_NAVIGATION_LABELS = {
     "🔗 Пригласить друга",
     "Premium",
     "Premium активен",
+    "Premium ✓",
     "💎 Premium",
     "💎 Premium активен",
+    "💎 Premium ✓",
 }
 
 
