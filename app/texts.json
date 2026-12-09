@@ -8,6 +8,13 @@
   ],
   "texts": [
     {
+      "original": "BOT_TOKEN не настроен. Укажите токен бота в переменных окружения.",
+      "text": "BOT_TOKEN не настроен. Укажите токен бота в переменных окружения.",
+      "used_in": [
+        "app/bot.py:15"
+      ]
+    },
+    {
       "original": " отклонён.\nПричина: ",
       "text": " отклонён.\nПричина: ",
       "used_in": [
@@ -1449,7 +1456,8 @@
       "original": "Пользователь не найден.",
       "text": "Пользователь не найден.",
       "used_in": [
-        "app/handlers/admin.py:1556"
+        "app/handlers/admin.py:1556",
+        "app/services/withdrawals.py:36"
       ]
     },
     {
@@ -4585,7 +4593,8 @@
       "text": "🎲 Смотреть кружки",
       "used_in": [
         "app/handlers/feed.py:103",
-        "app/middleware.py:36"
+        "app/middleware.py:36",
+        "app/utils/ui.py:14"
       ]
     },
     {
@@ -5043,7 +5052,8 @@
       "used_in": [
         "app/handlers/premium.py:110",
         "app/handlers/premium.py:137",
-        "app/middleware.py:54"
+        "app/middleware.py:54",
+        "app/utils/ui.py:48"
       ]
     },
     {
@@ -5051,7 +5061,8 @@
       "text": "Premium активен",
       "used_in": [
         "app/handlers/premium.py:111",
-        "app/middleware.py:55"
+        "app/middleware.py:55",
+        "app/utils/ui.py:48"
       ]
     },
     {
@@ -5087,7 +5098,8 @@
       "text": "💰 Баланс",
       "used_in": [
         "app/handlers/premium.py:160",
-        "app/middleware.py:45"
+        "app/middleware.py:45",
+        "app/utils/ui.py:15"
       ]
     },
     {
@@ -5820,7 +5832,8 @@
       "text": "👥 Смотреть анкеты",
       "used_in": [
         "app/handlers/profiles.py:514",
-        "app/middleware.py:38"
+        "app/middleware.py:38",
+        "app/utils/ui.py:54"
       ]
     },
     {
@@ -5885,7 +5898,8 @@
       "text": "👤 Мой профиль",
       "used_in": [
         "app/handlers/profiles.py:58",
-        "app/middleware.py:40"
+        "app/middleware.py:40",
+        "app/utils/ui.py:56"
       ]
     },
     {
@@ -6447,7 +6461,8 @@
       "text": "➕ Загрузить кружок",
       "used_in": [
         "app/handlers/publish.py:124",
-        "app/middleware.py:43"
+        "app/middleware.py:43",
+        "app/utils/ui.py:57"
       ]
     },
     {
@@ -7053,7 +7068,8 @@
       "text": "🎁 Бонусы",
       "used_in": [
         "app/handlers/start.py:332",
-        "app/middleware.py:50"
+        "app/middleware.py:50",
+        "app/utils/ui.py:61"
       ]
     },
     {
@@ -7227,7 +7243,8 @@
       "text": "🔗 Пригласить друга",
       "used_in": [
         "app/handlers/start.py:538",
-        "app/middleware.py:53"
+        "app/middleware.py:53",
+        "app/utils/ui.py:64"
       ]
     },
     {
@@ -7391,7 +7408,8 @@
       "original": "Реквизиты должны содержать от 1 до 256 символов.",
       "text": "Реквизиты должны содержать от 1 до 256 символов.",
       "used_in": [
-        "app/handlers/withdrawals.py:152"
+        "app/handlers/withdrawals.py:152",
+        "app/services/withdrawals.py:27"
       ]
     },
     {
@@ -8457,6 +8475,222 @@
       "text": "Цена должна быть от 1 до ",
       "used_in": [
         "app/services/star_pricing.py:57"
+      ]
+    },
+    {
+      "original": "Бонус за первую одобренную публикацию приглашенного друга",
+      "text": "Бонус за первую одобренную публикацию приглашенного друга",
+      "used_in": [
+        "app/services/users.py:122"
+      ]
+    },
+    {
+      "original": " must be a non-negative integer",
+      "text": " must be a non-negative integer",
+      "used_in": [
+        "app/services/users.py:18"
+      ]
+    },
+    {
+      "original": " must be between 0 and 1000000",
+      "text": " must be between 0 and 1000000",
+      "used_in": [
+        "app/services/users.py:20"
+      ]
+    },
+    {
+      "original": "Стартовый бонус Circle Nova",
+      "text": "Стартовый бонус Circle Nova",
+      "used_in": [
+        "app/services/users.py:73"
+      ]
+    },
+    {
+      "original": "Бонус за регистрацию по приглашению",
+      "text": "Бонус за регистрацию по приглашению",
+      "used_in": [
+        "app/services/users.py:84"
+      ]
+    },
+    {
+      "original": "Автор не найден; обратитесь к разработчику.",
+      "text": "Автор не найден; обратитесь к разработчику.",
+      "used_in": [
+        "app/services/withdrawals.py:123"
+      ]
+    },
+    {
+      "original": "Возврат превышает допустимый баланс.",
+      "text": "Возврат превышает допустимый баланс.",
+      "used_in": [
+        "app/services/withdrawals.py:126"
+      ]
+    },
+    {
+      "original": "Отклонено администратором",
+      "text": "Отклонено администратором",
+      "used_in": [
+        "app/services/withdrawals.py:130"
+      ]
+    },
+    {
+      "original": "Возврат по отклонённой заявке #",
+      "text": "Возврат по отклонённой заявке #",
+      "used_in": [
+        "app/services/withdrawals.py:136"
+      ]
+    },
+    {
+      "original": "Укажите положительную сумму VC.",
+      "text": "Укажите положительную сумму VC.",
+      "used_in": [
+        "app/services/withdrawals.py:22"
+      ]
+    },
+    {
+      "original": "Этот способ вывода пока не поддерживается.",
+      "text": "Этот способ вывода пока не поддерживается.",
+      "used_in": [
+        "app/services/withdrawals.py:24"
+      ]
+    },
+    {
+      "original": "У вас уже есть заявка на вывод. Дождитесь её обработки.",
+      "text": "У вас уже есть заявка на вывод. Дождитесь её обработки.",
+      "used_in": [
+        "app/services/withdrawals.py:44"
+      ]
+    },
+    {
+      "original": "Недостаточно средств для вывода.",
+      "text": "Недостаточно средств для вывода.",
+      "used_in": [
+        "app/services/withdrawals.py:46"
+      ]
+    },
+    {
+      "original": "Баланс вывода повреждён. Обратитесь в поддержку.",
+      "text": "Баланс вывода повреждён. Обратитесь в поддержку.",
+      "used_in": [
+        "app/services/withdrawals.py:48"
+      ]
+    },
+    {
+      "original": "Резерв заявки на вывод #",
+      "text": "Резерв заявки на вывод #",
+      "used_in": [
+        "app/services/withdrawals.py:64"
+      ]
+    },
+    {
+      "original": "Заявка не найдена.",
+      "text": "Заявка не найдена.",
+      "used_in": [
+        "app/services/withdrawals.py:85",
+        "app/services/withdrawals.py:113"
+      ]
+    },
+    {
+      "original": "Заявка уже обработана.",
+      "text": "Заявка уже обработана.",
+      "used_in": [
+        "app/services/withdrawals.py:87",
+        "app/services/withdrawals.py:115"
+      ]
+    },
+    {
+      "original": "Слишком длинный идентификатор выплаты.",
+      "text": "Слишком длинный идентификатор выплаты.",
+      "used_in": [
+        "app/services/withdrawals.py:90"
+      ]
+    },
+    {
+      "original": "Далее",
+      "text": "Далее",
+      "used_in": [
+        "app/utils/premium_emoji.py:100",
+        "app/utils/premium_emoji.py:101"
+      ]
+    },
+    {
+      "original": "<tg-emoji emoji-id=\"",
+      "text": "<tg-emoji emoji-id=\"",
+      "used_in": [
+        "app/utils/premium_emoji.py:108"
+      ]
+    },
+    {
+      "original": "ℹ️",
+      "text": "ℹ️",
+      "used_in": [
+        "app/utils/premium_emoji.py:60"
+      ]
+    },
+    {
+      "original": " звёзд",
+      "text": " звёзд",
+      "used_in": [
+        "app/utils/premium_emoji.py:92",
+        "app/utils/premium_emoji.py:93"
+      ]
+    },
+    {
+      "original": " лайков",
+      "text": " лайков",
+      "used_in": [
+        "app/utils/premium_emoji.py:94"
+      ]
+    },
+    {
+      "original": " оценок",
+      "text": " оценок",
+      "used_in": [
+        "app/utils/premium_emoji.py:95"
+      ]
+    },
+    {
+      "original": "Назад",
+      "text": "Назад",
+      "used_in": [
+        "app/utils/premium_emoji.py:98",
+        "app/utils/premium_emoji.py:99"
+      ]
+    },
+    {
+      "original": "Circle Nova",
+      "text": "Circle Nova",
+      "used_in": [
+        "app/utils/ui.py:13"
+      ]
+    },
+    {
+      "original": "Выберите раздел",
+      "text": "Выберите раздел",
+      "used_in": [
+        "app/utils/ui.py:70"
+      ]
+    },
+    {
+      "original": "🔗  Пригласить друга",
+      "text": "🔗  Пригласить друга",
+      "used_in": [
+        "app/utils/ui.py:75"
+      ]
+    },
+    {
+      "original": "⌂  Главное меню",
+      "text": "⌂  Главное меню",
+      "used_in": [
+        "app/utils/ui.py:76",
+        "app/utils/ui.py:83"
+      ]
+    },
+    {
+      "original": "◀️  Назад в ленту",
+      "text": "◀️  Назад в ленту",
+      "used_in": [
+        "app/utils/ui.py:82"
       ]
     }
   ]
