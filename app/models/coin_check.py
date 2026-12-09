@@ -13,7 +13,7 @@ class CoinCheck(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
     amount: Mapped[int] = mapped_column(BigInteger, nullable=False)
     max_activations: Mapped[int] = mapped_column(Integer, nullable=False)
     activations_used: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
