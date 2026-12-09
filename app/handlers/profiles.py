@@ -81,7 +81,7 @@ async def show_own_profile(callback: types.CallbackQuery):
         profile = await get_or_create_profile(session, user)
         await session.commit()
         text = await public_profile_text(profile, user, own=True)
-    await callback.message.edit_text(text, reply_markup=profile_keyboard(profile, own=True))
+    await callback.message.answer(text, reply_markup=profile_keyboard(profile, own=True))
     await callback.answer()
 
 

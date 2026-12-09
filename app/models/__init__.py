@@ -28,6 +28,7 @@ from .profile_support import (
     AdvertisingTaskCompletion,
 )
 from .promotion import FirstPurchaseCampaign, FirstPurchaseBonusGrant
+from .platform_setting import PlatformSetting
 
 __all__ = [
     "Base", "User", "VideoCircle", "Transaction", "PremiumSubscription",
@@ -38,4 +39,5 @@ __all__ = [
     "AuthorBundlePurchaseItem",
     "ProfileModerationDecision", "ProfileView", "ProfileComplaint", "AdvertisingTask", "AdvertisingTaskCompletion",
     "FirstPurchaseCampaign", "FirstPurchaseBonusGrant",
+    "PlatformSetting",
 ]

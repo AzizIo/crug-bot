@@ -1,5 +1,6 @@
 import pytest
 from aiogram.types import User as TelegramUser
+from unittest.mock import AsyncMock
 
 from app.handlers.start import _parse_referrer_id
 from app.models.user import User
@@ -104,3 +105,61 @@ async def test_referral_registration_awards_only_welcome_bonus(monkeypatch):
         "welcome:2",
         "referral-welcome:2",
     }
+
+
+@pytest.mark.asyncio
+async def test_start_notifies_inviter_when_new_referral_registers(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.handlers import start
+
+    inviter = User(id=1, telegram_id=10, balance=0)
+    referred = User(id=2, telegram_id=20, referrer_id=inviter.id)
+
+    class Session:
+        scalar_calls = 0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            self.scalar_calls += 1
+            return None if self.scalar_calls == 1 else inviter.telegram_id
+
+        async def commit(self):
+            return None
+
+    bot = SimpleNamespace(send_message=AsyncMock())
+    message = SimpleNamespace(
+        text="/start ref_10",
+        from_user=SimpleNamespace(
+            id=20,
+            username=None,
+            full_name="New user",
+        ),
+        bot=bot,
+        answer=AsyncMock(),
+    )
+    monkeypatch.setattr(start, "AsyncSessionLocal", Session)
+    monkeypatch.setattr(start, "_clear_feed", AsyncMock())
+    monkeypatch.setattr(start, "get_or_create_user", AsyncMock(return_value=referred))
+    monkeypatch.setattr(
+        start,
+        "check_sponsor_membership",
+        AsyncMock(return_value=(True, [])),
+    )
+    monkeypatch.setenv("START_BONUS_CC", "100")
+    monkeypatch.setenv("REFERRAL_WELCOME_BONUS_CC", "10")
+    monkeypatch.setenv("REFERRAL_BONUS_CC", "25")
+
+    await start.cmd_start(message, SimpleNamespace())
+
+    bot.send_message.assert_awaited_once()
+    assert bot.send_message.await_args.args[0] == 10
+    assert "зарегистрировался" in bot.send_message.await_args.args[1]
+    assert "110 CC" in bot.send_message.await_args.args[1]
+    assert "25 CC" in bot.send_message.await_args.args[1]
+    message.answer.assert_awaited_once()

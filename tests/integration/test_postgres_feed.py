@@ -22,6 +22,7 @@ from app.models import (
     FirstPurchaseBonusGrant,
     FirstPurchaseCampaign,
     Payment,
+    PlatformSetting,
     ProfileModerationDecision,
     ProfileView,
     Transaction,
@@ -43,6 +44,7 @@ from app.services.economy import (
     apply_stars_pack_payment,
     charge_feed_view,
     has_videocircle_access,
+    lock_user_balances,
     refund_payment,
 )
 from app.services.bundles import (
@@ -51,6 +53,7 @@ from app.services.bundles import (
     update_author_bundle_items,
 )
 from app.services.retention import complete_advertising_task
+from app.services.star_pricing import get_star_prices, set_star_price
 from app.services.users import reward_referrer_for_first_publication
 
 
@@ -154,6 +157,56 @@ async def test_fixed_price_feed_view_charges_once_and_records_unique_view(pg_db)
     assert author.balance == 1
     assert poor_viewer.balance == 0
     assert failed_charges == 0
+
+
+@pytest.mark.asyncio
+async def test_reciprocal_feed_views_lock_balances_without_deadlock(pg_db):
+    first_user_id = await pg_db.create_user(balance=100)
+    second_user_id = await pg_db.create_user(balance=100)
+    first_circle_id = await pg_db.create_circle(first_user_id)
+    second_circle_id = await pg_db.create_circle(second_user_id)
+    start_together = asyncio.Barrier(2)
+
+    async def open_circle(viewer_id: int, circle_id: int) -> None:
+        async with pg_db.sessions.begin() as session:
+            viewer = await session.get(User, viewer_id)
+            circle = await session.get(VideoCircle, circle_id)
+            await start_together.wait()
+            await lock_user_balances(session, (viewer.id, circle.author_id))
+            await charge_feed_view(session, viewer, circle.id)
+            await _record_unique_view(session, viewer, circle)
+
+    await asyncio.wait_for(
+        asyncio.gather(
+            open_circle(first_user_id, second_circle_id),
+            open_circle(second_user_id, first_circle_id),
+        ),
+        timeout=5,
+    )
+
+    async with pg_db.sessions() as session:
+        users = list(
+            (
+                await session.scalars(
+                    select(User).where(User.id.in_([first_user_id, second_user_id]))
+                )
+            ).all()
+        )
+        transactions = list(
+            (
+                await session.scalars(
+                    select(Transaction).where(
+                        Transaction.user_id.in_([first_user_id, second_user_id])
+                    )
+                )
+            ).all()
+        )
+
+    assert {user.balance for user in users} == {100}
+    assert all(
+        sum(tx.amount for tx in transactions if tx.user_id == user_id) == 0
+        for user_id in (first_user_id, second_user_id)
+    )
 
 
 @pytest.mark.asyncio
@@ -1237,6 +1290,20 @@ async def test_referral_reward_is_paid_once_after_first_approved_publication(
     assert referrer.balance == 30
     assert referred.referral_rewarded_at is not None
     assert referral_transactions == 1
+
+
+@pytest.mark.asyncio
+async def test_admin_star_prices_persist_in_postgres(pg_db):
+    async with pg_db.sessions.begin() as session:
+        await set_star_price(session, "coins:small", 137, 900000001)
+        prices = await get_star_prices(session)
+        assert prices["coins:small"] == 137
+        assert prices["coins:medium"] == 500
+        await session.execute(
+            delete(PlatformSetting).where(
+                PlatformSetting.setting_key == "coins:small"
+            )
+        )
 
 
 @pytest.mark.asyncio

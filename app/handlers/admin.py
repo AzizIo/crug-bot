@@ -42,6 +42,7 @@ from app.handlers.states import (
     AdminBulkAddCircles,
     AdminCampaign,
     AdminSponsor,
+    AdminStarPricing,
     AdminUserSearch,
 )
 from app.models.complaint import Complaint
@@ -67,6 +68,13 @@ from app.services.economy import (
 )
 from app.services.users import get_or_create_user
 from app.services.sponsors import invalidate_sponsor_cache
+from app.services.star_pricing import (
+    DEFAULT_STAR_PRICES,
+    MAX_STAR_PRICE,
+    STAR_PRICE_LABELS,
+    get_star_prices,
+    set_star_price,
+)
 
 logger = logging.getLogger(__name__)
 router = Router(name="admin")
@@ -101,6 +109,7 @@ def _admin_group_keyboard(group: str) -> InlineKeyboardMarkup:
         "users": [
             [InlineKeyboardButton(text="👤 Пользователи", callback_data="admin:users")],
             [InlineKeyboardButton(text="🧾 Журнал баланса", callback_data="admin:audit")],
+            [InlineKeyboardButton(text="⭐ Цены Stars", callback_data="admin:star_pricing")],
         ],
         "growth": [
             [
@@ -120,6 +129,29 @@ def _admin_group_keyboard(group: str) -> InlineKeyboardMarkup:
     rows = [list(row) for row in groups.get(group, [])]
     rows.append([InlineKeyboardButton(text="↩️ В панель", callback_data="admin:main")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def _show_star_pricing(callback: CallbackQuery) -> None:
+    async with AsyncSessionLocal() as session:
+        prices = await get_star_prices(session)
+    rows = [
+        [InlineKeyboardButton(
+            text=f"{STAR_PRICE_LABELS[key]} · {prices[key]:,} ⭐".replace(",", " "),
+            callback_data=f"admin:star_price:{key.replace(':', '_')}",
+        )]
+        for key in DEFAULT_STAR_PRICES
+    ]
+    rows.append([
+        InlineKeyboardButton(text="↩️ Назад", callback_data="admin:group:users")
+    ])
+    await callback.message.edit_text(
+        "<b>⭐ Цены в Telegram Stars</b>\n\n"
+        "Задайте цену каждого пакета Circle Coin и тарифов Premium. "
+        "Количество CC и срок подписки не меняются.\n"
+        "Новая цена применяется к следующим счетам.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await callback.answer()
 
 
 async def _admin_dashboard_text(session: AsyncSession) -> str:
@@ -607,6 +639,26 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         async with AsyncSessionLocal() as session:
             text = await _admin_dashboard_text(session)
         await callback.message.edit_text(text, reply_markup=_admin_keyboard())
+        await callback.answer()
+        return
+    if data == "admin:star_pricing":
+        await _show_star_pricing(callback)
+        return
+    if data.startswith("admin:star_price:"):
+        product = data.removeprefix("admin:star_price:").replace("_", ":")
+        if product not in DEFAULT_STAR_PRICES:
+            await callback.answer("Неизвестный товар", show_alert=True)
+            return
+        await state.set_data({"star_price_key": product})
+        await state.set_state(AdminStarPricing.waiting_for_value)
+        await callback.message.edit_text(
+            f"Введите новую цену в Telegram Stars для «{STAR_PRICE_LABELS[product]}» "
+            f"(от 1 до {MAX_STAR_PRICE}).\n\n"
+            "Чтобы отменить, нажмите «Назад» или отправьте /admin.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="↩️ Назад", callback_data="admin:star_pricing")],
+            ]),
+        )
         await callback.answer()
         return
     if data == "admin:add_circles":
@@ -1481,6 +1533,46 @@ async def receive_admin_user_search(message: Message, state: FSMContext) -> None
     await message.answer(
         f"Найдено пользователей: {len(users)}. Выберите профиль:",
         reply_markup=_admin_search_results_keyboard(users),
+    )
+
+
+@router.message(AdminStarPricing.waiting_for_value, F.text)
+async def receive_admin_star_price(message: Message, state: FSMContext) -> None:
+    if not await _ensure_admin_message(message, state):
+        return
+    if await _cancel_admin_flow_if_requested(message, state):
+        return
+    raw_value = (message.text or "").strip()
+    if not raw_value.isascii() or not raw_value.isdecimal():
+        await message.answer(f"Введите целое число от 1 до {MAX_STAR_PRICE}.")
+        return
+    value = int(raw_value)
+    if not 1 <= value <= MAX_STAR_PRICE:
+        await message.answer(f"Введите целое число от 1 до {MAX_STAR_PRICE}.")
+        return
+
+    data = await state.get_data()
+    setting_key = data.get("star_price_key")
+    if not isinstance(setting_key, str) or setting_key not in DEFAULT_STAR_PRICES:
+        await state.clear()
+        await message.answer("Сценарий настройки устарел. Откройте /admin.")
+        return
+
+    async with AsyncSessionLocal() as session:
+        await set_star_price(
+            session,
+            setting_key,
+            value,
+            message.from_user.id,
+        )
+        await session.commit()
+    await state.clear()
+    await message.answer(
+        f"✅ Цена «{STAR_PRICE_LABELS[setting_key]}» установлена: {value:,} ⭐.".replace(",", " "),
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="⭐ К ценам Stars", callback_data="admin:star_pricing")],
+            [InlineKeyboardButton(text="⌂ Панель администратора", callback_data="admin:main")],
+        ]),
     )
 
 
@@ -2858,10 +2950,21 @@ async def _moderate_pending_circle(
             return
         circle.status = "approved" if approve else "rejected"
         circle.is_moderated = True
+        inviter_telegram_id = None
+        referral_rewarded = False
         if approve:
             from app.services.users import reward_referrer_for_first_publication
 
-            await reward_referrer_for_first_publication(session, circle.author_id)
+            if circle.author and circle.author.referrer_id:
+                inviter_telegram_id = await session.scalar(
+                    select(User.telegram_id).where(
+                        User.id == circle.author.referrer_id
+                    )
+                )
+            referral_rewarded = await reward_referrer_for_first_publication(
+                session,
+                circle.author_id,
+            )
         session.add(AdminActionLog(
             admin_telegram_id=callback.from_user.id,
             action="approve" if approve else "reject",
@@ -2876,6 +2979,16 @@ async def _moderate_pending_circle(
         await session.commit()
         author = circle.author
         circle_id = circle.id
+
+    if referral_rewarded and inviter_telegram_id:
+        from app.services.users import configured_reward
+
+        reward = configured_reward("REFERRAL_BONUS_CC", 25)
+        await _notify_referral_reward(
+            callback.bot,
+            inviter_telegram_id,
+            reward,
+        )
 
     await _notify_author(
         callback,
@@ -2964,6 +3077,25 @@ async def _notify_author(callback: CallbackQuery, author: User | None, text: str
         await callback.bot.send_message(author.telegram_id, text)
     except TelegramForbiddenError:
         logger.info("Could not notify author %s: bot is blocked", author.telegram_id)
+
+
+async def _notify_referral_reward(
+    bot,
+    inviter_telegram_id: int,
+    reward: int,
+) -> None:
+    try:
+        await bot.send_message(
+            inviter_telegram_id,
+            f"🎁 Ваш друг опубликовал первый одобренный кружок. "
+            f"Вам начислено <b>{reward} CC</b> за приглашение!",
+        )
+    except TelegramAPIError:
+        logger.warning(
+            "Could not notify inviter %s about referral reward",
+            inviter_telegram_id,
+            exc_info=True,
+        )
 
 
 router.include_router(admin_preview_router)

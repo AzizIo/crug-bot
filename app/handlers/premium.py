@@ -20,10 +20,43 @@ from app.services.economy import (
     apply_stars_pack_payment,
     refund_payment,
 )
+from app.services.star_pricing import (
+    COIN_PACKS,
+    DEFAULT_STAR_PRICES,
+    MAX_STAR_PRICE,
+    get_star_prices,
+)
 from app.utils.ui import BALANCE_BUTTON_TEXT, format_number, premium_button
 
 router = Router(name="premium")
 BALANCE_BUTTON_LABELS = {BALANCE_BUTTON_TEXT, "Баланс"}
+
+
+def _parse_star_invoice_payload(
+    payload: str,
+) -> tuple[str, str, int | None] | None:
+    parts = payload.split(":")
+    if len(parts) not in {2, 3}:
+        return None
+    category, product = parts[:2]
+    if category == "coins" and product in COIN_PACKS:
+        setting_key = f"coins:{product}"
+        canonical_payload = setting_key
+    elif category == "premium" and product in {"month", "year"}:
+        setting_key = f"premium:{product}"
+        canonical_payload = setting_key
+    else:
+        return None
+
+    quoted_price = None
+    if len(parts) == 3:
+        price_text = parts[2]
+        if not price_text.isascii() or not price_text.isdecimal():
+            return None
+        quoted_price = int(price_text)
+        if not 1 <= quoted_price <= MAX_STAR_PRICE:
+            return None
+    return setting_key, canonical_payload, quoted_price
 
 
 def _premium_text() -> str:
@@ -37,18 +70,21 @@ def _premium_text() -> str:
     )
 
 
-def _premium_keyboard() -> types.InlineKeyboardMarkup:
+def _premium_keyboard(
+    prices: dict[str, int] | None = None,
+) -> types.InlineKeyboardMarkup:
+    prices = prices or DEFAULT_STAR_PRICES
     return types.InlineKeyboardMarkup(inline_keyboard=[
         [
             types.InlineKeyboardButton(
-                text="💎  1 месяц · 500 ⭐",
+                text=f"💎  1 месяц · {prices['premium:month']:,} ⭐".replace(",", " "),
                 callback_data="buy_premium:month",
                 style=ButtonStyle.PRIMARY,
             )
         ],
         [
             premium_button(
-                "💎  1 год · 4000 ⭐  ·  ВЫГОДНЕЕ",
+                f"💎  1 год · {prices['premium:year']:,} ⭐  ·  ВЫГОДНЕЕ".replace(",", " "),
                 "buy_premium:year",
             )
         ],
@@ -59,9 +95,11 @@ def _premium_keyboard() -> types.InlineKeyboardMarkup:
 
 @router.callback_query(F.data == "premium")
 async def premium_menu(callback: types.CallbackQuery):
+    async with AsyncSessionLocal() as session:
+        prices = await get_star_prices(session)
     await callback.message.edit_text(
         _premium_text(),
-        reply_markup=_premium_keyboard(),
+        reply_markup=_premium_keyboard(prices),
     )
     await callback.answer()
 
@@ -76,7 +114,9 @@ async def premium_from_keyboard(message: types.Message, state: FSMContext):
     from app.handlers.feed import clear_feed_messages
 
     await clear_feed_messages(message, state, delete_current=False)
-    await message.answer(_premium_text(), reply_markup=_premium_keyboard())
+    async with AsyncSessionLocal() as session:
+        prices = await get_star_prices(session)
+    await message.answer(_premium_text(), reply_markup=_premium_keyboard(prices))
 
 
 @router.callback_query(F.data.startswith("buy_premium:"))
@@ -85,33 +125,36 @@ async def buy_premium(callback: types.CallbackQuery):
     if period not in {"month", "year"}:
         await callback.answer("Неизвестный тариф", show_alert=True)
         return
-    stars = 500 if period == "month" else 4000
+    async with AsyncSessionLocal() as session:
+        prices = await get_star_prices(session)
+    stars = prices[f"premium:{period}"]
     title = "Circle Nova Premium — месяц" if period == "month" else "Circle Nova Premium — год"
     await callback.message.answer_invoice(
         title=title,
         description="Premium-подписка с удвоенной ежедневной наградой Circles Coin",
-        payload=f"premium:{period}",
+        payload=f"premium:{period}:{stars}",
         currency="XTR",
         prices=[LabeledPrice(label="Premium", amount=stars)],
     )
     await callback.answer()
 
 
-def _coins_keyboard() -> types.InlineKeyboardMarkup:
-    labels = {
-        "small": "1 000 CC · 100 ⭐",
-        "medium": "5 500 CC · 500 ⭐",
-        "large": "12 000 CC · 1 000 ⭐",
-    }
+def _coins_keyboard(
+    prices: dict[str, int] | None = None,
+) -> types.InlineKeyboardMarkup:
+    prices = prices or DEFAULT_STAR_PRICES
     return types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=labels[pack_id],
+                    text=(
+                        f"{coins:,} CC · {prices[f'coins:{pack_id}']:,} ⭐"
+                        .replace(",", " ")
+                    ),
                     callback_data=f"buy_coins:{pack_id}",
                 )
             ]
-            for pack_id in STAR_PACKS
+            for pack_id, coins in COIN_PACKS.items()
         ]
         + [
             [types.InlineKeyboardButton(text="💰 Баланс", callback_data="balance")],
@@ -194,6 +237,8 @@ async def balance_from_callback(callback: types.CallbackQuery):
 
 @router.callback_query(F.data == "coins")
 async def coins_menu(callback: types.CallbackQuery):
+    async with AsyncSessionLocal() as session:
+        prices = await get_star_prices(session)
     promotion = await _first_coin_purchase_offer(callback.from_user.id)
     await callback.message.edit_text(
         "<b>💰 CIRCLES COIN</b>\n"
@@ -201,7 +246,7 @@ async def coins_menu(callback: types.CallbackQuery):
         "Выберите пакет внутренней валюты. Оплата проводится через Telegram Stars.\n\n"
         + (f"{promotion}\n\n" if promotion else "")
         + "Каждый новый просмотр стоит 1 CC.",
-        reply_markup=_coins_keyboard(),
+        reply_markup=_coins_keyboard(prices),
     )
     await callback.answer()
 
@@ -243,7 +288,7 @@ async def _first_coin_purchase_offer(telegram_id: int) -> str | None:
 
     pack_bonuses = [
         f"{coins + coins * campaign.percent // 100:,}".replace(",", " ")
-        for _, coins in STAR_PACKS.values()
+        for coins in COIN_PACKS.values()
     ]
     return (
         f"🎁 <b>Бонус к первому пополнению: +{campaign.percent}%</b>\n"
@@ -259,11 +304,14 @@ async def buy_coins(callback: types.CallbackQuery):
     if pack is None:
         await callback.answer("Неизвестный пакет", show_alert=True)
         return
-    stars, coins = pack
+    _, coins = pack
+    async with AsyncSessionLocal() as session:
+        prices = await get_star_prices(session)
+    stars = prices[f"coins:{pack_id}"]
     await callback.message.answer_invoice(
         title=f"{coins:,} Circles Coin".replace(",", " "),
         description="Пакет внутренней валюты Circle Nova",
-        payload=f"coins:{pack_id}",
+        payload=f"coins:{pack_id}:{stars}",
         currency="XTR",
         prices=[LabeledPrice(label=f"{coins} Circles Coin", amount=stars)],
     )
@@ -272,27 +320,26 @@ async def buy_coins(callback: types.CallbackQuery):
 
 @router.pre_checkout_query()
 async def pre_checkout(pre_checkout_query: types.PreCheckoutQuery):
-    payload = pre_checkout_query.invoice_payload
-    expected_stars = {"month": 500, "year": 4000}
-    if payload.startswith("premium:"):
-        product = payload.split(":", 1)[1]
-        amount = expected_stars.get(product)
-    elif payload.startswith("coins:"):
-        pack = STAR_PACKS.get(payload.split(":", 1)[1])
-        amount = pack[0] if pack else None
-    else:
-        amount = None
-
-    if amount is None:
+    invoice = _parse_star_invoice_payload(pre_checkout_query.invoice_payload)
+    if invoice is None:
         await pre_checkout_query.answer(ok=False, error_message="Неизвестный товар")
         return
-    if pre_checkout_query.currency != "XTR" or pre_checkout_query.total_amount != amount:
-        await pre_checkout_query.answer(ok=False, error_message="Некорректная сумма оплаты")
-        return
+    setting_key, _, quoted_price = invoice
     async with AsyncSessionLocal() as session:
         user = await session.scalar(
             select(User).where(User.telegram_id == pre_checkout_query.from_user.id)
         )
+    expected_price = (
+        quoted_price
+        if quoted_price is not None
+        else DEFAULT_STAR_PRICES[setting_key]
+    )
+    if (
+        pre_checkout_query.currency != "XTR"
+        or pre_checkout_query.total_amount != expected_price
+    ):
+        await pre_checkout_query.answer(ok=False, error_message="Некорректная сумма оплаты")
+        return
     if not user:
         await pre_checkout_query.answer(
             ok=False,
@@ -305,26 +352,23 @@ async def pre_checkout(pre_checkout_query: types.PreCheckoutQuery):
 @router.message(F.successful_payment)
 async def successful_payment(message: types.Message):
     payment = message.successful_payment
-    payload = payment.invoice_payload
-    charge_id = payment.telegram_payment_charge_id
-
-    if payload.startswith("premium:"):
-        period = payload.split(":", 1)[1]
-        expected_stars = {"month": 500, "year": 4000}.get(period)
-    elif payload.startswith("coins:"):
-        pack = STAR_PACKS.get(payload.split(":", 1)[1])
-        expected_stars = pack[0] if pack else None
-    else:
-        period = None
-        expected_stars = None
-    if expected_stars is None:
+    invoice = _parse_star_invoice_payload(payment.invoice_payload)
+    if invoice is None:
         await message.answer("❌ Неизвестный тип платежа")
         return
-    if payment.currency != "XTR" or payment.total_amount != expected_stars:
-        await message.answer("❌ Некорректная сумма платежа")
-        return
+    setting_key, canonical_payload, quoted_price = invoice
+    category, product_id = canonical_payload.split(":", 1)
+    charge_id = payment.telegram_payment_charge_id
 
     async with AsyncSessionLocal() as session:
+        expected_stars = (
+            quoted_price
+            if quoted_price is not None
+            else DEFAULT_STAR_PRICES[setting_key]
+        )
+        if payment.currency != "XTR" or payment.total_amount != expected_stars:
+            await message.answer("❌ Некорректная сумма платежа")
+            return
         user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
         if not user:
             await message.answer("❌ Пользователь не найден")
@@ -332,22 +376,23 @@ async def successful_payment(message: types.Message):
         user_id = user.id
 
         try:
-            if payload.startswith("premium:"):
+            if category == "premium":
                 _, expires, created = await activate_premium_purchase(
                     session,
                     user,
                     charge_id,
-                    period,
+                    product_id,
                     payment.total_amount,
+                    expected_stars=expected_stars,
                 )
             else:
-                pack_id = payload.split(":", 1)[1]
                 _, created = await apply_stars_pack_payment(
                     session,
                     user,
                     charge_id,
-                    pack_id,
+                    product_id,
                     payment.total_amount,
+                    expected_stars=expected_stars,
                 )
                 expires = None
             await session.commit()
@@ -356,31 +401,32 @@ async def successful_payment(message: types.Message):
             existing = await session.scalar(
                 select(Payment).where(Payment.telegram_charge_id == charge_id)
             )
-            expected_kind = "premium" if payload.startswith("premium:") else "currency_pack"
+            expected_kind = "premium" if category == "premium" else "currency_pack"
             if (
                 not existing
                 or existing.user_id != user_id
                 or existing.kind != expected_kind
-                or existing.payload != payload
+                or existing.payload != canonical_payload
                 or existing.stars != payment.total_amount
             ):
                 raise
             created = False
             expires = None
 
-    if not created:
-        await message.answer("✅ Этот платеж уже обработан")
-    elif expires:
-        await message.answer(
-            "<b>💎 PREMIUM АКТИВИРОВАН</b>\n"
-            "━━━━━━━━━━━━━━━━━━\n\n"
-            f"Подписка действует до {expires.strftime('%d.%m.%Y')}. Спасибо за поддержку!",
-        )
+    if created:
+        if expires:
+            await message.answer(
+                "<b>💎 PREMIUM АКТИВИРОВАН</b>\n"
+                "━━━━━━━━━━━━━━━━━━\n\n"
+                f"Подписка действует до {expires.strftime('%d.%m.%Y')}. Спасибо за поддержку!",
+            )
+        else:
+            coins = COIN_PACKS[product_id]
+            await message.answer(
+                f"✅ На баланс начислено <b>{coins:,}</b> Circles Coin.".replace(",", " ")
+            )
     else:
-        coins = STAR_PACKS[payload.split(":", 1)[1]][1]
-        await message.answer(
-            f"✅ На баланс начислено <b>{coins:,}</b> Circles Coin.".replace(",", " ")
-        )
+        await message.answer("✅ Этот платеж уже обработан")
 
 
 async def refund_telegram_payment(bot, session, user: User, charge_id: str) -> bool:

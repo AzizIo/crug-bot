@@ -12,13 +12,13 @@ from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.models.videocircle_purchase import VideoCirclePurchase
 from app.models.viewrecord import ViewRecord
+from app.services.star_pricing import COIN_PACKS, DEFAULT_STAR_PRICES
 
 
 # Prices are in Telegram Stars; values are the Circles Coin credited to the buyer.
 STAR_PACKS: dict[str, tuple[int, int]] = {
-    "small": (100, 1_000),
-    "medium": (500, 5_500),
-    "large": (1_000, 12_000),
+    pack_id: (DEFAULT_STAR_PRICES[f"coins:{pack_id}"], coins)
+    for pack_id, coins in COIN_PACKS.items()
 }
 PLATFORM_COMMISSION_PERCENT = 20
 
@@ -75,6 +75,24 @@ async def _lock_user(session: AsyncSession, user: User) -> User:
         .execution_options(populate_existing=True)
     )
     return locked_user or user
+
+
+async def lock_user_balances(
+    session: AsyncSession,
+    user_ids: tuple[int, ...] | list[int],
+) -> list[User]:
+    ordered_ids = sorted(set(user_ids))
+    if not ordered_ids:
+        return []
+    return list(
+        await session.scalars(
+            select(User)
+            .where(User.id.in_(ordered_ids))
+            .order_by(User.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
 
 
 async def change_balance(
@@ -197,9 +215,14 @@ async def apply_stars_pack_payment(
     charge_id: str,
     pack_id: str,
     stars: int,
+    *,
+    expected_stars: int | None = None,
 ) -> tuple[Payment, bool]:
     pack = STAR_PACKS.get(pack_id)
-    if pack is None or stars != pack[0]:
+    required_stars = expected_stars if expected_stars is not None else (
+        pack[0] if pack is not None else None
+    )
+    if pack is None or required_stars is None or stars != required_stars:
         raise ValueError("Неизвестный или некорректный пакет Circles Coin")
 
     payment, created = await claim_stars_payment(
@@ -232,10 +255,15 @@ async def activate_premium_purchase(
     period: str,
     stars: int,
     now: datetime | None = None,
+    *,
+    expected_stars: int | None = None,
 ) -> tuple[Payment, datetime, bool]:
-    prices = {"month": (500, 30), "year": (4_000, 365)}
+    prices = {"month": (DEFAULT_STAR_PRICES["premium:month"], 30), "year": (DEFAULT_STAR_PRICES["premium:year"], 365)}
     plan = prices.get(period)
-    if plan is None or stars != plan[0]:
+    required_stars = expected_stars if expected_stars is not None else (
+        plan[0] if plan is not None else None
+    )
+    if plan is None or required_stars is None or stars != required_stars:
         raise ValueError("Неизвестный или некорректный тариф Premium")
 
     user = await _lock_user(session, user)

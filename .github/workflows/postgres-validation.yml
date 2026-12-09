@@ -76,7 +76,7 @@ jobs:
         run: |
           alembic downgrade 0007_feed_random_key
           alembic upgrade head
-          test "$(alembic current | awk '{print $1}')" = "0012_payment_refund_recovery"
+          test "$(alembic current | awk '{print $1}')" = "0013_admin_star_pricing"
 
       - name: Run complete test suite
         run: pytest -q
