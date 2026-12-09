@@ -184,6 +184,9 @@ async def create_author_bundle(
     price = validate_bundle_price(price)
     bundle, _ = await get_or_create_full_author_bundle(session, author_id)
     bundle.price = price
+    # Compatibility callers use this helper as an explicit publish/create action.
+    # The Telegram flow creates the bundle separately and requires an explicit toggle.
+    bundle.is_active = True
     profile = await session.scalar(
         select(CreatorProfile).where(CreatorProfile.user_id == author_id)
     )
