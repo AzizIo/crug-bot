@@ -15,6 +15,7 @@ from app.models import (
     VideoCircle,
     ViewRecord,
 )
+from app.models.complaint import Complaint
 
 
 @pytest_asyncio.fixture
@@ -119,6 +120,11 @@ async def pg_db():
                 if circle_ids:
                     await session.execute(
                         delete(ViewRecord).where(ViewRecord.videocircle_id.in_(circle_ids))
+                    )
+                    await session.execute(
+                        delete(Complaint).where(
+                            Complaint.videocircle_id.in_(circle_ids)
+                        )
                     )
                     await session.execute(
                         delete(AdminActionLog).where(

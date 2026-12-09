@@ -29,6 +29,7 @@ from app.models import (
     VideoCircle,
     ViewRecord,
 )
+from app.models.complaint import Complaint
 from app.services.marketplace import (
     available_author_circles_page,
     claim_next_creator_profile,
@@ -988,6 +989,56 @@ async def test_campaign_recipient_queries_stream_bounded_pages(pg_db, monkeypatc
 
     assert len(rows) == total
     assert [telegram_id for _, telegram_id in rows] == expected
+
+
+@pytest.mark.asyncio
+async def test_admin_complaint_queue_limits_rows_and_counts_only_visible_circles(
+    pg_db,
+):
+    author_id = await pg_db.create_user()
+    reporter_ids = [
+        await pg_db.create_user(),
+        await pg_db.create_user(),
+    ]
+    circle_ids = [
+        await pg_db.create_circle(author_id)
+        for _ in range(22)
+    ]
+    pending_circle_id = await pg_db.create_circle(
+        author_id,
+        status="pending",
+        is_moderated=False,
+    )
+    async with pg_db.sessions.begin() as session:
+        session.add_all([
+            Complaint(
+                user_id=reporter_ids[index % len(reporter_ids)],
+                videocircle_id=circle_id,
+                reason="Test report",
+                status="open",
+            )
+            for index, circle_id in enumerate(circle_ids)
+        ])
+        session.add(Complaint(
+            user_id=reporter_ids[1],
+            videocircle_id=circle_ids[0],
+            reason="Second report",
+            status="open",
+        ))
+        session.add(Complaint(
+            user_id=reporter_ids[0],
+            videocircle_id=pending_circle_id,
+            reason="Pending content",
+            status="open",
+        ))
+
+    async with pg_db.sessions() as session:
+        queue, counts = await admin_handlers._load_complaint_queue(session)
+
+    assert [circle.id for circle in queue] == circle_ids[:20]
+    assert counts[circle_ids[0]] == 2
+    assert all(counts[circle_id] == 1 for circle_id in circle_ids[1:20])
+    assert pending_circle_id not in counts
 
 
 @pytest.mark.asyncio

@@ -27,6 +27,7 @@ from aiogram.types import (
 )
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -125,6 +126,27 @@ def _queue_keyboard(
         ])
     rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def _load_complaint_queue(
+    session: AsyncSession,
+) -> tuple[list[VideoCircle], dict[int, int]]:
+    rows = (await session.execute(
+        select(VideoCircle, func.count(Complaint.id))
+        .join(Complaint, Complaint.videocircle_id == VideoCircle.id)
+        .options(selectinload(VideoCircle.author))
+        .where(
+            Complaint.status == "open",
+            VideoCircle.status == "approved",
+            VideoCircle.is_moderated.is_(True),
+        )
+        .group_by(VideoCircle.id)
+        .order_by(VideoCircle.created_at.asc(), VideoCircle.id.asc())
+        .limit(20)
+    )).all()
+    circles = [circle for circle, _ in rows]
+    counts = {circle.id: count for circle, count in rows}
+    return circles, counts
 
 
 def _moderation_keyboard(circle_id: int) -> InlineKeyboardMarkup:
@@ -2309,22 +2331,7 @@ async def _act_on_profile_complaint(
 
 async def _show_complaint_queue(callback: CallbackQuery) -> None:
     async with AsyncSessionLocal() as session:
-        counts = dict((await session.execute(
-            select(Complaint.videocircle_id, func.count(Complaint.id))
-            .where(Complaint.status == "open")
-            .group_by(Complaint.videocircle_id)
-        )).all())
-        circles = list((await session.scalars(
-            select(VideoCircle)
-            .options(selectinload(VideoCircle.author))
-            .where(
-                VideoCircle.id.in_(counts.keys()),
-                VideoCircle.status == "approved",
-                VideoCircle.is_moderated.is_(True),
-            )
-            .order_by(VideoCircle.created_at.asc(), VideoCircle.id.asc())
-            .limit(20)
-        )).all()) if counts else []
+        circles, counts = await _load_complaint_queue(session)
 
     if not circles:
         text = "✅ Открытых жалоб нет."
