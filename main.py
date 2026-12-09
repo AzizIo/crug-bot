@@ -12,10 +12,12 @@ from app.handlers import (
     start_router,
 )
 from app.middleware import (
+    ActivityTrackingMiddleware,
     BlockedUserMiddleware,
     PublishNavigationMiddleware,
     RequiredSponsorsMiddleware,
 )
+from app.services.reactivation import run_reactivation_scheduler
 
 
 def setup_routers():
@@ -31,6 +33,8 @@ def setup_routers():
     )
     dp.message.outer_middleware(BlockedUserMiddleware())
     dp.callback_query.outer_middleware(BlockedUserMiddleware())
+    dp.message.outer_middleware(ActivityTrackingMiddleware())
+    dp.callback_query.outer_middleware(ActivityTrackingMiddleware())
     dp.message.outer_middleware(PublishNavigationMiddleware())
     dp.callback_query.outer_middleware(PublishNavigationMiddleware())
     dp.message.outer_middleware(RequiredSponsorsMiddleware())
@@ -39,7 +43,18 @@ def setup_routers():
 
 async def main():
     setup_routers()
-    await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    reactivation_task = asyncio.create_task(
+        run_reactivation_scheduler(bot),
+        name="circle-nova-reactivation",
+    )
+    try:
+        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    finally:
+        reactivation_task.cancel()
+        try:
+            await reactivation_task
+        except asyncio.CancelledError:
+            pass
 
 
 if __name__ == "__main__":
