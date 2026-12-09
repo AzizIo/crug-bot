@@ -2336,6 +2336,11 @@ async def _show_profile_review(callback: CallbackQuery, profile_id_text: str) ->
             else profile.description
         )
         photo_file_id = profile.pending_photo_file_id or profile.photo_file_id
+        collection_price = (
+            profile.pending_collection_price
+            if profile.pending_collection_price is not None
+            else profile.collection_price
+        )
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(
@@ -2354,7 +2359,8 @@ async def _show_profile_review(callback: CallbackQuery, profile_id_text: str) ->
     await callback.message.edit_text(
         f"👤 <b>Проверка анкеты #{profile.id}</b>\n"
         f"Автор: {escape(user.full_name or f'User {user.id}')}\n"
-        f"Никнейм: <b>{escape(nickname)}</b>\n\n"
+        f"Никнейм: <b>{escape(nickname)}</b>\n"
+        f"Цена полного набора: <b>{collection_price if collection_price is not None else 'не указана'} CC</b>\n\n"
         f"{escape(description or 'Описание не указано')}",
         reply_markup=keyboard,
     )
