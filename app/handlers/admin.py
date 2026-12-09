@@ -70,6 +70,7 @@ from app.services.sponsors import invalidate_sponsor_cache
 logger = logging.getLogger(__name__)
 router = Router(name="admin")
 CAMPAIGN_RECIPIENT_BATCH_SIZE = 500
+PROFILE_QUEUE_PAGE_SIZE = 25
 
 
 def _admin_ids() -> set[int]:
@@ -620,6 +621,13 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
     if data == "admin:profile_queue":
         await _show_profile_queue(callback)
         return
+    if data.startswith("admin:profile_queue:page:"):
+        page_text = data.rsplit(":", 1)[1]
+        if not page_text.isascii() or not page_text.isdecimal():
+            await callback.answer("Некорректная страница", show_alert=True)
+            return
+        await _show_profile_queue(callback, offset=int(page_text))
+        return
     if data == "admin:advertising_tasks":
         await _show_advertising_tasks(callback)
         return
@@ -645,6 +653,13 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         return
     if data == "admin:profile_complaints":
         await _show_profile_complaints(callback)
+        return
+    if data.startswith("admin:profile_complaints:page:"):
+        page_text = data.rsplit(":", 1)[1]
+        if not page_text.isascii() or not page_text.isdecimal():
+            await callback.answer("Некорректная страница", show_alert=True)
+            return
+        await _show_profile_complaints(callback, offset=int(page_text))
         return
     if data.startswith("admin:profile_complaint:"):
         await _show_profile_complaint(callback, data.rsplit(":", 1)[1])
@@ -1860,13 +1875,28 @@ async def _show_pending_queue(callback: CallbackQuery) -> None:
     await callback.answer()
 
 
-async def _show_profile_queue(callback: CallbackQuery) -> None:
+async def _show_profile_queue(
+    callback: CallbackQuery,
+    *,
+    offset: int = 0,
+) -> None:
     async with AsyncSessionLocal() as session:
+        total = await session.scalar(
+            select(func.count()).select_from(CreatorProfile).where(
+                CreatorProfile.moderation_status == "pending"
+            )
+        )
+        total = total or 0
+        offset = min(
+            (max(0, offset) // PROFILE_QUEUE_PAGE_SIZE) * PROFILE_QUEUE_PAGE_SIZE,
+            max(0, ((total - 1) // PROFILE_QUEUE_PAGE_SIZE) * PROFILE_QUEUE_PAGE_SIZE),
+        )
         profiles = list((await session.scalars(
             select(CreatorProfile)
             .where(CreatorProfile.moderation_status == "pending")
             .order_by(CreatorProfile.submitted_at.asc(), CreatorProfile.id.asc())
-            .limit(25)
+            .offset(offset)
+            .limit(PROFILE_QUEUE_PAGE_SIZE)
         )).all())
     if not profiles:
         await callback.message.edit_text(
@@ -1875,16 +1905,32 @@ async def _show_profile_queue(callback: CallbackQuery) -> None:
         )
         await callback.answer()
         return
-    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+    rows = [
         [InlineKeyboardButton(
             text=f"👤 Анкета #{profile.id}",
             callback_data=f"admin:profile_review:{profile.id}",
             style=ButtonStyle.PRIMARY,
         )]
         for profile in profiles
-    ] + [[InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")]])
+    ]
+    navigation = []
+    if offset:
+        navigation.append(InlineKeyboardButton(
+            text="⬅️",
+            callback_data=f"admin:profile_queue:page:{offset - PROFILE_QUEUE_PAGE_SIZE}",
+        ))
+    if offset + len(profiles) < total:
+        navigation.append(InlineKeyboardButton(
+            text="➡️",
+            callback_data=f"admin:profile_queue:page:{offset + PROFILE_QUEUE_PAGE_SIZE}",
+        ))
+    if navigation:
+        rows.append(navigation)
+    rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")])
+    keyboard = InlineKeyboardMarkup(inline_keyboard=rows)
     await callback.message.edit_text(
-        f"👤 <b>Анкеты на модерации</b>\nОжидают проверки: <b>{len(profiles)}</b>",
+        f"👤 <b>Анкеты на модерации</b>\n"
+        f"Показано {offset + 1}–{offset + len(profiles)} из {total}.",
         reply_markup=keyboard,
     )
     await callback.answer()
@@ -1938,13 +1984,28 @@ async def _show_profile_review(callback: CallbackQuery, profile_id_text: str) ->
     await callback.answer()
 
 
-async def _show_profile_complaints(callback: CallbackQuery) -> None:
+async def _show_profile_complaints(
+    callback: CallbackQuery,
+    *,
+    offset: int = 0,
+) -> None:
     async with AsyncSessionLocal() as session:
+        total = await session.scalar(
+            select(func.count()).select_from(ProfileComplaint).where(
+                ProfileComplaint.status == "open"
+            )
+        )
+        total = total or 0
+        offset = min(
+            (max(0, offset) // PROFILE_QUEUE_PAGE_SIZE) * PROFILE_QUEUE_PAGE_SIZE,
+            max(0, ((total - 1) // PROFILE_QUEUE_PAGE_SIZE) * PROFILE_QUEUE_PAGE_SIZE),
+        )
         complaints = list((await session.scalars(
             select(ProfileComplaint)
             .where(ProfileComplaint.status == "open")
             .order_by(ProfileComplaint.created_at.asc(), ProfileComplaint.id.asc())
-            .limit(25)
+            .offset(offset)
+            .limit(PROFILE_QUEUE_PAGE_SIZE)
         )).all())
     if not complaints:
         await callback.message.edit_text(
@@ -1953,16 +2014,32 @@ async def _show_profile_complaints(callback: CallbackQuery) -> None:
         )
         await callback.answer()
         return
-    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+    rows = [
         [InlineKeyboardButton(
             text=f"⚠️ Жалоба #{complaint.id} · анкета #{complaint.profile_id}",
             callback_data=f"admin:profile_complaint:{complaint.id}",
             style=ButtonStyle.DANGER,
         )]
         for complaint in complaints
-    ] + [[InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")]])
+    ]
+    navigation = []
+    if offset:
+        navigation.append(InlineKeyboardButton(
+            text="⬅️",
+            callback_data=f"admin:profile_complaints:page:{offset - PROFILE_QUEUE_PAGE_SIZE}",
+        ))
+    if offset + len(complaints) < total:
+        navigation.append(InlineKeyboardButton(
+            text="➡️",
+            callback_data=f"admin:profile_complaints:page:{offset + PROFILE_QUEUE_PAGE_SIZE}",
+        ))
+    if navigation:
+        rows.append(navigation)
+    rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")])
+    keyboard = InlineKeyboardMarkup(inline_keyboard=rows)
     await callback.message.edit_text(
-        f"⚠️ <b>Открытые жалобы на анкеты</b>\nОжидают рассмотрения: <b>{len(complaints)}</b>",
+        f"⚠️ <b>Открытые жалобы на анкеты</b>\n"
+        f"Показано {offset + 1}–{offset + len(complaints)} из {total}.",
         reply_markup=keyboard,
     )
     await callback.answer()
