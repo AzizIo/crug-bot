@@ -171,6 +171,7 @@ def _coins_keyboard(
         [types.InlineKeyboardButton(text="◀️ Назад", callback_data="balance")],
     ])
 
+
 def _balance_keyboard() -> types.InlineKeyboardMarkup:
     return types.InlineKeyboardMarkup(inline_keyboard=[
         [
@@ -181,6 +182,7 @@ def _balance_keyboard() -> types.InlineKeyboardMarkup:
         [types.InlineKeyboardButton(text="💎 Premium · ×2 бонус", callback_data="premium")],
         [types.InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu")],
     ])
+
 
 async def _load_balance(telegram_id: int):
     async with AsyncSessionLocal() as session:
