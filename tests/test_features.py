@@ -28,3 +28,36 @@ def test_disabled_message_explains_available_features():
 
     assert "временно отключены" in message
     assert "просмотр и публикация кружков" in message
+
+
+
+@pytest.mark.asyncio
+async def test_feed_views_are_free_when_monetization_is_disabled(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.services.economy import charge_feed_view
+
+    monkeypatch.setenv("MONETIZATION_ENABLED", "false")
+    user = SimpleNamespace(balance=42)
+
+    assert await charge_feed_view(None, user, 123) == (0, 42)
+
+
+@pytest.mark.asyncio
+async def test_daily_rewards_are_rejected_when_monetization_is_disabled(monkeypatch):
+    from app.services.economy import daily_reward
+
+    monkeypatch.setenv("MONETIZATION_ENABLED", "false")
+
+    with pytest.raises(ValueError, match="временно отключены"):
+        await daily_reward(None, None)
+
+
+@pytest.mark.asyncio
+async def test_creator_earnings_are_rejected_when_monetization_is_disabled(monkeypatch):
+    from app.services.economy import credit_withdrawable_balance
+
+    monkeypatch.setenv("MONETIZATION_ENABLED", "false")
+
+    with pytest.raises(ValueError, match="Начисление заработка временно отключено"):
+        await credit_withdrawable_balance(None, None, 5, "reward", "test", "test-key")
