@@ -1999,11 +1999,12 @@ async def test_reactivation_targets_all_inactive_users_and_cannot_be_opted_out(
     assert second["delivered"] == 0
     assert len(bot.sent) == 2
 
-    # A fresh visit starts a new inactivity period; the next reminder may be
-    # delivered after seven days even when the previous reminder was recent.
+    # Fresh visits restart the inactivity clock for both recipients.
     async with pg_db.sessions.begin() as session:
         due_user = await session.get(User, due_id)
         due_user.last_activity_at = now + timedelta(minutes=30)
+        legacy_disabled = await session.get(User, legacy_disabled_id)
+        legacy_disabled.last_activity_at = now + timedelta(minutes=30)
         active_user = await session.get(User, active_id)
         active_user.last_activity_at = now + timedelta(hours=8, minutes=30)
 
@@ -2016,8 +2017,8 @@ async def test_reactivation_targets_all_inactive_users_and_cannot_be_opted_out(
         bot,
         now=now + timedelta(minutes=90),
     )
-    assert after_new_idle_period["delivered"] == 1
-    assert len(bot.sent) == 3
+    assert after_new_idle_period["delivered"] == 2
+    assert len(bot.sent) == 4
 
 
 @pytest.mark.asyncio
