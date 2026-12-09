@@ -946,8 +946,6 @@ async def submit_complaint(callback: types.CallbackQuery):
         reporter_name = user.full_name or f"User {user.id}"
         await session.commit()
 
-    await callback.message.edit_text("✅ Жалоба отправлена администраторам на рассмотрение.")
-    await callback.answer("Жалоба отправлена", show_alert=True)
     await notify_admins(
         callback.bot,
         "<b>⚠️ Новая жалоба на кружок</b>\n"
@@ -958,3 +956,5 @@ async def submit_complaint(callback: types.CallbackQuery):
         button_text="⚠️ Открыть жалобы на кружки",
         callback_data="admin:complaints",
     )
+    await callback.message.edit_text("✅ Жалоба отправлена администраторам на рассмотрение.")
+    await callback.answer("Жалоба отправлена", show_alert=True)
