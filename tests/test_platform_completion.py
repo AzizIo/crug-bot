@@ -198,3 +198,17 @@ def test_reactivation_test_sender_uses_the_same_reminder_message():
     assert bot.send_message.await_args.args[0] == 123
     assert "Давно не виделись" in bot.send_message.await_args.args[1]
     assert bot.send_message.await_args.kwargs["reply_markup"] is not None
+
+
+def test_admin_circle_anonymity_migration_follows_user_anonymity():
+    from pathlib import Path
+
+    migration = (
+        Path(__file__).parents[1]
+        / "migrations"
+        / "versions"
+        / "0018_anonymous_admin_circles.py"
+    ).read_text(encoding="utf-8")
+    assert 'revision = "0018_anonymous_admin_circles"' in migration
+    assert 'down_revision = "0017_user_anonymity"' in migration
+    assert '"is_anonymous"' in migration
