@@ -30,8 +30,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("code"),
     )
-    op.create_index("ix_coin_checks_code", "coin_checks", ["code"], unique=True)
-
     op.create_table(
         "coin_check_redemptions",
         sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
@@ -52,5 +50,4 @@ def downgrade() -> None:
     op.drop_index("ix_coin_check_redemptions_user_id", table_name="coin_check_redemptions")
     op.drop_index("ix_coin_check_redemptions_coin_check_id", table_name="coin_check_redemptions")
     op.drop_table("coin_check_redemptions")
-    op.drop_index("ix_coin_checks_code", table_name="coin_checks")
     op.drop_table("coin_checks")
