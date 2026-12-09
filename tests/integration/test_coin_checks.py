@@ -24,6 +24,7 @@ async def test_coin_check_awards_once_per_user_and_stops_at_activation_limit(pg_
         session.add(check)
         await session.flush()
         check_id = check.id
+    pg_db.track_coin_check(check_id)
 
     async with pg_db.sessions.begin() as session:
         user = await session.get(User, first_user_id)
@@ -51,7 +52,7 @@ async def test_coin_check_awards_once_per_user_and_stops_at_activation_limit(pg_
             select(CoinCheckRedemption).where(CoinCheckRedemption.coin_check_id == check_id)
         )).all()
         ledger = (await session.scalars(
-            select(Transaction).where(Transaction.type == "coin_check")
+            select(Transaction).where(Transaction.idempotency_key.like(f"coin-check:{check_id}:%"))
         )).all()
 
     assert first_user.balance == 5
