@@ -30,6 +30,7 @@ from app.models import (
     ViewRecord,
 )
 from app.models.complaint import Complaint
+from app.models.profile_support import ProfileComplaint
 from app.services.marketplace import (
     available_author_circles_page,
     claim_next_creator_profile,
@@ -1627,3 +1628,106 @@ async def test_expired_first_purchase_campaign_does_not_grant_bonus(pg_db):
         )
     assert user.balance == 0
     assert grant_count == 0
+
+
+@pytest.mark.asyncio
+async def test_admin_profile_review_and_complaint_queues_are_paginated(
+    pg_db,
+    monkeypatch,
+):
+    admin_id = 900000002
+    monkeypatch.setenv("ADMIN_IDS", str(admin_id))
+    monkeypatch.setattr(admin_handlers, "AsyncSessionLocal", pg_db.sessions)
+
+    profile_owner_ids = [await pg_db.create_user() for _ in range(26)]
+    profile_ids = []
+    async with pg_db.sessions.begin() as session:
+        for index, owner_id in enumerate(profile_owner_ids):
+            profile = CreatorProfile(
+                user_id=owner_id,
+                nickname=f"Pending {index:02d}",
+                description="",
+                moderation_status="pending",
+                submitted_at=datetime.now(timezone.utc) + timedelta(seconds=index),
+            )
+            session.add(profile)
+            await session.flush()
+            profile_ids.append(profile.id)
+
+    complaint_profile_id = profile_ids[0]
+    complainer_ids = [await pg_db.create_user() for _ in range(26)]
+    async with pg_db.sessions.begin() as session:
+        session.add_all([
+            ProfileComplaint(
+                complainer_id=user_id,
+                profile_id=complaint_profile_id,
+                reason="spam",
+                status="open",
+            )
+            for user_id in complainer_ids
+        ])
+
+    def callback(callback_data):
+        return SimpleNamespace(
+            data=callback_data,
+            from_user=SimpleNamespace(id=admin_id),
+            message=SimpleNamespace(edit_text=AsyncMock()),
+            answer=AsyncMock(),
+        )
+
+    first_profiles_page = callback("admin:profile_queue")
+    await admin_handlers.admin_callbacks(first_profiles_page, None)
+    first_profiles_text = first_profiles_page.message.edit_text.await_args.args[0]
+    first_profiles_keyboard = first_profiles_page.message.edit_text.await_args.kwargs[
+        "reply_markup"
+    ]
+    first_profiles_callbacks = [
+        button.callback_data
+        for row in first_profiles_keyboard.inline_keyboard
+        for button in row
+    ]
+    assert "Показано 1–25 из 26." in first_profiles_text
+    assert "admin:profile_queue:page:25" in first_profiles_callbacks
+
+    last_profiles_page = callback("admin:profile_queue:page:25")
+    await admin_handlers.admin_callbacks(last_profiles_page, None)
+    last_profiles_text = last_profiles_page.message.edit_text.await_args.args[0]
+    last_profiles_keyboard = last_profiles_page.message.edit_text.await_args.kwargs[
+        "reply_markup"
+    ]
+    last_profiles_callbacks = [
+        button.callback_data
+        for row in last_profiles_keyboard.inline_keyboard
+        for button in row
+    ]
+    assert "Показано 26–26 из 26." in last_profiles_text
+    assert f"admin:profile_review:{profile_ids[-1]}" in last_profiles_callbacks
+    assert "admin:profile_queue:page:0" in last_profiles_callbacks
+
+    first_complaints_page = callback("admin:profile_complaints")
+    await admin_handlers.admin_callbacks(first_complaints_page, None)
+    first_complaints_text = first_complaints_page.message.edit_text.await_args.args[0]
+    first_complaints_keyboard = first_complaints_page.message.edit_text.await_args.kwargs[
+        "reply_markup"
+    ]
+    first_complaints_callbacks = [
+        button.callback_data
+        for row in first_complaints_keyboard.inline_keyboard
+        for button in row
+    ]
+    assert "Показано 1–25 из 26." in first_complaints_text
+    assert "admin:profile_complaints:page:25" in first_complaints_callbacks
+
+    last_complaints_page = callback("admin:profile_complaints:page:25")
+    await admin_handlers.admin_callbacks(last_complaints_page, None)
+    last_complaints_text = last_complaints_page.message.edit_text.await_args.args[0]
+    last_complaints_keyboard = last_complaints_page.message.edit_text.await_args.kwargs[
+        "reply_markup"
+    ]
+    last_complaints_callbacks = [
+        button.callback_data
+        for row in last_complaints_keyboard.inline_keyboard
+        for button in row
+    ]
+    assert "Показано 26–26 из 26." in last_complaints_text
+    assert "admin:profile_complaints:page:0" in last_complaints_callbacks
