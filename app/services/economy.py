@@ -8,7 +8,6 @@ from app.models.payment import Payment
 from app.models.premium import PremiumSubscription
 from app.models.promotion import FirstPurchaseBonusGrant, FirstPurchaseCampaign
 from app.models.transaction import Transaction
-from app.features import monetization_enabled
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.models.videocircle_purchase import VideoCirclePurchase
@@ -154,8 +153,6 @@ async def credit_withdrawable_balance(
     idempotency_key: str,
 ) -> Transaction:
     """Credit creator earnings that cannot be spent as Circles Coin."""
-    if not monetization_enabled():
-        raise ValueError("Начисление заработка временно отключено.")
     if not isinstance(amount, int) or isinstance(amount, bool) or amount < 0:
         raise ValueError("Сумма вывода должна быть неотрицательным целым числом")
     if not idempotency_key:
@@ -208,8 +205,6 @@ async def charge_feed_view(
     user: User,
     videocircle_id: int,
 ) -> tuple[int, int]:
-    if not monetization_enabled():
-        return 0, user.balance
     cost = configured_feed_view_cost()
     if cost:
         balance_before = user.balance
@@ -704,8 +699,6 @@ def _require_refund_reconciliation_delay(payment: Payment, now: datetime) -> Non
 
 
 async def daily_reward(session: AsyncSession, user: User) -> tuple[int, int]:
-    if not monetization_enabled():
-        raise ValueError("Ежедневные бонусы временно отключены.")
     now = datetime.now(timezone.utc)
     result = await session.execute(
         update(User)
