@@ -294,11 +294,11 @@ async def _show_coins_menu(callback: types.CallbackQuery) -> None:
         coin_pack_amounts = await get_coin_pack_amounts(session)
     promotion = await _first_coin_purchase_offer(callback.from_user.id)
     await callback.message.edit_text(
-        "<b>⭐ МАГАЗИН CC</b>\\n"
-        "Выбери пакет или введи своё количество. Оплата — Telegram Stars.\\n"
-        "Базовый курс: 2 ⭐ = 1 CC. В пакетах побольше есть скидка.\\n"
-        "1 CC = 1 просмотр. Premium — безлимит.\\n\\n"
-        + (f"{promotion}\\n\\n" if promotion else ""),
+        "<b>⭐ МАГАЗИН CC</b>\n"
+        "Выбери пакет или введи своё количество. Оплата — Telegram Stars.\n"
+        "Базовый курс: 2 ⭐ = 1 CC. В пакетах побольше есть скидка.\n"
+        "1 CC = 1 просмотр. Premium — безлимит.\n\n"
+        + (f"{promotion}\n\n" if promotion else ""),
         reply_markup=_coins_keyboard(prices, coin_pack_amounts),
     )
 
@@ -307,6 +307,7 @@ async def _show_coins_menu(callback: types.CallbackQuery) -> None:
 async def coins_menu(callback: types.CallbackQuery):
     await _show_coins_menu(callback)
     await callback.answer()
+
 
 async def _first_coin_purchase_offer(telegram_id: int) -> str | None:
     now = datetime.now(timezone.utc)
