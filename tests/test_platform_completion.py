@@ -125,3 +125,17 @@ def test_reactivation_migration_is_chained_after_full_author_bundle():
     assert "last_activity_at" in migration
     assert "disable_reactivation" in migration
     assert "ix_users_reactivation_candidates" in migration
+
+
+def test_reactivation_reminders_migration_enables_every_existing_user():
+    from pathlib import Path
+
+    migration = (
+        Path(__file__).parents[1]
+        / "migrations"
+        / "versions"
+        / "0016_reactivation_always_enabled.py"
+    ).read_text(encoding="utf-8")
+    assert 'revision = "0016_reactivation_always_enabled"' in migration
+    assert 'down_revision = "0015_user_reactivation"' in migration
+    assert "UPDATE users SET disable_reactivation = false" in migration

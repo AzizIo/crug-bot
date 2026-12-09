@@ -12,6 +12,7 @@ from app.models.author_bundle import AuthorBundle
 from app.models.creator_profile import CreatorProfile
 from app.models.user import User
 from app.models.videocircle import VideoCircle
+from app.services.admin_notifications import notify_admins
 from app.services.marketplace import (
     author_earnings,
     claim_next_creator_profile,
@@ -23,6 +24,26 @@ from app.services.marketplace import (
     validate_nickname,
 )
 router = Router(name="profiles")
+
+
+async def _notify_profile_submission(
+    bot,
+    *,
+    profile_id: int,
+    author_name: str,
+    changed_field: str,
+) -> None:
+    await notify_admins(
+        bot,
+        "<b>🆕 Анкета отправлена на модерацию</b>\n"
+        f"Анкета #{profile_id}\n"
+        f"Автор: {escape(author_name)}\n"
+        f"Изменение: {escape(changed_field)}",
+        button_text="👤 Открыть очередь анкет",
+        callback_data="admin:profile_queue",
+    )
+
+
 OWN_PROFILE_BUTTON_LABELS = {
     "👤 Мой профиль",
     "Мой профиль",
@@ -168,7 +189,15 @@ async def edit_nickname(message: types.Message, state: FSMContext):
             return
         profile = await get_or_create_profile(session, user)
         await submit_profile_for_moderation(session, profile, nickname=value)
+        profile_id = profile.id
+        author_name = user.full_name or f"User {user.id}"
         await session.commit()
+    await _notify_profile_submission(
+        message.bot,
+        profile_id=profile_id,
+        author_name=author_name,
+        changed_field="Никнейм",
+    )
     await state.clear()
     await message.answer("Никнейм отправлен на модерацию.")
 
@@ -187,7 +216,15 @@ async def edit_description(message: types.Message, state: FSMContext):
             return
         profile = await get_or_create_profile(session, user)
         await submit_profile_for_moderation(session, profile, description=value)
+        profile_id = profile.id
+        author_name = user.full_name or f"User {user.id}"
         await session.commit()
+    await _notify_profile_submission(
+        message.bot,
+        profile_id=profile_id,
+        author_name=author_name,
+        changed_field="Описание",
+    )
     await state.clear()
     await message.answer("Описание отправлено на модерацию.")
 
@@ -205,7 +242,15 @@ async def edit_photo(message: types.Message, state: FSMContext):
             profile,
             photo_file_id=message.photo[-1].file_id,
         )
+        profile_id = profile.id
+        author_name = user.full_name or f"User {user.id}"
         await session.commit()
+    await _notify_profile_submission(
+        message.bot,
+        profile_id=profile_id,
+        author_name=author_name,
+        changed_field="Фотография",
+    )
     await state.clear()
     await message.answer("Фотография отправлена на модерацию.")
 
@@ -427,11 +472,24 @@ async def complain_profile(callback: types.CallbackQuery):
                 reason="other",
             )
             .on_conflict_do_nothing(constraint="uq_profile_complaint_by_user")
+            .returning(ProfileComplaint.id)
         )
-        if not result.rowcount:
+        complaint_id = result.scalar_one_or_none()
+        if complaint_id is None:
             await callback.answer("Вы уже отправили жалобу на эту анкету", show_alert=True)
             return
+        profile_nickname = profile.nickname
+        reporter_name = complainer.full_name or f"User {complainer.id}"
         await session.commit()
+    await notify_admins(
+        callback.bot,
+        "<b>⚠️ Новая жалоба на анкету</b>\n"
+        f"Жалоба #{complaint_id} · анкета #{profile_id}\n"
+        f"Анкета: <b>{escape(profile_nickname)}</b>\n"
+        f"Отправитель: {escape(reporter_name)}",
+        button_text="⚠️ Открыть жалобы на анкеты",
+        callback_data="admin:profile_complaints",
+    )
     await callback.answer("Жалоба отправлена", show_alert=True)
 
 
