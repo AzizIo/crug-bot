@@ -453,6 +453,7 @@ async def _render_feed(
         charge_amount = 0
         rating = 0
         allow_contact = False
+        public_author_id = None
         insufficient_balance: int | None = None
         if not has_access:
             try:
@@ -482,10 +483,17 @@ async def _render_feed(
             author = await session.scalar(
                 select(User).where(User.id == circle.author_id)
             )
+            author_is_public = bool(
+                author
+                and not getattr(circle, "is_anonymous", False)
+                and not getattr(author, "is_anonymous", False)
+                and not _is_admin_telegram_user(getattr(author, "telegram_id", None))
+            )
+            public_author_id = circle.author_id if author_is_public else None
             allow_contact = bool(
-                author_profile
+                author_is_public
+                and author_profile
                 and author_profile.allow_contact_purchase
-                and author
                 and author.username
             )
 
@@ -531,7 +539,7 @@ async def _render_feed(
         mode=mode,
         state=state,
         rating=rating,
-        author_id=circle.author_id,
+        author_id=public_author_id,
         allow_contact=allow_contact,
         charge_amount=charge_amount,
         balance_after=user.balance,
@@ -651,10 +659,17 @@ async def open_feed_circle(
                 select(CreatorProfile).where(CreatorProfile.user_id == circle.author_id)
             )
             author = await session.scalar(select(User).where(User.id == circle.author_id))
+            author_is_public = bool(
+                author
+                and not getattr(circle, "is_anonymous", False)
+                and not getattr(author, "is_anonymous", False)
+                and not _is_admin_telegram_user(getattr(author, "telegram_id", None))
+            )
+            public_author_id = circle.author_id if author_is_public else None
             allow_contact = bool(
-                author_profile
+                author_is_public
+                and author_profile
                 and author_profile.allow_contact_purchase
-                and author
                 and author.username
             )
             await session.commit()
@@ -680,7 +695,7 @@ async def open_feed_circle(
         mode=mode,
         state=state,
         rating=rating or 0,
-        author_id=circle.author_id,
+        author_id=public_author_id,
         allow_contact=allow_contact,
         charge_amount=charge_amount,
         balance_after=user.balance,

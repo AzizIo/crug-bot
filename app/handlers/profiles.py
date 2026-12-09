@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import os
 from html import escape
 
 from aiogram import F, Router, types
@@ -24,6 +25,13 @@ from app.services.marketplace import (
     validate_nickname,
 )
 router = Router(name="profiles")
+
+
+def _is_admin_user(telegram_id: int) -> bool:
+    raw = os.getenv("ADMIN_IDS", "")
+    return telegram_id in {
+        int(item.strip()) for item in raw.split(",") if item.strip().isdigit()
+    }
 
 
 async def _notify_profile_submission(
@@ -135,7 +143,13 @@ async def show_public_profile(callback: types.CallbackQuery):
             await callback.answer("Автор не найден", show_alert=True)
             return
         profile = await get_or_create_profile(session, user)
-        if not profile_is_public(profile) or profile.is_hidden or user.is_blocked:
+        if (
+            getattr(user, "is_anonymous", False)
+            or _is_admin_user(user.telegram_id)
+            or not profile_is_public(profile)
+            or profile.is_hidden
+            or user.is_blocked
+        ):
             await callback.answer("Профиль ещё не одобрен", show_alert=True)
             return
         bundle_count = await session.scalar(
@@ -153,7 +167,7 @@ async def show_public_profile(callback: types.CallbackQuery):
             text=f"🎁 Авторские наборы · {bundle_count}",
             callback_data=f"author_bundle:public:{author_id}:0",
         )])
-    if profile.allow_contact_purchase and user.username:
+    if profile.allow_contact_purchase and user.username and not getattr(user, "is_anonymous", False) and not _is_admin_user(user.telegram_id):
         rows.append([types.InlineKeyboardButton(text="🔓 Открыть контакт", callback_data=f"contact_buy:{author_id}")])
     rows.append([types.InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu")])
     await callback.message.answer(text, reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows))
@@ -264,18 +278,25 @@ async def privacy(callback: types.CallbackQuery):
             return
         profile = await get_or_create_profile(session, user)
         await session.commit()
-    text, keyboard = _privacy_content(profile)
+    text, keyboard = _privacy_content(profile, user)
     await callback.message.edit_text(text, reply_markup=keyboard)
     await callback.answer()
 
 
-def _privacy_content(profile: CreatorProfile) -> tuple[str, types.InlineKeyboardMarkup]:
+def _privacy_content(profile: CreatorProfile, user: User) -> tuple[str, types.InlineKeyboardMarkup]:
     text = (
         "<b>Настройки приватности</b>\n\n"
-        "Переключатель платного открытия username: "
-        + ("<b>Включён</b>" if profile.allow_contact_purchase else "<b>Выключен</b>")
+        "Анонимность в ленте: "
+        + ("<b>включена</b>" if getattr(user, "is_anonymous", False) else "<b>выключена</b>")
+        + "\nTelegram-имя и @username не показываются другим пользователям, "
+        "если анонимность включена.\n\n"
+        "Платное открытие username: "
+        + ("<b>включено</b>" if profile.allow_contact_purchase else "<b>выключено</b>")
     )
     rows = [[types.InlineKeyboardButton(
+        text="🙈 Выключить анонимность" if getattr(user, "is_anonymous", False) else "🕶 Включить анонимность",
+        callback_data="privacy_anonymous_toggle",
+    )], [types.InlineKeyboardButton(
         text="Отключить" if profile.allow_contact_purchase else "Включить",
         callback_data="privacy_contact_toggle",
     )], [types.InlineKeyboardButton(text="◀️ Назад", callback_data="profile")]]
@@ -290,14 +311,38 @@ async def privacy_toggle(callback: types.CallbackQuery):
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
         profile = await get_or_create_profile(session, user)
+        if getattr(user, "is_anonymous", False) and not profile.allow_contact_purchase:
+            await callback.answer(
+                "Сначала выключите анонимность, чтобы разрешить открытие контакта.",
+                show_alert=True,
+            )
+            return
         profile.allow_contact_purchase = not profile.allow_contact_purchase
         enabled = profile.allow_contact_purchase
         await session.commit()
-    text, keyboard = _privacy_content(profile)
+    text, keyboard = _privacy_content(profile, user)
     await callback.message.edit_text(text, reply_markup=keyboard)
     await callback.answer(
         "Согласие сохранено" if enabled else "Платное раскрытие отключено"
     )
+
+
+@router.callback_query(F.data == "privacy_anonymous_toggle")
+async def privacy_anonymous_toggle(callback: types.CallbackQuery):
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        if not user:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+        profile = await get_or_create_profile(session, user)
+        user.is_anonymous = not getattr(user, "is_anonymous", False)
+        if getattr(user, "is_anonymous", False):
+            profile.allow_contact_purchase = False
+        enabled = getattr(user, "is_anonymous", False)
+        await session.commit()
+    text, keyboard = _privacy_content(profile, user)
+    await callback.message.edit_text(text, reply_markup=keyboard)
+    await callback.answer("Анонимность включена" if enabled else "Анонимность выключена")
 
 
 @router.callback_query(F.data == "profile_mycircles")
@@ -498,6 +543,10 @@ async def buy_contact(callback: types.CallbackQuery):
     author_id = int(callback.data.rsplit(":", 1)[1])
     async with AsyncSessionLocal() as session:
         buyer = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        target = await session.scalar(select(User).where(User.id == author_id))
+        if not target or getattr(target, "is_anonymous", False) or _is_admin_user(target.telegram_id):
+            await callback.answer("Автор скрыл Telegram-контакт", show_alert=True)
+            return
         try:
             purchase, username, created = await purchase_contact(session, buyer, author_id)
             await session.commit()
