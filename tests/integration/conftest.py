@@ -14,6 +14,8 @@ from app.models import (
     User,
     VideoCircle,
     ViewRecord,
+    CoinCheck,
+    CoinCheckRedemption,
 )
 from app.models.complaint import Complaint
 
@@ -30,16 +32,17 @@ async def pg_db():
     try:
         async with engine.connect() as connection:
             revision = await connection.scalar(text("SELECT version_num FROM alembic_version"))
-        if revision != "0021_creator_withdrawals":
+        if revision != "0022_coin_checks":
             pytest.fail(
                 "PostgreSQL integration database must be migrated to "
-                 "0021_creator_withdrawals; current revision: "
+                 "0022_coin_checks; current revision: "
                 f"{revision!r}"
             )
 
         user_ids = []
         circle_ids = []
         category_ids = []
+        coin_check_ids = []
         telegram_id_counter = itertools.count()
 
         async def create_user(**overrides):
@@ -140,6 +143,9 @@ async def pg_db():
                         ContentCategory.id.in_(category_ids)
                     )
                     )
+                if coin_check_ids:
+                    await session.execute(delete(CoinCheckRedemption).where(CoinCheckRedemption.coin_check_id.in_(coin_check_ids)))
+                    await session.execute(delete(CoinCheck).where(CoinCheck.id.in_(coin_check_ids)))
                 if user_ids:
                     await session.execute(delete(User).where(User.id.in_(user_ids)))
         await engine.dispose()
