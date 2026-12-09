@@ -332,13 +332,15 @@ async def purchase_contact(session: AsyncSession, buyer: User, author_id: int) -
 async def author_earnings(session: AsyncSession, author_id: int) -> dict:
     from app.models.author_bundle import AuthorBundlePurchase
 
-    earned = await session.scalar(select(func.coalesce(func.sum(Transaction.amount), 0)).where(Transaction.user_id == author_id, Transaction.amount > 0, Transaction.type.in_(("circle_sale", "collection_sale", "author_bundle_sale", "contact_sale"))))
+    earned = await session.scalar(select(func.coalesce(func.sum(Transaction.amount), 0)).where(Transaction.user_id == author_id, Transaction.amount > 0, Transaction.type.in_(("withdrawable_circle_feed_reward", "withdrawable_bundle_sale"))))
+    author = await session.get(User, author_id)
     circle_sales = await session.scalar(select(func.count()).select_from(VideoCirclePurchase).where(VideoCirclePurchase.author_id == author_id))
     collection_sales = await session.scalar(select(func.count()).select_from(CreatorCollectionPurchase).where(CreatorCollectionPurchase.author_id == author_id))
     bundle_sales = await session.scalar(select(func.count()).select_from(AuthorBundlePurchase).where(AuthorBundlePurchase.author_id == author_id))
     contact_sales = await session.scalar(select(func.count()).select_from(CreatorContactPurchase).where(CreatorContactPurchase.author_id == author_id))
     return {
         "earned": earned or 0,
+        "withdrawable_balance": author.withdrawable_balance if author else 0,
         "circle_sales": circle_sales or 0,
         "bundle_sales": (collection_sales or 0) + (bundle_sales or 0),
         "contact_sales": contact_sales or 0,
