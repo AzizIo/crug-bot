@@ -14,8 +14,10 @@ from app.models.creator_profile import CreatorProfile
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.services.admin_notifications import notify_admins
+from app.services.economy import configured_creator_circle_reward
 from app.services.marketplace import (
     author_earnings,
+    platform_commission_percent,
     claim_next_creator_profile,
     get_or_create_profile,
     purchase_contact,
@@ -118,10 +120,15 @@ async def public_profile_text(profile: CreatorProfile, user: User, own: bool = F
     parts.append(f"🎬 Опубликовано: <b>{count or 0}</b>")
     parts.append(f"🎁 Доступных наборов: <b>{bundle_count or 0}</b>")
     if own:
+        parts.append(f"👀 Уникальных просмотров: <b>{stats['circle_views']}</b>")
         parts.append(f"💸 Доступно к выводу: <b>{stats['withdrawable_balance']}</b> VC")
-        parts.append(f"📈 Всего заработано: <b>{stats['earned']}</b> VC")
+        parts.append(f"📈 Всего начислено: <b>{stats['earned']}</b> VC")
         parts.append(f"📦 Продаж наборов: <b>{stats['bundle_sales']}</b>")
-        parts.append(f"🔓 Контактов открыто: <b>{stats['contact_sales']}</b>")
+        parts.append(f"🔓 Открытий контакта: <b>{stats['contact_sales']}</b>")
+        parts.append(
+            f"💡 За одобренный кружок начисляется {configured_creator_circle_reward()} VC; "
+            "уникальный просмотр приносит 1 CC на основной баланс."
+        )
         if profile.moderation_status == "pending":
             parts.append("⏳ Изменения профиля отправлены на модерацию.")
         elif profile.moderation_status in {"draft", "rejected"}:
@@ -602,23 +609,27 @@ async def buy_contact(callback: types.CallbackQuery):
 
 
 CREATOR_INTRO_TEXT = (
-    "<b>Хотите зарабатывать в OnlyКружки?</b>\n\n"
-    "1. 👤 <b>Настройте свой профиль красиво и привлекательно!</b>\n"
-    "   — Поставьте справедливую цену на наборы.\n"
-    "   — Выберите красивую фотографию.\n"
-    "   — Напишите привлекательное описание.\n\n"
-    "2. 🔞 <b>Загружайте интересные кружки</b>, чтобы привлекать аудиторию. "
-    "За каждый одобренный кружок, попавший в ленту, начисляется награда.\n\n"
-    "3. ❓ <b>Как это работает?</b>\n"
-    "Пользователи увидят ваши опубликованные кружки и смогут открыть ваш профиль "
-    "и приобрести набор. Процент с продажи набора поступает в отдельную валюту "
-    "для вывода — её нельзя потратить на покупки внутри бота.\n\n"
-    "4. ⚠️ <b>Запрещено:</b> ссылки, контент с несовершеннолетними, "
-    "насилие, незаконный контент и любые материалы, нарушающие правила платформы. "
+    "<b>Станьте автором OnlyКружки и зарабатывайте на своих кружках</b>\n\n"
+    "<b>Как работает доход:</b>\n"
+    f"• За каждый одобренный и опубликованный кружок — "
+    f"<b>{configured_creator_circle_reward()} VC</b> на вывод.\n"
+    "• За каждый уникальный просмотр вашего кружка — <b>1 CC</b> "
+    "на основной баланс, которым можно пользоваться внутри бота.\n"
+    f"• С продажи полной коллекции вы получаете "
+    f"<b>{100 - platform_commission_percent()}%</b> цены в VC для вывода. "
+    "Новые одобренные кружки автоматически добавляются в коллекцию.\n"
+    "• Можно дополнительно включить платное открытие Telegram username — "
+    "ваша доля поступит в CC.\n\n"
+    "<b>Как начать:</b> заполните профиль, установите справедливую цену на наборы "
+    "и отправьте его на модерацию, а затем регулярно загружайте новые кружки. "
+    "Чем больше интересного контента, "
+    "тем больше возможностей получить просмотры и продажи.\n\n"
+    "<b>Вывод заработка:</b> подайте заявку в профиле. Доступны Telegram Stars ⭐ "
+    "и TON 💎. Администратор проверит заявку и проведёт выплату вручную. "
+    "VC предназначены для вывода, а CC остаются внутренней валютой бота.\n\n"
+    "<b>Правила:</b> ссылки, контент с несовершеннолетними, насилие, незаконный "
+    "контент и любые материалы, нарушающие правила платформы, запрещены. "
     "Публикации и анкеты проходят модерацию.\n\n"
-    "5. 💸 <b>Способы вывода:</b> криптовалюта 💰, Telegram Stars ⭐, "
-    "перевод на карту 💳. Условия и обработку вывода уточняйте "
-    "в <a href=\"https://t.me/vivod_krug\">@vivod_krug</a>.\n\n"
     "<b>Важно:</b> создавать анкету автора и публиковать взрослый контент "
     "можно только с 18 лет. Отправляя анкету, вы подтверждаете свой возраст "
     "и согласие с правилами.\n\n"

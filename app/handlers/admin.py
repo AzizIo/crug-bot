@@ -614,8 +614,8 @@ async def test_reactivation(message: Message) -> None:
     await message.answer(
         "✅ Тестовое напоминание отправлено отдельным сообщением.\n"
         f"Автоматическая отправка: {'включена' if config.enabled else 'ВЫКЛЮЧЕНА в .env'}.\n"
-        f"Первое напоминание: через {config.inactive_days} дней без активности; "
-        f"повтор: через {config.repeat_days} дней."
+        f"Первое напоминание: после {config.inactive_hours} ч без активности; "
+        f"повтор: каждые {config.repeat_hours} ч."
     )
 
 

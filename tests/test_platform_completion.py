@@ -75,26 +75,29 @@ def test_reactivation_configuration_has_safe_defaults_and_valid_overrides(monkey
         "REACTIVATION_ENABLED",
         "REACTIVATION_INACTIVE_DAYS",
         "REACTIVATION_REPEAT_DAYS",
+        "REACTIVATION_INACTIVE_HOURS",
+        "REACTIVATION_REPEAT_HOURS",
         "REACTIVATION_CHECK_INTERVAL_SECONDS",
         "REACTIVATION_BATCH_SIZE",
     ):
         monkeypatch.delenv(key, raising=False)
 
-    assert get_reactivation_config().enabled is True
-    assert get_reactivation_config().inactive_days == 7
-    assert get_reactivation_config().repeat_days == 30
-    assert get_reactivation_config().interval_seconds == 3600
-    assert get_reactivation_config().batch_size == 100
+    config = get_reactivation_config()
+    assert config.enabled is True
+    assert config.inactive_hours == 1
+    assert config.repeat_hours == 1
+    assert config.interval_seconds == 3600
+    assert config.batch_size == 100
 
     monkeypatch.setenv("REACTIVATION_ENABLED", "false")
-    monkeypatch.setenv("REACTIVATION_INACTIVE_DAYS", "14")
-    monkeypatch.setenv("REACTIVATION_REPEAT_DAYS", "45")
+    monkeypatch.setenv("REACTIVATION_INACTIVE_HOURS", "14")
+    monkeypatch.setenv("REACTIVATION_REPEAT_HOURS", "45")
     monkeypatch.setenv("REACTIVATION_CHECK_INTERVAL_SECONDS", "600")
     monkeypatch.setenv("REACTIVATION_BATCH_SIZE", "250")
     config = get_reactivation_config()
     assert config.enabled is False
-    assert config.inactive_days == 14
-    assert config.repeat_days == 45
+    assert config.inactive_hours == 14
+    assert config.repeat_hours == 45
     assert config.interval_seconds == 600
     assert config.batch_size == 250
 
@@ -102,11 +105,11 @@ def test_reactivation_configuration_has_safe_defaults_and_valid_overrides(monkey
 def test_reactivation_configuration_rejects_invalid_values(monkeypatch):
     from app.services.reactivation import get_reactivation_config
 
-    monkeypatch.setenv("REACTIVATION_INACTIVE_DAYS", "0")
+    monkeypatch.setenv("REACTIVATION_INACTIVE_HOURS", "0")
     try:
         get_reactivation_config()
     except ValueError as exc:
-        assert "REACTIVATION_INACTIVE_DAYS" in str(exc)
+        assert "REACTIVATION_INACTIVE_HOURS" in str(exc)
     else:
         raise AssertionError("Invalid reactivation inactivity window was accepted")
 
@@ -196,8 +199,11 @@ def test_reactivation_test_sender_uses_the_same_reminder_message():
 
     bot.send_message.assert_awaited_once()
     assert bot.send_message.await_args.args[0] == 123
-    assert "Давно не виделись" in bot.send_message.await_args.args[1]
-    assert bot.send_message.await_args.kwargs["reply_markup"] is not None
+    assert bot.send_message.await_args.args[1] == "Кружки ждут тебя 😘"
+    keyboard = bot.send_message.await_args.kwargs["reply_markup"]
+    button = keyboard.inline_keyboard[0][0]
+    assert button.text == "🎬 Смотреть кружки"
+    assert button.callback_data == "feed:new"
 
 
 def test_admin_circle_anonymity_migration_follows_user_anonymity():
@@ -226,10 +232,16 @@ def test_creator_onboarding_uses_one_complete_moderation_submission():
     assert "creator:onboarding:agree" in callbacks
     assert "только с 18 лет" in CREATOR_INTRO_TEXT
     assert "несовершеннолетними" in CREATOR_INTRO_TEXT
-    assert "криптовалюта" in CREATOR_INTRO_TEXT
     assert "Telegram Stars" in CREATOR_INTRO_TEXT
-    assert "перевод на карту" in CREATOR_INTRO_TEXT
-    assert "@vivod_krug" in CREATOR_INTRO_TEXT
+    assert "TON" in CREATOR_INTRO_TEXT
+    assert "вручную" in CREATOR_INTRO_TEXT
+    assert "уникальный просмотр" in CREATOR_INTRO_TEXT
+    assert "VC" in CREATOR_INTRO_TEXT
+    assert "CC" in CREATOR_INTRO_TEXT
+    assert "перевод на карту" not in CREATOR_INTRO_TEXT
+    assert "@vivod_krug" not in CREATOR_INTRO_TEXT
+    assert "@vivid_crug" not in CREATOR_INTRO_TEXT
+    assert "t.me/" not in CREATOR_INTRO_TEXT
 
 
 def test_withdrawable_balance_migration_follows_anonymity_migration():
