@@ -30,7 +30,7 @@ def test_coin_and_premium_menus_show_configured_star_prices():
     ]
 
     assert "1 000 CC · 23 ⭐" in coin_labels
-    assert "5 500 CC · 500 ⭐" in coin_labels
+    assert "🔥 Популярное: 5 500 CC · 500 ⭐" in coin_labels
     assert "12 000 CC · 1 000 ⭐" in coin_labels
     assert "💎  1 месяц · 45 ⭐" in premium_labels
     assert "💎  1 год · 67 ⭐  ·  ВЫГОДНЕЕ" in premium_labels
