@@ -517,6 +517,8 @@ async def test_public_bundle_catalog_and_profile_use_bounded_pages(
     async with pg_db.sessions() as session:
         viewer = await session.get(User, viewer_id)
         viewer_telegram_id = viewer.telegram_id
+        author = await session.get(User, author_id)
+        author_telegram_id = author.telegram_id
     monkeypatch.setattr(profile_handlers, "AsyncSessionLocal", pg_db.sessions)
     monkeypatch.setattr(bundle_handlers, "AsyncSessionLocal", pg_db.sessions)
 
@@ -530,6 +532,22 @@ async def test_public_bundle_catalog_and_profile_use_bounded_pages(
             ),
             answer=AsyncMock(),
         )
+
+    owner_message = SimpleNamespace(answer=AsyncMock())
+    await bundle_handlers._show_owned_bundles(owner_message, author_telegram_id, page=20)
+    owner_text = owner_message.answer.await_args.args[0]
+    owner_keyboard = owner_message.answer.await_args.kwargs["reply_markup"]
+    owner_callbacks = [
+        button.callback_data
+        for row in owner_keyboard.inline_keyboard
+        for button in row
+    ]
+    assert "Показано 21–23 из 23." in owner_text
+    assert sum(
+        item.startswith("author_bundle:manage:")
+        for item in owner_callbacks
+    ) == 3
+    assert "author_bundle:list-page:0" in owner_callbacks
 
     profile_callback = callback(f"profile_author:{author_id}")
     await profile_handlers.show_public_profile(profile_callback)

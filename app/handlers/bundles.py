@@ -17,7 +17,6 @@ from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.services.bundles import (
     create_author_bundle,
-    list_author_bundles,
     purchase_author_bundle,
     update_author_bundle,
     update_author_bundle_items,
@@ -205,9 +204,23 @@ async def _show_owned_bundles(
         if not user:
             await message.answer("Сначала откройте /start.")
             return
-        bundles = await list_author_bundles(session, user.id)
-    start = max(page, 0)
-    current = bundles[start : start + PAGE_SIZE]
+        total = await session.scalar(
+            select(func.count()).select_from(AuthorBundle).where(
+                AuthorBundle.author_id == user.id
+            )
+        )
+        total = total or 0
+        start = min(
+            max(0, (page // PAGE_SIZE) * PAGE_SIZE),
+            max(0, ((total - 1) // PAGE_SIZE) * PAGE_SIZE),
+        )
+        current = list((await session.scalars(
+            select(AuthorBundle)
+            .where(AuthorBundle.author_id == user.id)
+            .order_by(AuthorBundle.created_at.desc(), AuthorBundle.id.desc())
+            .offset(start)
+            .limit(PAGE_SIZE)
+        )).all())
     rows = [
         [types.InlineKeyboardButton(
             text=f"{'🟢' if bundle.is_active else '⚪'} {bundle.name[:35]} · {_price_text(bundle.price)}",
@@ -221,7 +234,7 @@ async def _show_owned_bundles(
             text="⬅️",
             callback_data=f"author_bundle:list-page:{max(0, start - PAGE_SIZE)}",
         ))
-    if start + PAGE_SIZE < len(bundles):
+    if start + len(current) < total:
         navigation.append(types.InlineKeyboardButton(
             text="➡️",
             callback_data=f"author_bundle:list-page:{start + PAGE_SIZE}",
@@ -235,8 +248,8 @@ async def _show_owned_bundles(
     ])
     text = "<b>🎁 Мои авторские наборы</b>\n"
     text += (
-        f"Показано {len(current)} из {len(bundles)}."
-        if bundles
+        f"Показано {start + 1}–{start + len(current)} из {total}."
+        if current
         else "Вы ещё не создали набор."
     )
     await message.answer(text, reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows))
