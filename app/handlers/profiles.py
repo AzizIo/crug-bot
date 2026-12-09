@@ -155,7 +155,7 @@ async def close_profile_manage(callback: types.CallbackQuery):
     await callback.message.edit_reply_markup(reply_markup=profile_keyboard(
         profile,
         own=True,
-        has_withdrawable_balance=user.withdrawable_balance > 0,
+        has_withdrawable_balance=getattr(user, "withdrawable_balance", 0) > 0,
     ))
     await callback.answer()
 
@@ -175,7 +175,7 @@ async def show_own_profile(callback: types.CallbackQuery):
         reply_markup=profile_keyboard(
             profile,
             own=True,
-            has_withdrawable_balance=user.withdrawable_balance > 0,
+            has_withdrawable_balance=getattr(user, "withdrawable_balance", 0) > 0,
         ),
     )
     await callback.answer()
@@ -196,7 +196,7 @@ async def show_own_profile_message(message: types.Message):
         reply_markup=profile_keyboard(
             profile,
             own=True,
-            has_withdrawable_balance=user.withdrawable_balance > 0,
+            has_withdrawable_balance=getattr(user, "withdrawable_balance", 0) > 0,
         ),
     )
 
@@ -632,7 +632,8 @@ CREATOR_INTRO_TEXT = (
     "<b>Создайте анкету автора OnlyКружки</b>\n\n"
     "Заполните никнейм, описание и фотографию. После модерации анкета станет доступна другим пользователям.\n"
     "Вы сможете публиковать кружки и формировать полную коллекцию. Пользователи смогут просматривать анкету, "
-    "покупать доступ к коллекции за Circle Coin (CC) и открывать Telegram-контакт, если вы разрешите эту функцию.\n\n"
+    "покупать доступ к коллекции за Circle Coin (CC) и открывать Telegram-контакт, если вы разрешите эту функцию.\n"
+    "Вы сможете установить справедливую цену на наборы.\n\n"
     "<b>Начисления авторам отключены:</b> за публикации, уникальный просмотр, покупки наборов и открытие контактов "
     "авторский доход не начисляется. Оплаты остаются на балансе проекта.\n\n"
     "Ранее начисленные VC сохраняются. Их можно вывести вручную через Telegram Stars ⭐ или TON 💎 "
