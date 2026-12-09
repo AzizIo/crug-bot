@@ -8,6 +8,8 @@ from aiogram.types import (
     ReplyKeyboardMarkup,
 )
 
+from app.features import monetization_enabled
+
 
 LOGO = "🎬"
 NAME = "Circle Nova"
@@ -48,8 +50,8 @@ def main_menu(is_premium: bool = False) -> ReplyKeyboardMarkup:
     premium_label = "Premium активен" if is_premium else "Premium"
     if not emoji_id:
         premium_label = f"💎 {premium_label}"
-    return ReplyKeyboardMarkup(
-        keyboard=[
+    if monetization_enabled():
+        keyboard = [
             [KeyboardButton(text=FEED_BUTTON_TEXT, style=ButtonStyle.PRIMARY)],
             [KeyboardButton(text="👥 Смотреть анкеты", style=ButtonStyle.PRIMARY)],
             [
@@ -64,7 +66,14 @@ def main_menu(is_premium: bool = False) -> ReplyKeyboardMarkup:
                 KeyboardButton(text="🔗 Пригласить друга", style=ButtonStyle.PRIMARY),
                 KeyboardButton(text=premium_label, style=ButtonStyle.SUCCESS, icon_custom_emoji_id=emoji_id or None),
             ],
-        ],
+        ]
+    else:
+        keyboard = [
+            [KeyboardButton(text=FEED_BUTTON_TEXT, style=ButtonStyle.PRIMARY)],
+            [KeyboardButton(text="➕ Загрузить кружок", style=ButtonStyle.SUCCESS)],
+        ]
+    return ReplyKeyboardMarkup(
+        keyboard=keyboard,
         resize_keyboard=True,
         is_persistent=True,
         input_field_placeholder="Выберите раздел",

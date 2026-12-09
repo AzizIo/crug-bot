@@ -32,6 +32,7 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.db import AsyncSessionLocal
+from app.features import monetization_enabled
 from app.handlers.admin_preview import (
     handle_preview_callback,
     router as admin_preview_router,
@@ -2987,7 +2988,7 @@ async def _moderate_pending_circle(
         inviter_telegram_id = None
         referral_rewarded = False
         creator_reward = 0
-        if approve:
+        if approve and monetization_enabled():
             creator_reward = configured_creator_circle_reward()
             if creator_reward and circle.author:
                 await credit_withdrawable_balance(
