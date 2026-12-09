@@ -1933,7 +1933,9 @@ async def test_reactivation_targets_inactive_users_and_respects_independent_opt_
     blocked_id = await pg_db.create_user(is_blocked=True)
     active_id = await pg_db.create_user()
 
-    now = datetime.now(timezone.utc)
+    # Keep simulated time behind migration-seeded users so only this test's
+    # explicitly aged recipients can enter the notification batch.
+    now = datetime.now(timezone.utc) - timedelta(days=10)
     async with pg_db.sessions.begin() as session:
         for user_id in (due_id, opted_out_id, blocked_id):
             user = await session.get(User, user_id)
