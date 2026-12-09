@@ -277,6 +277,7 @@ def test_creator_profile_moderation_keeps_photo_description_nickname_and_price_t
 
     profile = SimpleNamespace(
         id=7,
+        user_id=70,
         nickname="Old name",
         description="Old description",
         photo_file_id="old-photo",
