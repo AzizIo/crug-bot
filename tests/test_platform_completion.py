@@ -266,3 +266,50 @@ def test_creator_onboarding_requests_bundle_price_before_moderation():
 
     assert CreatorOnboarding.price is not None
     assert "справедливую цену на наборы" in CREATOR_INTRO_TEXT
+
+
+def test_creator_profile_moderation_keeps_photo_description_nickname_and_price_together():
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.services.marketplace import submit_profile_for_moderation, set_profile_moderation
+
+    profile = SimpleNamespace(
+        id=7,
+        nickname="Old name",
+        description="Old description",
+        photo_file_id="old-photo",
+        collection_price=10,
+        pending_nickname=None,
+        pending_description=None,
+        pending_photo_file_id=None,
+        pending_collection_price=None,
+        moderation_status="draft",
+        moderation_note=None,
+        submitted_at=None,
+        reviewed_at=None,
+        has_approved_version=False,
+    )
+    session = SimpleNamespace(add=lambda _item: None, flush=AsyncMock())
+
+    asyncio.run(submit_profile_for_moderation(
+        session,
+        profile,
+        nickname="New name",
+        description="New description",
+        photo_file_id="new-photo",
+        collection_price=125,
+    ))
+    assert profile.moderation_status == "pending"
+    assert profile.pending_nickname == "New name"
+    assert profile.pending_description == "New description"
+    assert profile.pending_photo_file_id == "new-photo"
+    assert profile.pending_collection_price == 125
+
+    asyncio.run(set_profile_moderation(session, profile, "approved"))
+    assert profile.nickname == "New name"
+    assert profile.description == "New description"
+    assert profile.photo_file_id == "new-photo"
+    assert profile.collection_price == 125
+    assert profile.pending_collection_price is None
