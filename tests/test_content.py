@@ -977,7 +977,7 @@ def test_feed_preview_shows_one_coin_cost_before_video_and_has_open_button():
 def test_render_feed_charges_and_delivers_video_without_description(monkeypatch):
     from app.handlers import feed as feed_handlers
 
-    user = SimpleNamespace(id=12, balance=100)
+    user = SimpleNamespace(id=12, balance=100, is_premium=False, premium_until=None)
     circle = _feed_circle(author_id=99)
     feed_render_session = FeedRenderSession(user, circle)
     access_order = []
@@ -1031,7 +1031,7 @@ def test_render_feed_charges_and_delivers_video_without_description(monkeypatch)
 def test_render_feed_does_not_send_or_record_video_without_enough_balance(monkeypatch):
     from app.handlers import feed as feed_handlers
 
-    user = SimpleNamespace(id=12, balance=0)
+    user = SimpleNamespace(id=12, balance=0, is_premium=False, premium_until=None)
     circle = _feed_circle(author_id=99)
     session = FeedRenderSession(user, circle)
     monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", lambda: session)
@@ -1078,7 +1078,12 @@ def test_render_feed_does_not_send_or_record_video_without_enough_balance(monkey
 def test_open_feed_circle_charges_before_sending_video(monkeypatch, insufficient):
     from app.handlers import feed as feed_handlers
 
-    user = SimpleNamespace(id=12, balance=0 if insufficient else 10)
+    user = SimpleNamespace(
+        id=12,
+        balance=0 if insufficient else 10,
+        is_premium=False,
+        premium_until=None,
+    )
     author = SimpleNamespace(id=90, balance=0)
     circle = _feed_circle(author_id=author.id)
 

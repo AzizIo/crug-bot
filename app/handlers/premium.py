@@ -26,7 +26,7 @@ from app.services.star_pricing import (
     MAX_STAR_PRICE,
     get_star_prices,
 )
-from app.utils.ui import BALANCE_BUTTON_TEXT, format_number, premium_button
+from app.utils.ui import BALANCE_BUTTON_TEXT, format_number, main_menu, premium_button
 
 router = Router(name="premium")
 BALANCE_BUTTON_LABELS = {BALANCE_BUTTON_TEXT, "Баланс"}
@@ -429,6 +429,7 @@ async def successful_payment(message: types.Message):
             await message.answer(
                 f"💎 Premium активен до {expires.strftime('%d.%m.%Y')}.\n"
                 "Безлимитные просмотры кружков включены.",
+                reply_markup=main_menu(True),
             )
         else:
             coins = COIN_PACKS[product_id]

@@ -60,12 +60,14 @@ def _notification_settings_view(user: User) -> tuple[str, types.InlineKeyboardMa
     return text, types.InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def _welcome_text() -> str:
+def _welcome_text(is_premium: bool = False) -> str:
     start_bonus = configured_reward("START_BONUS_CC", 3)
+    viewing = "безлимит с Premium" if is_premium else "1 CC за кружок"
     return (
         f"<b>{LOGO} {NAME.upper()}</b>\n"
         "Кружки · авторы · коллекции.\n"
-        "🎬 Просмотр — 1 CC · 💎 Premium — безлимит.\n"
+        f"🎬 Просмотр — {viewing}.\n"
+        "💎 Premium — безлимитные просмотры.\n"
         f"🎁 Новичкам: +{start_bonus} CC.\n\n"
         "Выбери раздел ниже 👇"
     )
@@ -178,7 +180,7 @@ async def cmd_start(message: types.Message, state: FSMContext):
         if result_text:
             await message.answer(result_text)
 
-    await message.answer(_welcome_text(), reply_markup=main_menu(premium_active))
+    await message.answer(_welcome_text(premium_active), reply_markup=main_menu(premium_active))
 
 
 
@@ -234,7 +236,7 @@ async def check_required_sponsors(callback: types.CallbackQuery, state: FSMConte
             await callback.bot.send_message(callback.from_user.id, result_text)
     await callback.bot.send_message(
         callback.from_user.id,
-        _welcome_text(),
+        _welcome_text(premium_active),
         reply_markup=main_menu(premium_active),
     )
     await callback.answer()
@@ -249,7 +251,7 @@ async def open_menu(callback: types.CallbackQuery, state: FSMContext):
     await _clear_feed(callback.message, state, delete_current=True)
     await callback.bot.send_message(
         callback.from_user.id,
-        _welcome_text(),
+        _welcome_text(premium_active),
         reply_markup=main_menu(premium_active),
     )
     await callback.answer()
