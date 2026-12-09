@@ -23,6 +23,12 @@ from app.services.marketplace import (
     validate_nickname,
 )
 router = Router(name="profiles")
+OWN_PROFILE_BUTTON_LABELS = {
+    "👤 Мой профиль",
+    "Мой профиль",
+    "👤 Профиль",
+    "Профиль",
+}
 
 
 def profile_keyboard(profile: CreatorProfile, own: bool = False) -> types.InlineKeyboardMarkup:
@@ -85,7 +91,7 @@ async def show_own_profile(callback: types.CallbackQuery):
     await callback.answer()
 
 
-@router.message(F.text.in_({"👤 Мой профиль", "👤 Профиль", "Профиль"}))
+@router.message(F.text.in_(OWN_PROFILE_BUTTON_LABELS))
 async def show_own_profile_message(message: types.Message):
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
