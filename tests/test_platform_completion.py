@@ -139,3 +139,17 @@ def test_reactivation_reminders_migration_enables_every_existing_user():
     assert 'revision = "0016_reactivation_always_enabled"' in migration
     assert 'down_revision = "0015_user_reactivation"' in migration
     assert "UPDATE users SET disable_reactivation = false" in migration
+
+
+def test_user_anonymity_migration_follows_reactivation_migration():
+    from pathlib import Path
+
+    migration = (
+        Path(__file__).parents[1]
+        / "migrations"
+        / "versions"
+        / "0017_user_anonymity.py"
+    ).read_text(encoding="utf-8")
+    assert 'revision = "0017_user_anonymity"' in migration
+    assert 'down_revision = "0016_reactivation_always_enabled"' in migration
+    assert '"is_anonymous"' in migration
