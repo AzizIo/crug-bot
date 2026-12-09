@@ -10,6 +10,7 @@ from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.db import AsyncSessionLocal
+from app.features import monetization_enabled
 from app.models.rating import Rating
 from app.models.transaction import Transaction
 from app.models.user import User
@@ -61,13 +62,17 @@ def feed_keyboard(
     ], [
         types.InlineKeyboardButton(text="⚠️ Жалоба", callback_data=f"complain:{circle_id}:{index}", style=ButtonStyle.DANGER),
     ]]
-    if author_id:
+    if author_id and monetization_enabled():
         rows.append([
             types.InlineKeyboardButton(text="👤 Профиль автора", callback_data=f"profile_author:{author_id}"),
             types.InlineKeyboardButton(text="🏷 Теги", callback_data=f"circle_tags:{circle_id}"),
         ])
-        if allow_contact:
-            rows.append([types.InlineKeyboardButton(text="🔓 Открыть контакт", callback_data=f"contact_buy:{author_id}")])
+    elif author_id:
+        rows.append([
+            types.InlineKeyboardButton(text="🏷 Теги", callback_data=f"circle_tags:{circle_id}"),
+        ])
+    if allow_contact and monetization_enabled():
+        rows.append([types.InlineKeyboardButton(text="🔓 Открыть контакт", callback_data=f"contact_buy:{author_id}")])
     rows.append([
         types.InlineKeyboardButton(text="Следующий кружок  ▶️", callback_data=f"feed:next:{index}:{mode}", style=ButtonStyle.PRIMARY),
     ])
@@ -114,7 +119,11 @@ def _feed_preview_keyboard(
 ) -> types.InlineKeyboardMarkup:
     return types.InlineKeyboardMarkup(inline_keyboard=[
         [types.InlineKeyboardButton(
-            text="▶️ Открыть кружок" if has_access else "▶️ Открыть за 1 Circle Coin",
+            text=(
+                "▶️ Открыть кружок"
+                if has_access or not monetization_enabled()
+                else "▶️ Открыть за 1 Circle Coin"
+            ),
             callback_data=f"feed:open:{circle_id}",
             style=ButtonStyle.SUCCESS,
         )],
@@ -176,7 +185,9 @@ async def _record_unique_view(session, user: User, circle: VideoCircle) -> bool:
         .where(VideoCircle.id == circle.id)
         .values(
             views=VideoCircle.views + 1,
-            earnings=VideoCircle.earnings + (0 if user.id == circle.author_id else 1),
+            earnings=VideoCircle.earnings + (
+                1 if monetization_enabled() and user.id != circle.author_id else 0
+            ),
         )
         .execution_options(synchronize_session=False)
     )
@@ -186,16 +197,17 @@ async def _record_unique_view(session, user: User, circle: VideoCircle) -> bool:
 
     author = await session.scalar(select(User).where(User.id == circle.author_id))
     if author:
-        from app.services.economy import change_balance
+        if monetization_enabled():
+            from app.services.economy import change_balance
 
-        await change_balance(
-            session,
-            author,
-            1,
-            "view_reward",
-            f"Награда за уникальный просмотр кружка #{circle.id}",
-            idempotency_key=f"view:{circle.id}:{user.id}",
-        )
+            await change_balance(
+                session,
+                author,
+                1,
+                "view_reward",
+                f"Награда за уникальный просмотр кружка #{circle.id}",
+                idempotency_key=f"view:{circle.id}:{user.id}",
+            )
         author.xp += 1
         if author.xp >= author.level * 100:
             author.level += 1
@@ -448,14 +460,17 @@ async def _render_feed(
             await session.commit()
             return False
 
-        await lock_user_balances(session, (user.id, circle.author_id))
-        has_access = await has_videocircle_access(session, user, circle.id)
+        if monetization_enabled():
+            await lock_user_balances(session, (user.id, circle.author_id))
+            has_access = await has_videocircle_access(session, user, circle.id)
+        else:
+            has_access = True
         charge_amount = 0
         rating = 0
         allow_contact = False
         public_author_id = None
         insufficient_balance: int | None = None
-        if not has_access:
+        if monetization_enabled() and not has_access:
             try:
                 charge_amount, _ = await charge_feed_view(session, user, circle.id)
             except ValueError as error:
@@ -473,29 +488,30 @@ async def _render_feed(
                     Rating.videocircle_id == circle.id,
                 )
             ) or 0
-            from app.models.creator_profile import CreatorProfile
+            if monetization_enabled():
+                from app.models.creator_profile import CreatorProfile
 
-            author_profile = await session.scalar(
-                select(CreatorProfile).where(
-                    CreatorProfile.user_id == circle.author_id
+                author_profile = await session.scalar(
+                    select(CreatorProfile).where(
+                        CreatorProfile.user_id == circle.author_id
+                    )
                 )
-            )
-            author = await session.scalar(
-                select(User).where(User.id == circle.author_id)
-            )
-            author_is_public = bool(
-                author
-                and not getattr(circle, "is_anonymous", False)
-                and not getattr(author, "is_anonymous", False)
-                and not _is_admin_telegram_user(getattr(author, "telegram_id", None))
-            )
-            public_author_id = circle.author_id if author_is_public else None
-            allow_contact = bool(
-                author_is_public
-                and author_profile
-                and author_profile.allow_contact_purchase
-                and author.username
-            )
+                author = await session.scalar(
+                    select(User).where(User.id == circle.author_id)
+                )
+                author_is_public = bool(
+                    author
+                    and not getattr(circle, "is_anonymous", False)
+                    and not getattr(author, "is_anonymous", False)
+                    and not _is_admin_telegram_user(getattr(author, "telegram_id", None))
+                )
+                public_author_id = circle.author_id if author_is_public else None
+                allow_contact = bool(
+                    author_is_public
+                    and author_profile
+                    and author_profile.allow_contact_purchase
+                    and author.username
+                )
 
         if reuse_circle_id is None or navigation_action is None:
             sequence.append(circle.id)
@@ -569,18 +585,22 @@ async def _send_feed_preview(
         if circle.category_record
         else "Без категории"
     )
-    access_message = (
-        "У вас уже есть доступ к этому кружку — повторного списания не будет."
-        if has_access
-        else "Стоимость просмотра: <b>1 Circle Coin</b>."
-    )
+    if monetization_enabled():
+        access_message = (
+            "У вас уже есть доступ к этому кружку — повторного списания не будет."
+            if has_access
+            else "Стоимость просмотра: <b>1 Circle Coin</b>."
+        )
+    else:
+        access_message = "Просмотр бесплатный."
     preview_text = (
         f"<b>{title}</b>\n"
         f"Категория: {escape(category_name)}\n\n"
         f"{description}\n\n"
-        f"{access_message}\n"
-        f"Баланс: <b>{format_number(balance)} CC</b>"
+        f"{access_message}"
     )
+    if monetization_enabled():
+        preview_text += f"\nБаланс: <b>{format_number(balance)} CC</b>"
     if charge_note:
         preview_text += f"\n<i>{escape(charge_note)}</i>"
     preview = await message.answer(
@@ -635,9 +655,12 @@ async def open_feed_circle(
             return
 
         await session.execute(select(func.pg_advisory_xact_lock(184227, user.id)))
-        await lock_user_balances(session, (user.id, circle.author_id))
-        has_access = await has_videocircle_access(session, user, circle.id)
-        if not has_access:
+        if monetization_enabled():
+            await lock_user_balances(session, (user.id, circle.author_id))
+            has_access = await has_videocircle_access(session, user, circle.id)
+        else:
+            has_access = True
+        if monetization_enabled() and not has_access:
             try:
                 charge_amount, _ = await charge_feed_view(session, user, circle.id)
             except ValueError as error:
@@ -653,25 +676,26 @@ async def open_feed_circle(
                 Rating.user_id == user.id,
                 Rating.videocircle_id == circle.id,
             ))
-            from app.models.creator_profile import CreatorProfile
+            if monetization_enabled():
+                from app.models.creator_profile import CreatorProfile
 
-            author_profile = await session.scalar(
-                select(CreatorProfile).where(CreatorProfile.user_id == circle.author_id)
-            )
-            author = await session.scalar(select(User).where(User.id == circle.author_id))
-            author_is_public = bool(
-                author
-                and not getattr(circle, "is_anonymous", False)
-                and not getattr(author, "is_anonymous", False)
-                and not _is_admin_telegram_user(getattr(author, "telegram_id", None))
-            )
-            public_author_id = circle.author_id if author_is_public else None
-            allow_contact = bool(
-                author_is_public
-                and author_profile
-                and author_profile.allow_contact_purchase
-                and author.username
-            )
+                author_profile = await session.scalar(
+                    select(CreatorProfile).where(CreatorProfile.user_id == circle.author_id)
+                )
+                author = await session.scalar(select(User).where(User.id == circle.author_id))
+                author_is_public = bool(
+                    author
+                    and not getattr(circle, "is_anonymous", False)
+                    and not getattr(author, "is_anonymous", False)
+                    and not _is_admin_telegram_user(getattr(author, "telegram_id", None))
+                )
+                public_author_id = circle.author_id if author_is_public else None
+                allow_contact = bool(
+                    author_is_public
+                    and author_profile
+                    and author_profile.allow_contact_purchase
+                    and author.username
+                )
             await session.commit()
 
     if insufficient_balance is not None:
@@ -701,14 +725,20 @@ async def open_feed_circle(
         balance_after=user.balance,
     )
     await callback.answer(
-        "Доступ уже был оплачен" if charge_amount == 0 else "Кружок открыт"
+        "Кружок открыт бесплатно"
+        if not monetization_enabled()
+        else ("Доступ уже был оплачен" if charge_amount == 0 else "Кружок открыт")
     )
 
 
 @router.callback_query(F.data.startswith("purchase:"))
 async def reject_legacy_circle_purchase(callback: types.CallbackQuery) -> None:
     await callback.answer(
-        "Индивидуальные цены отключены. Стоимость нового просмотра — 1 CC.",
+        (
+            "Индивидуальные покупки отключены. Просмотр в ленте бесплатный."
+            if not monetization_enabled()
+            else "Индивидуальные цены отключены. Стоимость нового просмотра — 1 CC."
+        ),
         show_alert=True,
     )
 
@@ -743,7 +773,7 @@ async def _send_circle_card(
         ),
     )
     details_message_id = None
-    if balance_after is not None:
+    if balance_after is not None and monetization_enabled():
         amount_text = f"−{format_number(charge_amount)}" if charge_amount else "0"
         details_text = (
             f"🪙 {charge_label}: <b>{amount_text} CC</b>\n"
