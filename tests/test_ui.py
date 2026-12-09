@@ -65,10 +65,9 @@ def test_welcome_and_premium_copy_use_actual_product_benefits(monkeypatch):
     welcome = _welcome_text()
     premium = _premium_text()
 
-    assert "начисляется 250 CC" in welcome
-    assert "×2" in premium
-    assert "1 CC за просмотр" in premium
-    assert "бесплат" not in premium.lower()
+    assert "Новичкам: +250 CC" in welcome
+    assert "безлимитные просмотры кружков" in premium.lower()
+    assert "ежедневная награда" not in premium.lower()
 
 
 def test_referral_screen_has_personal_link_and_share_action():
