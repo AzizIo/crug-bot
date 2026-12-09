@@ -282,7 +282,7 @@ def _daily_text(reward: int, streak: int, *, ads_disabled: bool = False) -> str:
     return (
         f"<b>🎁 +{reward} CC</b>\n"
         f"🔥 Серия: <b>{streak} дн.</b>\n"
-        f"Рекламные задания: <b>{'выключены' if ads_disabled else 'включены'}</b>."
+        f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>."
     )
 
 
