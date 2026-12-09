@@ -10,6 +10,7 @@ from app.handlers import (
     profiles_router,
     publish_router,
     start_router,
+    withdrawals_router,
 )
 from app.middleware import (
     ActivityTrackingMiddleware,
@@ -29,6 +30,7 @@ def setup_routers():
         publish_router,
         premium_router,
         categories_admin_router,
+        withdrawals_router,
         admin_router,
     )
     dp.message.outer_middleware(BlockedUserMiddleware())

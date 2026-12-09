@@ -29,6 +29,7 @@ from .profile_support import (
 )
 from .promotion import FirstPurchaseCampaign, FirstPurchaseBonusGrant
 from .platform_setting import PlatformSetting
+from .creator_withdrawal import CreatorWithdrawal
 
 __all__ = [
     "Base", "User", "VideoCircle", "Transaction", "PremiumSubscription",
@@ -39,5 +40,5 @@ __all__ = [
     "AuthorBundlePurchaseItem",
     "ProfileModerationDecision", "ProfileView", "ProfileComplaint", "AdvertisingTask", "AdvertisingTaskCompletion",
     "FirstPurchaseCampaign", "FirstPurchaseBonusGrant",
-    "PlatformSetting",
+    "PlatformSetting", "CreatorWithdrawal",
 ]
