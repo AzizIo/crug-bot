@@ -876,8 +876,11 @@ def test_admin_campaign_preview_and_delivery_counts_failures(monkeypatch):
     recipients = [101, 102, 103]
 
     class Result:
+        def one(self):
+            return (len(recipients), len(recipients))
+
         def all(self):
-            return recipients
+            return list(enumerate(recipients, start=1))
 
     class Session:
         async def __aenter__(self):
@@ -886,7 +889,7 @@ def test_admin_campaign_preview_and_delivery_counts_failures(monkeypatch):
         async def __aexit__(self, *_args):
             return None
 
-        async def scalars(self, _query):
+        async def execute(self, _query):
             return Result()
 
     monkeypatch.setattr(admin_handlers, "AsyncSessionLocal", Session)
@@ -941,7 +944,10 @@ def test_admin_campaign_preview_and_delivery_counts_failures(monkeypatch):
     assert callback.bot.sent == recipients
     assert "📢 <b>Реклама</b>" in callback.bot.campaign_texts[0]
     assert "&lt;Не HTML&gt;" in callback.bot.campaign_texts[0]
-    assert "Готово. Доставлено: 2 из 3. Не удалось: 1." == callback.bot.progress.text
+    assert (
+        "Готово. Доставлено: 2 из 3. Обработано: 3. Не удалось: 1."
+        == callback.bot.progress.text
+    )
 
 
 def test_clear_feed_messages_keeps_video_and_details_when_navigating():

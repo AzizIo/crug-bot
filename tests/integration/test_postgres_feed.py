@@ -9,7 +9,7 @@ from sqlalchemy import and_, delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.handlers.admin_preview import apply_preview_action
-from app.handlers import categories_admin
+from app.handlers import admin as admin_handlers, categories_admin
 from app.handlers.feed import _get_feed, _record_unique_view
 from app.models import (
     AdminActionLog,
@@ -948,6 +948,46 @@ async def test_admin_category_lists_are_loaded_by_page(pg_db):
     assert [category.id for category in clamped_page] == [
         category.id for category in last_page
     ]
+
+
+@pytest.mark.asyncio
+async def test_campaign_recipient_queries_stream_bounded_pages(pg_db, monkeypatch):
+    for index in range(23):
+        await pg_db.create_user(
+            is_blocked=index % 5 == 0,
+            disable_ads=index % 3 == 0,
+        )
+    monkeypatch.setattr(admin_handlers, "CAMPAIGN_RECIPIENT_BATCH_SIZE", 7)
+
+    total, max_user_id = await admin_handlers._campaign_recipient_window("ad")
+    async with pg_db.sessions() as session:
+        expected = list((await session.scalars(
+            select(User.telegram_id)
+            .where(
+                User.id <= max_user_id,
+                User.is_blocked.is_(False),
+                User.disable_ads.is_(False),
+            )
+            .order_by(User.id)
+        )).all())
+
+    rows = []
+    after_user_id = 0
+    while True:
+        page = await admin_handlers._campaign_recipient_page(
+            "ad",
+            after_user_id=after_user_id,
+            max_user_id=max_user_id,
+        )
+        assert len(page) <= 7
+        if not page:
+            break
+        assert page[0][0] > after_user_id
+        rows.extend(page)
+        after_user_id = page[-1][0]
+
+    assert len(rows) == total
+    assert [telegram_id for _, telegram_id in rows] == expected
 
 
 @pytest.mark.asyncio
