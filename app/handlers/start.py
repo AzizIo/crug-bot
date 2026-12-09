@@ -66,12 +66,18 @@ def _welcome_text() -> str:
     start_bonus = configured_reward("START_BONUS_CC", 3)
     return (
         f"<b>{LOGO}  {NAME.upper()}</b>\n"
-        "<i>Ваша новая лента ярких моментов</i>\n\n"
-        f"<b>Смотрите.</b> Каждый новый кружок стоит 1 CC. "
-        f"Новым участникам начисляется {start_bonus} CC.\n"
-        "<b>Создавайте.</b> Публикуйте свои истории.\n"
-        "<b>Развивайтесь.</b> Забирайте ежедневный бонус, приглашайте друзей и получайте награды.\n\n"
-        "Выберите раздел ниже ➡️"
+        "<i>Платформа коротких видеокружков и авторских анкет</i>\n\n"
+        f"🎬 <b>Смотреть кружки</b> — листайте публикации. Новый просмотр стоит 1 CC.\n"
+        "👥 <b>Смотреть анкеты</b> — знакомьтесь с авторами, их профилями и коллекциями.\n"
+        "➕ <b>Загрузить кружок</b> — отправьте видеосообщение на модерацию. После одобрения оно появится в общей ленте.\n"
+        "👤 <b>Мой профиль</b> — управляйте анкетой, публикациями и наборами.\n"
+        "💰 <b>Мой баланс</b> — проверяйте CC и историю операций.\n"
+        "🎁 <b>Бонусы</b> — забирайте ежедневную награду и смотрите доступные задания.\n"
+        "🔗 <b>Пригласить друга</b> — делитесь ссылкой и получайте реферальные бонусы.\n"
+        "💎 <b>Premium</b> — увеличьте ежедневную награду.\n\n"
+        f"🎁 Новым участникам начисляется {start_bonus} CC при регистрации.\n"
+        "Если CC закончатся, их можно получить через бонусы, задания, приглашения и промо-чеки либо пополнить за Telegram Stars.\n\n"
+        "Выберите раздел в меню ниже 👇"
     )
 
 
@@ -94,18 +100,20 @@ async def _referral_content(bot: Bot, telegram_id: int) -> tuple[str, types.Inli
     link = f"https://t.me/{bot_username}?start=ref_{telegram_id}"
     inviter_reward = configured_reward("REFERRAL_BONUS_CC", 3)
     friend_reward = configured_reward("REFERRAL_WELCOME_BONUS_CC", 2)
-    start_bonus = configured_reward("START_BONUS_CC", 100)
+    start_bonus = configured_reward("START_BONUS_CC", 3)
     share_url = (
         "https://t.me/share/url?"
         f"url={quote(link, safe='')}"
         f"&text={quote('Присоединяйся к Circle Nova — смотри кружки и публикуй свои!', safe='')}"
     )
     return (
-        "<b>🔗 ПРИГЛАСИ ДРУГА</b>\n"
+        "<b>🔗 ПРИГЛАСИТЬ ДРУГА</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
-        f"<b>Ваш бонус:</b> {inviter_reward} CC после первой одобренной публикации друга.\n"
-        f"<b>Бонус друга:</b> {start_bonus + friend_reward} CC при регистрации по ссылке.\n\n"
-        "Поделитесь персональной ссылкой:\n"
+        "Приглашайте друзей по своей ссылке.\n"
+        f"🎁 Вы получите <b>{inviter_reward} CC</b>, когда приглашённый друг впервые опубликует одобренный кружок.\n"
+        f"🎉 Друг получит приветственные бонусы — <b>{start_bonus + friend_reward} CC</b> при регистрации по ссылке.\n\n"
+        "Бонус начисляется автоматически при выполнении условий.\n\n"
+        "Ваша персональная ссылка:\n"
         f"<code>{link}</code>",
         types.InlineKeyboardMarkup(inline_keyboard=[
             [types.InlineKeyboardButton(text="📤 Поделиться ссылкой", url=share_url)],
@@ -137,11 +145,11 @@ async def cmd_start(message: types.Message, state: FSMContext):
         await session.commit()
 
     if inviter_telegram_id:
-        friend_bonus = configured_reward("START_BONUS_CC", 100) + configured_reward(
+        friend_bonus = configured_reward("START_BONUS_CC", 3) + configured_reward(
             "REFERRAL_WELCOME_BONUS_CC",
-            10,
+            2,
         )
-        inviter_bonus = configured_reward("REFERRAL_BONUS_CC", 25)
+        inviter_bonus = configured_reward("REFERRAL_BONUS_CC", 3)
         if inviter_bonus:
             notification = (
                 "🎉 По вашей ссылке зарегистрировался новый пользователь!\n"
@@ -289,10 +297,11 @@ def _daily_text(reward: int, streak: int, *, ads_disabled: bool = False) -> str:
     return (
         f"<b>🎁 ЕЖЕДНЕВНЫЙ БОНУС</b>\n"
         f"━━━━━━━━━━━━━━━━━━\n\n"
-        f"<b>+{reward}</b> Circles Coin получено\n"
-        f"🔥 Серия: <b>{streak} дн.</b>\n\n"
-        f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\n\n"
-        f"<i>Возвращайтесь завтра за следующим ежедневным бонусом.</i>"
+        f"<b>+{reward} CC</b> начислено на ваш баланс.\n"
+        f"🔥 Серия ежедневных посещений: <b>{streak} дн.</b>\n\n"
+        f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\n"
+        "Выполняйте доступные задания, приглашайте друзей и активируйте промо-чеки, чтобы получать дополнительные CC.\n\n"
+        "<i>Возвращайтесь завтра за следующим ежедневным бонусом.</i>"
     )
 
 

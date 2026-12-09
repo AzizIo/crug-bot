@@ -94,6 +94,7 @@ def _insufficient_balance_keyboard() -> types.InlineKeyboardMarkup:
     return types.InlineKeyboardMarkup(inline_keyboard=[
         [types.InlineKeyboardButton(text="💰 Купить Circles Coin", callback_data="coins")],
         [types.InlineKeyboardButton(text="🎁 Ежедневный бонус", callback_data="daily")],
+        [types.InlineKeyboardButton(text="🔗 Пригласить друга", callback_data="referral")],
         [types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")],
     ])
 
@@ -507,7 +508,9 @@ async def _render_feed(
             preserve_cards=navigation_action is not None,
         )
         await message.answer(
-            "Недостаточно Circles Coin для просмотра. Пополните баланс или получите ежедневный бонус.",
+            "Похоже, CC закончились — следующий кружок пока не откроется.\n\n"
+            "Получить бесплатные CC можно через ежедневный бонус, рекламные задания, приглашения и промо-чеки. "
+            "Если хотите продолжить сразу, пополните баланс за Telegram Stars.",
             reply_markup=_insufficient_balance_keyboard(),
         )
         return True

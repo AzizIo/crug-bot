@@ -67,7 +67,7 @@ def main_menu(is_premium: bool = False) -> ReplyKeyboardMarkup:
         ],
         resize_keyboard=True,
         is_persistent=True,
-        input_field_placeholder="Выберите раздел",
+        input_field_placeholder="Выберите раздел — кружки, анкеты, профиль, бонусы",
     )
 
 def more_menu() -> InlineKeyboardMarkup:

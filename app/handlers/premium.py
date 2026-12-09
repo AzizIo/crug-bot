@@ -205,9 +205,18 @@ def _balance_text(balance: int, transactions: list[Transaction]) -> str:
     lines = [
         f"🪙 <b>Баланс: {format_number(balance)} CC</b> — просмотр нового кружка стоит 1 CC.",
         "",
-        "Монеты можно получить за ежедневный бонус, рекламные задания и приглашения друзей.",
+        "Монеты можно получить за ежедневный бонус, рекламные задания, приглашения друзей и промо-чеки.",
         "Пополнить баланс можно за ⭐ в «Магазине».",
     ]
+    if balance <= 0:
+        lines.extend([
+            "",
+            "<b>Коины закончились?</b>",
+            "• Заберите ежедневный бонус в разделе «🎁 Бонусы».",
+            "• Выполняйте доступные рекламные задания и приглашайте друзей.",
+            "• Активируйте промо-чеки или пополните баланс в «Магазине».",
+            "CC нельзя вывести напрямую. Старый баланс VC, если он есть, выводится отдельно через профиль после проверки администратора.",
+        ])
     if transactions:
         lines.extend(["", "<b>Последние операции</b>"])
         for transaction in transactions:
@@ -218,8 +227,8 @@ def _balance_text(balance: int, transactions: list[Transaction]) -> str:
             )
             lines.append(f"• {signed_amount} CC · {description}")
     else:
-        lines.append("\nОпераций пока нет.")
-    return "\n".join(lines)
+        lines.append("\\nОпераций пока нет.")
+    return "\\n".join(lines)
 
 @router.message(F.text.in_(BALANCE_BUTTON_LABELS))
 async def balance_from_keyboard(message: types.Message, state: FSMContext):

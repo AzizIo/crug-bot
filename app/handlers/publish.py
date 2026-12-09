@@ -108,11 +108,11 @@ async def publish_start(callback: types.CallbackQuery, state: FSMContext) -> Non
     await state.update_data(publish_category_page=0)
     await state.set_state(PublishCircle.waiting_for_category)
     prompt = (
-        "<b>🎬 Создание кружка</b>\n"
-        "Выберите активную категорию."
+        "<b>🎬 Новая публикация</b>\n"
+        "Шаг 1 из 3. Выберите категорию — так пользователям будет проще найти ваш кружок. Затем добавьте заголовок, описание и само видеосообщение."
         if total
-        else "<b>🎬 Создание кружка</b>\n"
-        "Активных категорий пока нет — продолжите без категории."
+        else "<b>🎬 Новая публикация</b>\n"
+        "Активных категорий пока нет. Можно продолжить без категории, затем добавить описание и отправить видеокружок."
     )
     await callback.message.edit_text(
         prompt,
@@ -256,7 +256,11 @@ async def skip_metadata(callback: types.CallbackQuery, state: FSMContext) -> Non
         return
     await state.update_data(publish_title=None, publish_description=None)
     await state.set_state(PublishCircle.waiting_for_video)
-    await callback.message.edit_text("Теперь отправьте видеокружок.")
+    await callback.message.edit_text(
+        "<b>Шаг 3 из 3 — видеокружок</b>\n"
+        "Отправьте именно круглое видеосообщение Telegram (кружок), не обычное видео. "
+        "Перед отправкой публикации вы увидите предпросмотр и сможете подтвердить её."
+    )
     await callback.answer()
 
 
@@ -271,7 +275,11 @@ async def receive_metadata(message: types.Message, state: FSMContext) -> None:
     title, description = metadata
     await state.update_data(publish_title=title, publish_description=description)
     await state.set_state(PublishCircle.waiting_for_video)
-    await message.answer("✅ Данные сохранены. Теперь отправьте видеокружок.")
+    await message.answer(
+        "✅ Данные сохранены.\n"
+        "<b>Шаг 3 из 3 — видеокружок</b>\n"
+        "Теперь отправьте именно круглое видеосообщение Telegram, а не обычный видеофайл."
+    )
 
 
 @router.message(PublishCircle.waiting_for_video, F.video_note)
@@ -287,12 +295,13 @@ async def receive_video(message: types.Message, state: FSMContext) -> None:
     description = escape(str(data.get("publish_description") or "Описание не добавлено"))
     category_name = escape(str(data.get("publish_category_name") or "Без категории"))
     await message.answer(
-        f"<b>Предпросмотр публикации</b>\n"
+        f"<b>🔎 Проверьте публикацию</b>\n"
         f"Категория: {category_name}\n"
         f"Заголовок: <b>{title}</b>\n"
         f"Описание: {description}\n"
-        f"Стоимость просмотра: <b>{FIXED_CIRCLE_VIEW_PRICE_CC} Circle Coin</b>.\n\n"
-        "Отправить кружок на модерацию?",
+        f"Цена просмотра для зрителя: <b>{FIXED_CIRCLE_VIEW_PRICE_CC} CC</b>.\n\n"
+        "После отправки кружок попадёт на модерацию. Пока он не одобрен, другие пользователи не увидят его в ленте.\n\n"
+        "Всё верно? Отправить на проверку?",
         reply_markup=_confirm_keyboard(),
     )
     await message.answer_video_note(message.video_note.file_id)
