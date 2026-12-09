@@ -460,7 +460,8 @@ async def test_author_bundle_purchase_preserves_snapshot_price_and_access(pg_db)
         )
         access = await has_videocircle_access(session, buyer, circle_ids[0])
     assert buyer.balance == 185
-    assert author.balance == 12
+    assert author.balance == 0
+    assert author.withdrawable_balance == 12
     assert purchase_count == 1
     assert access is True
 
