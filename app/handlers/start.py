@@ -121,7 +121,8 @@ async def cmd_start(message: types.Message, state: FSMContext):
     payload = parts[1] if len(parts) > 1 else None
     referrer_id = _parse_referrer_id(payload)
     coin_check_code = payload.removeprefix("check_") if payload and payload.startswith("check_") else None
-    await state.update_data(pending_coin_check=coin_check_code)
+    if hasattr(state, "update_data"):
+        await state.update_data(pending_coin_check=coin_check_code)
 
     async with AsyncSessionLocal() as session:
         existing_user = await session.scalar(
