@@ -7,7 +7,6 @@ from aiogram.fsm.context import FSMContext
 from sqlalchemy import func, select
 
 from app.db import AsyncSessionLocal
-from app.features import monetization_enabled, monetization_disabled_message
 from app.handlers.states import CreatorWithdrawalFlow
 from app.models.creator_withdrawal import CreatorWithdrawal
 from app.models.user import User
@@ -21,18 +20,6 @@ from app.services.withdrawals import (
 router = Router(name="creator_withdrawals")
 PAGE_SIZE = 20
 METHOD_LABELS = {"stars": "Telegram Stars", "ton": "TON"}
-
-
-async def _deny_user_withdrawal(target, state: FSMContext | None = None) -> bool:
-    if monetization_enabled():
-        return False
-    if state is not None:
-        await state.clear()
-    if isinstance(target, types.CallbackQuery):
-        await target.answer(monetization_disabled_message(), show_alert=True)
-    else:
-        await target.answer(monetization_disabled_message())
-    return True
 
 
 def _admin_ids() -> set[int]:
@@ -75,8 +62,6 @@ def _request_keyboard(request_id: int) -> types.InlineKeyboardMarkup:
 
 @router.callback_query(F.data == "creator:withdrawal:start")
 async def start_withdrawal(callback: types.CallbackQuery, state: FSMContext) -> None:
-    if await _deny_user_withdrawal(callback, state):
-        return
     await state.clear()
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
@@ -104,8 +89,6 @@ async def start_withdrawal(callback: types.CallbackQuery, state: FSMContext) -> 
 
 @router.callback_query(F.data.startswith("creator:withdrawal:method:"))
 async def choose_withdrawal_method(callback: types.CallbackQuery, state: FSMContext) -> None:
-    if await _deny_user_withdrawal(callback, state):
-        return
     method = (callback.data or "").rsplit(":", 1)[-1]
     if method not in METHOD_LABELS:
         await callback.answer("Способ выплаты не поддерживается", show_alert=True)
@@ -132,8 +115,6 @@ async def choose_withdrawal_method(callback: types.CallbackQuery, state: FSMCont
 
 @router.message(CreatorWithdrawalFlow.amount, F.text)
 async def receive_withdrawal_amount(message: types.Message, state: FSMContext) -> None:
-    if await _deny_user_withdrawal(message, state):
-        return
     raw = (message.text or "").strip()
     if not raw.isascii() or not raw.isdecimal() or int(raw) <= 0:
         await message.answer("Введите положительное целое число VC.")
@@ -166,8 +147,6 @@ async def receive_withdrawal_amount(message: types.Message, state: FSMContext) -
 
 @router.message(CreatorWithdrawalFlow.details, F.text)
 async def receive_withdrawal_details(message: types.Message, state: FSMContext) -> None:
-    if await _deny_user_withdrawal(message, state):
-        return
     details = (message.text or "").strip()
     if not details or len(details) > 256:
         await message.answer("Реквизиты должны содержать от 1 до 256 символов.")
@@ -216,8 +195,6 @@ async def receive_withdrawal_details(message: types.Message, state: FSMContext) 
 
 @router.callback_query(F.data == "creator:withdrawal:history")
 async def withdrawal_history(callback: types.CallbackQuery) -> None:
-    if await _deny_user_withdrawal(callback):
-        return
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         if not user:

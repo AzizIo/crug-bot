@@ -36,6 +36,7 @@ from app.models.profile_support import ProfileComplaint
 from app.services.marketplace import (
     claim_next_creator_profile,
     profile_is_public,
+    purchase_contact,
     set_profile_moderation,
     submit_profile_for_moderation,
 )
@@ -153,8 +154,8 @@ async def test_fixed_price_feed_view_charges_once_and_records_unique_view(pg_db)
 
     assert view.source == "feed"
     assert circle.views == 1
-    assert circle.earnings == 1
-    assert author.balance == 1
+    assert circle.earnings == 0
+    assert author.balance == 0
     assert poor_viewer.balance == 0
     assert failed_charges == 0
 
@@ -202,9 +203,9 @@ async def test_reciprocal_feed_views_lock_balances_without_deadlock(pg_db):
             ).all()
         )
 
-    assert {user.balance for user in users} == {100}
+    assert {user.balance for user in users} == {99}
     assert all(
-        sum(tx.amount for tx in transactions if tx.user_id == user_id) == 0
+        sum(tx.amount for tx in transactions if tx.user_id == user_id) == -1
         for user_id in (first_user_id, second_user_id)
     )
 
@@ -430,8 +431,8 @@ async def test_author_bundle_purchase_preserves_snapshot_price_and_access(pg_db)
         )
         assert created is True
         assert purchase.amount == 15
-        assert purchase.creator_amount == 12
-        assert purchase.commission_amount == 3
+        assert purchase.creator_amount == 0
+        assert purchase.commission_amount == 15
         assert {item.videocircle_id for item in purchased_items} == set(circle_ids)
 
     # A newly approved circle joins the live collection, but never changes
@@ -461,9 +462,46 @@ async def test_author_bundle_purchase_preserves_snapshot_price_and_access(pg_db)
         access = await has_videocircle_access(session, buyer, circle_ids[0])
     assert buyer.balance == 185
     assert author.balance == 0
-    assert author.withdrawable_balance == 12
+    assert author.withdrawable_balance == 0
     assert purchase_count == 1
     assert access is True
+
+
+@pytest.mark.asyncio
+async def test_profile_contact_purchase_does_not_credit_author(pg_db, monkeypatch):
+    monkeypatch.setenv("CONTACT_MINIMUM_CC", "10")
+    author_id = await pg_db.create_user(username="profile_author")
+    buyer_id = await pg_db.create_user(balance=100)
+
+    async with pg_db.sessions.begin() as session:
+        session.add(CreatorProfile(
+            user_id=author_id,
+            nickname="Profile Author",
+            description="",
+            moderation_status="approved",
+            allow_contact_purchase=True,
+        ))
+
+    async with pg_db.sessions.begin() as session:
+        buyer = await session.get(User, buyer_id)
+        purchase, username, created = await purchase_contact(
+            session,
+            buyer,
+            author_id,
+        )
+        assert created is True
+        assert username == "profile_author"
+        assert purchase.amount == 10
+        assert purchase.creator_amount == 0
+        assert purchase.commission_amount == 10
+
+    async with pg_db.sessions() as session:
+        buyer = await session.get(User, buyer_id)
+        author = await session.get(User, author_id)
+
+    assert buyer.balance == 90
+    assert author.balance == 0
+    assert author.withdrawable_balance == 0
 
 
 @pytest.mark.asyncio

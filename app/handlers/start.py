@@ -9,7 +9,6 @@ from aiogram.fsm.context import FSMContext
 from sqlalchemy import select
 
 from app.db import AsyncSessionLocal
-from app.features import monetization_enabled, monetization_disabled_message
 from app.models.profile_support import AdvertisingTask
 from app.models.user import User
 from app.services.users import configured_reward, get_or_create_user
@@ -23,20 +22,6 @@ from app.utils.ui import LOGO, NAME, main_menu
 
 router = Router(name="start")
 logger = logging.getLogger(__name__)
-
-
-async def _deny_monetization_callback(callback: types.CallbackQuery) -> bool:
-    if monetization_enabled():
-        return False
-    await callback.answer(monetization_disabled_message(), show_alert=True)
-    return True
-
-
-async def _deny_monetization_message(message: types.Message) -> bool:
-    if monetization_enabled():
-        return False
-    await message.answer(monetization_disabled_message())
-    return True
 
 
 def _daily_keyboard(*, ads_disabled: bool = False) -> types.InlineKeyboardMarkup:
@@ -58,19 +43,17 @@ def _daily_keyboard(*, ads_disabled: bool = False) -> types.InlineKeyboardMarkup
 
 
 def _notification_settings_view(user: User) -> tuple[str, types.InlineKeyboardMarkup]:
-    rows = []
-    if monetization_enabled():
-        ads_disabled = bool(user.disable_ads)
-        rows.append([types.InlineKeyboardButton(
+    ads_disabled = bool(user.disable_ads)
+    rows = [
+        [types.InlineKeyboardButton(
             text="✅ Включить рекламные задания" if ads_disabled else "🚫 Отключить рекламные задания",
             callback_data="ads:enable" if ads_disabled else "ads:disable",
-        )])
-    rows.append([types.InlineKeyboardButton(text="⌂ Главное меню", callback_data="menu")])
-    text = "<b>🔔 НАСТРОЙКИ УВЕДОМЛЕНИЙ</b>\n\n"
-    if monetization_enabled():
-        ads_disabled = bool(user.disable_ads)
-        text += f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\n"
-    text += (
+        )],
+        [types.InlineKeyboardButton(text="⌂ Главное меню", callback_data="menu")],
+    ]
+    text = (
+        "<b>🔔 НАСТРОЙКИ УВЕДОМЛЕНИЙ</b>\n\n"
+        f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\n"
         "Напоминания о возвращении: <b>включены</b>.\n\n"
         "Напоминания отправляются автоматически после периода отсутствия активности "
         "и всегда остаются включёнными."
@@ -79,22 +62,14 @@ def _notification_settings_view(user: User) -> tuple[str, types.InlineKeyboardMa
 
 
 def _welcome_text() -> str:
-    if monetization_enabled():
-        start_bonus = configured_reward("START_BONUS_CC", 3)
-        return (
-            f"<b>{LOGO}  {NAME.upper()}</b>\n"
-            "<i>Ваша новая лента ярких моментов</i>\n\n"
-            f"<b>Смотрите.</b> Каждый новый кружок стоит 1 CC. "
-            f"Новым участникам начисляется {start_bonus} CC.\n"
-            "<b>Создавайте.</b> Публикуйте свои истории.\n"
-            "<b>Развивайтесь.</b> Забирайте ежедневный бонус, приглашайте друзей и получайте награды.\n\n"
-            "Выберите раздел ниже ➡️"
-        )
+    start_bonus = configured_reward("START_BONUS_CC", 3)
     return (
         f"<b>{LOGO}  {NAME.upper()}</b>\n"
         "<i>Ваша новая лента ярких моментов</i>\n\n"
-        "<b>Смотрите.</b> Бесплатно открывайте кружки и находите интересные истории.\n"
-        "<b>Создавайте.</b> Публикуйте свои кружки — после модерации они появятся в ленте.\n\n"
+        f"<b>Смотрите.</b> Каждый новый кружок стоит 1 CC. "
+        f"Новым участникам начисляется {start_bonus} CC.\n"
+        "<b>Создавайте.</b> Публикуйте свои истории.\n"
+        "<b>Развивайтесь.</b> Забирайте ежедневный бонус, приглашайте друзей и получайте награды.\n\n"
         "Выберите раздел ниже ➡️"
     )
 
@@ -142,11 +117,7 @@ async def _referral_content(bot: Bot, telegram_id: int) -> tuple[str, types.Inli
 async def cmd_start(message: types.Message, state: FSMContext):
     await _clear_feed(message, state)
     parts = message.text.split(maxsplit=1) if message.text else []
-    referrer_id = (
-        _parse_referrer_id(parts[1] if len(parts) > 1 else None)
-        if monetization_enabled()
-        else None
-    )
+    referrer_id = _parse_referrer_id(parts[1] if len(parts) > 1 else None)
 
     async with AsyncSessionLocal() as session:
         existing_user = await session.scalar(
@@ -346,8 +317,6 @@ async def set_reactivation_notifications(callback: types.CallbackQuery):
 
 @router.callback_query(F.data == "daily")
 async def claim_daily(callback: types.CallbackQuery):
-    if await _deny_monetization_callback(callback):
-        return
     try:
         reward, streak, ads_disabled = await _claim_daily(callback.from_user.id)
     except (ValueError, LookupError) as exc:
@@ -362,8 +331,6 @@ async def claim_daily(callback: types.CallbackQuery):
 
 @router.message(F.text.in_({"🎁 Бонусы", "🎁 Бонус", "Бонусы", "Бонус"}))
 async def claim_daily_from_keyboard(message: types.Message, state: FSMContext):
-    if await _deny_monetization_message(message):
-        return
     await _clear_feed(message, state)
     try:
         reward, streak, ads_disabled = await _claim_daily(message.from_user.id)
@@ -389,8 +356,6 @@ async def _clear_feed(
 
 @router.callback_query(F.data == "ads:disable")
 async def disable_ads(callback: types.CallbackQuery):
-    if await _deny_monetization_callback(callback):
-        return
     await callback.message.edit_text(
         "Отключить рекламные задания? Награды за них перестанут быть доступны. "
         "Настройку можно будет включить обратно в любой момент.",
@@ -407,8 +372,6 @@ async def disable_ads(callback: types.CallbackQuery):
 
 @router.callback_query(F.data == "ads:disable:confirm")
 async def confirm_disable_ads(callback: types.CallbackQuery):
-    if await _deny_monetization_callback(callback):
-        return
     async with AsyncSessionLocal() as session:
         from app.models.user import User
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
@@ -427,8 +390,6 @@ async def confirm_disable_ads(callback: types.CallbackQuery):
 
 @router.callback_query(F.data == "ads:enable")
 async def enable_ads(callback: types.CallbackQuery):
-    if await _deny_monetization_callback(callback):
-        return
     async with AsyncSessionLocal() as session:
         from app.models.user import User
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
@@ -447,8 +408,6 @@ async def enable_ads(callback: types.CallbackQuery):
 
 @router.callback_query(F.data == "ads:list")
 async def list_ad_tasks(callback: types.CallbackQuery):
-    if await _deny_monetization_callback(callback):
-        return
     async with AsyncSessionLocal() as session:
         from app.models.user import User
 
@@ -504,8 +463,6 @@ async def list_ad_tasks(callback: types.CallbackQuery):
 
 @router.callback_query(F.data.startswith("ads:check:"))
 async def check_ad_task(callback: types.CallbackQuery):
-    if await _deny_monetization_callback(callback):
-        return
     code = callback.data.rsplit(":", 1)[1]
     async with AsyncSessionLocal() as session:
         from app.models.user import User
@@ -573,8 +530,6 @@ async def check_ad_task(callback: types.CallbackQuery):
 
 @router.callback_query(F.data == "referral")
 async def referral(callback: types.CallbackQuery):
-    if await _deny_monetization_callback(callback):
-        return
     text, keyboard = await _referral_content(callback.bot, callback.from_user.id)
     await callback.message.edit_text(text, reply_markup=keyboard)
     await callback.answer()
@@ -582,8 +537,6 @@ async def referral(callback: types.CallbackQuery):
 
 @router.message(F.text.in_({"🔗 Пригласить друга", "Пригласить друга"}))
 async def referral_from_menu(message: types.Message, state: FSMContext):
-    if await _deny_monetization_message(message):
-        return
     await _clear_feed(message, state, delete_current=False)
     text, keyboard = await _referral_content(message.bot, message.from_user.id)
     await message.answer(text, reply_markup=keyboard)

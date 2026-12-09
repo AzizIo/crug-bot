@@ -32,7 +32,6 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.db import AsyncSessionLocal
-from app.features import monetization_enabled
 from app.handlers.admin_preview import (
     handle_preview_callback,
     router as admin_preview_router,
@@ -63,8 +62,6 @@ from app.services.economy import (
     REFUND_RECONCILIATION_DELAY,
     cancel_pending_refund,
     change_balance,
-    credit_withdrawable_balance,
-    configured_creator_circle_reward,
     configured_first_purchase_bonus,
     confirm_pending_refund,
     refund_payment,
@@ -2987,18 +2984,10 @@ async def _moderate_pending_circle(
         circle.is_moderated = True
         inviter_telegram_id = None
         referral_rewarded = False
+        # Creator income from author profiles/publications is disabled.
+        # Referral rewards remain active and are handled independently below.
         creator_reward = 0
-        if approve and monetization_enabled():
-            creator_reward = configured_creator_circle_reward()
-            if creator_reward and circle.author:
-                await credit_withdrawable_balance(
-                    session,
-                    circle.author,
-                    creator_reward,
-                    "withdrawable_circle_feed_reward",
-                    f"Награда за публикацию кружка #{circle.id}",
-                    idempotency_key=f"circle-feed-reward:{circle.id}",
-                )
+        if approve:
             from app.services.users import reward_referrer_for_first_publication
 
             if circle.author and circle.author.referrer_id:

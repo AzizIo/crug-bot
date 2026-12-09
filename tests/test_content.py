@@ -1152,16 +1152,13 @@ def test_open_feed_circle_charges_before_sending_video(monkeypatch, insufficient
         assert user.balance == 9
 
 
-def test_unique_view_insert_only_rewards_and_increments_on_first_conflict_winner(monkeypatch):
+def test_unique_view_insert_is_idempotent_without_creator_reward(monkeypatch):
+    from unittest.mock import AsyncMock
     from app.services import economy
 
     user = SimpleNamespace(id=12)
     author = SimpleNamespace(id=90, balance=0, xp=99, level=1)
-    circle = _feed_circle(
-        author_id=author.id,
-        views=4,
-        earnings=7,
-    )
+    circle = _feed_circle(author_id=author.id, views=4, earnings=7)
 
     class InsertResult:
         def __init__(self, value):
@@ -1188,11 +1185,7 @@ def test_unique_view_insert_only_rewards_and_increments_on_first_conflict_winner
         async def scalar(self, _statement):
             return author
 
-    rewards = []
-
-    async def award(*args, **kwargs):
-        rewards.append((args, kwargs))
-
+    award = AsyncMock()
     monkeypatch.setattr(economy, "change_balance", award)
     session = AtomicViewSession()
 
@@ -1205,24 +1198,21 @@ def test_unique_view_insert_only_rewards_and_increments_on_first_conflict_winner
     assert circle.earnings == 7
     assert author.xp == 100
     assert author.level == 2
-    assert len(rewards) == 1
-    assert rewards[0][1]["idempotency_key"] == "view:31:12"
+    award.assert_not_awaited()
     inserts = [sql for sql in session.statements if "INSERT INTO view_records" in sql]
     assert len(inserts) == 2
     assert all("ON CONFLICT (user_id, videocircle_id) DO NOTHING" in sql for sql in inserts)
     assert sum("UPDATE videocircles" in sql for sql in session.statements) == 1
+    assert all("earnings=" not in sql for sql in session.statements)
 
 
-def test_circle_keeps_first_unique_view_reward_behavior(monkeypatch):
+def test_circle_unique_view_does_not_credit_author(monkeypatch):
+    from unittest.mock import AsyncMock
     from app.services import economy
 
     user = SimpleNamespace(id=12)
     author = SimpleNamespace(id=90, balance=0, xp=0, level=1)
-    circle = _feed_circle(
-        author_id=author.id,
-        views=0,
-        earnings=0,
-    )
+    circle = _feed_circle(author_id=author.id, views=0, earnings=0)
 
     class InsertResult:
         def scalar_one_or_none(self):
@@ -1231,8 +1221,8 @@ def test_circle_keeps_first_unique_view_reward_behavior(monkeypatch):
     class Session:
         statements = []
 
-        async def execute(self, _statement):
-            self.statements.append(str(_statement.compile(
+        async def execute(self, statement):
+            self.statements.append(str(statement.compile(
                 dialect=postgresql.dialect(),
                 compile_kwargs={"literal_binds": True},
             )))
@@ -1241,21 +1231,15 @@ def test_circle_keeps_first_unique_view_reward_behavior(monkeypatch):
         async def scalar(self, _statement):
             return author
 
-    rewards = []
-
-    async def award(*args, **kwargs):
-        rewards.append((args, kwargs))
-
+    award = AsyncMock()
     monkeypatch.setattr(economy, "change_balance", award)
 
     assert asyncio.run(_record_unique_view(Session(), user, circle))
     assert circle.views == 1
-    assert any(
-        "earnings=(videocircles.earnings + 1)" in statement
-        for statement in Session.statements
-    )
     assert author.xp == 1
-    assert len(rewards) == 1
+    award.assert_not_awaited()
+    assert any("views=(videocircles.views + 1)" in statement for statement in Session.statements)
+    assert all("earnings=" not in statement for statement in Session.statements)
 
 
 def test_author_self_view_does_not_increase_earnings_or_reward(monkeypatch):

@@ -10,8 +10,8 @@ from app.models.author_bundle import (
 from app.models.creator_profile import CreatorProfile
 from app.models.user import User
 from app.models.videocircle import VideoCircle
-from app.services.economy import MAX_BALANCE, change_balance, credit_withdrawable_balance, lock_user_balances
-from app.services.marketplace import platform_commission_percent, profile_is_public
+from app.services.economy import MAX_BALANCE, change_balance, lock_user_balances
+from app.services.marketplace import profile_is_public
 
 
 def validate_bundle_price(value: int) -> int:
@@ -314,8 +314,9 @@ async def purchase_author_bundle(
     if buyer.balance < price:
         raise ValueError("Недостаточно Circles Coin")
 
-    commission_amount = price * platform_commission_percent() // 100
-    creator_amount = price - commission_amount
+    # Purchases remain enabled; creator payouts are disabled.
+    creator_amount = 0
+    commission_amount = price
     idempotency_key = f"author-bundle:{buyer.id}:{bundle.id}"
     purchase = AuthorBundlePurchase(
         buyer_id=buyer.id,
@@ -347,14 +348,6 @@ async def purchase_author_bundle(
             "author_bundle_purchase",
             f"Покупка набора #{bundle.id}: {bundle.name}",
             idempotency_key=f"{idempotency_key}:buyer",
-        )
-        await credit_withdrawable_balance(
-            session,
-            author,
-            creator_amount,
-            "withdrawable_bundle_sale",
-            f"Доход с продажи набора #{bundle.id}",
-            idempotency_key=f"{idempotency_key}:author-withdrawable",
         )
     await session.flush()
     return purchase, items, True

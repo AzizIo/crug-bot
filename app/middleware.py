@@ -9,7 +9,6 @@ from aiogram.exceptions import TelegramAPIError
 from sqlalchemy import func, select, update
 
 from app.db import AsyncSessionLocal
-from app.features import monetization_enabled, monetization_disabled_message
 from app.handlers.states import (
     AdminBalanceChange,
     AdminBulkAddCircles,
@@ -303,32 +302,3 @@ class RequiredSponsorsMiddleware(BaseMiddleware):
             await event.answer(text)
         elif isinstance(event, CallbackQuery):
             await event.answer("Не удалось проверить подписку. Попробуйте позже.", show_alert=True)
-
-
-
-class MonetizationDisabledMiddleware(BaseMiddleware):
-    """Hide profiles, bundle marketplace and Premium when monetization is off."""
-
-    async def __call__(
-        self,
-        handler: Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]],
-        event: TelegramObject,
-        data: dict[str, Any],
-    ) -> Any:
-        if monetization_enabled():
-            return await handler(event, data)
-
-        # A payment may have completed just before the feature was disabled.
-        # Let the existing successful-payment handler settle it.
-        if isinstance(event, Message) and event.successful_payment is not None:
-            return await handler(event, data)
-
-        state = data.get("state")
-        if state is not None:
-            await state.clear()
-
-        if isinstance(event, CallbackQuery):
-            await event.answer(monetization_disabled_message(), show_alert=True)
-        elif isinstance(event, Message):
-            await event.answer(monetization_disabled_message())
-        return None
