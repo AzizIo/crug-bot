@@ -82,3 +82,9 @@ class CreatorBundle(StatesGroup):
 
 class ProfileFeed(StatesGroup):
     browsing = State()
+
+
+class CreatorOnboarding(StatesGroup):
+    photo = State()
+    description = State()
+    nickname = State()
