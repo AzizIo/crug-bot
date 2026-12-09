@@ -1086,3 +1086,88 @@ def test_clear_feed_messages_keeps_video_and_details_when_navigating():
     bot.delete_message.assert_awaited_once_with(500, 12)
     assert state.data["feed_video_message_id"] is None
     assert state.data["feed_details_message_id"] is None
+
+
+def test_activity_tracking_middleware_updates_activity_and_releases_claim(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app import middleware
+
+    calls = []
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def execute(self, statement):
+            calls.append(statement)
+
+        async def commit(self):
+            calls.append("commit")
+
+    monkeypatch.setattr(middleware, "AsyncSessionLocal", Session)
+    event = SimpleNamespace(from_user=SimpleNamespace(id=123))
+
+    async def handler(_event, _data):
+        calls.append("handler")
+        return "handled"
+
+    result = asyncio.run(
+        middleware.ActivityTrackingMiddleware()(handler, event, {})
+    )
+
+    assert result == "handled"
+    assert len(calls) == 3
+    assert calls[-1] == "handler"
+
+
+def test_reactivation_settings_are_independent_from_advertising_settings(monkeypatch):
+    monkeypatch.setenv("BOT_TOKEN", "123:test-token")
+    from types import SimpleNamespace
+
+    from app.handlers.start import _notification_settings_view
+
+    user = SimpleNamespace(
+        disable_ads=True,
+        disable_reactivation=False,
+    )
+    text, keyboard = _notification_settings_view(user)
+    assert "Рекламные задания: <b>отключены</b>" in text
+    assert "Напоминания о возвращении: <b>включены</b>" in text
+    callbacks = [
+        button.callback_data
+        for row in keyboard.inline_keyboard
+        for button in row
+    ]
+    assert "ads:enable" in callbacks
+    assert "notifications:reactivation:disable" in callbacks
+
+    user.disable_ads = False
+    user.disable_reactivation = True
+    text, keyboard = _notification_settings_view(user)
+    assert "Рекламные задания: <b>включены</b>" in text
+    assert "Напоминания о возвращении: <b>отключены</b>" in text
+    callbacks = [
+        button.callback_data
+        for row in keyboard.inline_keyboard
+        for button in row
+    ]
+    assert "ads:disable" in callbacks
+    assert "notifications:reactivation:enable" in callbacks
+
+
+def test_daily_screen_links_to_notification_preferences(monkeypatch):
+    monkeypatch.setenv("BOT_TOKEN", "123:test-token")
+    from app.handlers.start import _daily_keyboard
+
+    callbacks = [
+        button.callback_data
+        for row in _daily_keyboard().inline_keyboard
+        for button in row
+    ]
+    assert "notifications:settings" in callbacks
