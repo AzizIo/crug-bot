@@ -6,10 +6,11 @@ from .admin import router as admin_router
 from .profiles import router as profiles_router
 from .categories_admin import router as categories_admin_router
 from .bundles import router as author_bundles_router
+from .withdrawals import router as withdrawals_router
 
 __all__ = [
     "start_router", "feed_router", "publish_router", "premium_router", "admin_router",
     "profiles_router",
     "categories_admin_router",
-    "author_bundles_router",
+    "author_bundles_router", "withdrawals_router",
 ]
