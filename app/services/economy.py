@@ -185,6 +185,17 @@ async def credit_withdrawable_balance(
     return transaction
 
 
+def configured_creator_circle_reward() -> int:
+    raw = os.getenv("CIRCLE_FEED_REWARD_WITHDRAWAL", "5")
+    try:
+        reward = int(raw)
+    except ValueError as exc:
+        raise ValueError("CIRCLE_FEED_REWARD_WITHDRAWAL must be an integer") from exc
+    if not 0 <= reward <= 1_000_000:
+        raise ValueError("CIRCLE_FEED_REWARD_WITHDRAWAL must be between 0 and 1000000")
+    return reward
+
+
 def configured_feed_view_cost() -> int:
     return DEFAULT_FEED_VIEW_COST_CC
 
