@@ -1202,7 +1202,7 @@ def test_daily_screen_links_to_notification_preferences(monkeypatch):
     assert "notifications:settings" in callbacks
 
 
-def test_notification_opt_out_remains_available_before_sponsor_subscription():
+def test_legacy_notification_control_callback_remains_reachable_before_sponsor_subscription():
     from datetime import datetime, timezone
 
     from aiogram.types import CallbackQuery, Chat, Message, User as TelegramUser
