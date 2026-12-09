@@ -498,6 +498,12 @@ async def test_full_author_bundle_automatically_tracks_all_approved_circles(pg_d
     new_circle_id = await pg_db.create_circle(author_id)
     async with pg_db.sessions.begin() as session:
         bundle, refreshed = await get_or_create_full_author_bundle(session, author_id)
+        assert bundle.id == (await session.scalar(
+            select(AuthorBundle.id).where(
+                AuthorBundle.author_id == author_id,
+                AuthorBundle.is_full_collection.is_(True),
+            )
+        ))
         assert {circle.id for circle in refreshed} == {*circle_ids, new_circle_id}
         indexed_ids = set((await session.scalars(
             select(AuthorBundleItem.videocircle_id).where(
@@ -505,6 +511,18 @@ async def test_full_author_bundle_automatically_tracks_all_approved_circles(pg_d
             )
         )).all())
         assert indexed_ids == {*circle_ids, new_circle_id}
+
+    with pytest.raises(IntegrityError):
+        async with pg_db.sessions.begin() as session:
+            session.add(AuthorBundle(
+                author_id=author_id,
+                name="Duplicate full collection",
+                description="",
+                price=5,
+                is_active=False,
+                is_full_collection=True,
+            ))
+            await session.flush()
 
 
 @pytest.mark.asyncio
