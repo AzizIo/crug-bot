@@ -2,12 +2,14 @@ from datetime import datetime, timezone
 import os
 import re
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.author_bundle import AuthorBundle
 from app.models.creator_collection_purchase import CreatorCollectionPurchase, CreatorCollectionPurchaseItem
 from app.models.creator_contact_purchase import CreatorContactPurchase
 from app.models.creator_profile import CreatorProfile
+from app.models.profile_support import ProfileView
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.videocircle import VideoCircle
@@ -180,6 +182,62 @@ async def available_author_circles_page(
         .limit(limit)
     )).all())
     return circles, total, offset
+
+
+async def claim_next_creator_profile(
+    session: AsyncSession,
+    viewer_telegram_id: int,
+) -> tuple[CreatorProfile | None, int, int]:
+    viewer = await session.scalar(
+        select(User)
+        .where(User.telegram_id == viewer_telegram_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if not viewer:
+        return None, 0, 0
+
+    profile = await session.scalar(
+        select(CreatorProfile)
+        .join(User, User.id == CreatorProfile.user_id)
+        .where(
+            CreatorProfile.user_id != viewer.id,
+            or_(
+                CreatorProfile.moderation_status == "approved",
+                and_(
+                    CreatorProfile.has_approved_version.is_(True),
+                    CreatorProfile.moderation_status.in_(("pending", "rejected")),
+                ),
+            ),
+            CreatorProfile.is_hidden.is_(False),
+            User.is_blocked.is_(False),
+            ~select(ProfileView.id).where(
+                ProfileView.viewer_id == viewer.id,
+                ProfileView.profile_id == CreatorProfile.id,
+            ).exists(),
+        )
+        .order_by(CreatorProfile.updated_at.desc(), CreatorProfile.id.asc())
+        .limit(1)
+    )
+    if not profile:
+        return None, 0, 0
+
+    circle_count = await session.scalar(
+        select(func.count()).select_from(VideoCircle).where(
+            VideoCircle.author_id == profile.user_id,
+            VideoCircle.status == "approved",
+            VideoCircle.is_moderated.is_(True),
+        )
+    )
+    bundle_count = await session.scalar(
+        select(func.count()).select_from(AuthorBundle).where(
+            AuthorBundle.author_id == profile.user_id,
+            AuthorBundle.is_active.is_(True),
+        )
+    )
+    session.add(ProfileView(viewer_id=viewer.id, profile_id=profile.id))
+    await session.flush()
+    return profile, circle_count or 0, bundle_count or 0
 
 
 async def _lock_marketplace_users(session: AsyncSession, *user_ids: int) -> dict[int, User]:

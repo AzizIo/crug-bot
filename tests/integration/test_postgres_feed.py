@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import and_, delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.handlers.admin_preview import apply_preview_action
@@ -23,6 +23,7 @@ from app.models import (
     FirstPurchaseCampaign,
     Payment,
     ProfileModerationDecision,
+    ProfileView,
     Transaction,
     User,
     VideoCircle,
@@ -30,6 +31,7 @@ from app.models import (
 )
 from app.services.marketplace import (
     available_author_circles_page,
+    claim_next_creator_profile,
     profile_is_public,
     set_profile_moderation,
     submit_profile_for_moderation,
@@ -1014,6 +1016,73 @@ async def test_profile_edits_stay_pending_until_approval(pg_db):
             )
         )
     assert decision_count == 2
+
+
+@pytest.mark.asyncio
+async def test_profile_feed_excludes_persistently_viewed_profiles_and_serializes_requests(
+    pg_db,
+):
+    viewer_id = await pg_db.create_user()
+    author_ids = [
+        await pg_db.create_user(),
+        await pg_db.create_user(),
+    ]
+    async with pg_db.sessions.begin() as session:
+        session.add_all([
+            CreatorProfile(
+                user_id=author_id,
+                nickname=f"Author {index}",
+                description="",
+                moderation_status="approved",
+            )
+            for index, author_id in enumerate(author_ids)
+        ])
+
+    async with pg_db.sessions() as session:
+        viewer = await session.get(User, viewer_id)
+        viewer_telegram_id = viewer.telegram_id
+        eligible_count = await session.scalar(
+            select(func.count(CreatorProfile.id))
+            .join(User, User.id == CreatorProfile.user_id)
+            .where(
+                CreatorProfile.user_id != viewer_id,
+                or_(
+                    CreatorProfile.moderation_status == "approved",
+                    and_(
+                        CreatorProfile.has_approved_version.is_(True),
+                        CreatorProfile.moderation_status.in_(("pending", "rejected")),
+                    ),
+                ),
+                CreatorProfile.is_hidden.is_(False),
+                User.is_blocked.is_(False),
+            )
+        )
+
+    async def claim_next():
+        async with pg_db.sessions.begin() as session:
+            profile, _, _ = await claim_next_creator_profile(
+                session,
+                viewer_telegram_id,
+            )
+            return profile.id if profile else None
+
+    claimed_ids = list(await asyncio.gather(claim_next(), claim_next()))
+    for _ in range(max(0, (eligible_count or 0) - len(claimed_ids))):
+        profile_id = await claim_next()
+        assert profile_id is not None
+        claimed_ids.append(profile_id)
+    exhausted = await claim_next()
+    async with pg_db.sessions() as session:
+        view_count = await session.scalar(
+            select(func.count(ProfileView.id)).where(
+                ProfileView.viewer_id == viewer_id,
+            )
+        )
+
+    assert all(profile_id is not None for profile_id in claimed_ids)
+    assert len(claimed_ids) == len(set(claimed_ids))
+    assert exhausted is None
+    assert view_count == eligible_count
 
 
 @pytest.mark.asyncio

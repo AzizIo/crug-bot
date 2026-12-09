@@ -3,18 +3,18 @@ from html import escape
 
 from aiogram import F, Router, types
 from aiogram.fsm.context import FSMContext
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.db import AsyncSessionLocal
 from app.handlers.states import CreatorProfileEdit
 from app.models.author_bundle import AuthorBundle
 from app.models.creator_profile import CreatorProfile
-from app.models.profile_support import ProfileView
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.services.marketplace import (
     author_earnings,
+    claim_next_creator_profile,
     get_or_create_profile,
     purchase_contact,
     profile_is_public,
@@ -330,66 +330,25 @@ async def show_my_circle(callback: types.CallbackQuery):
     )
 
 
-async def _next_profile_card(message: types.Message, viewer_telegram_id: int, state: FSMContext, *, new_message: bool) -> bool:
-    data = await state.get_data()
-    viewed_ids = set(data.get("profile_feed_viewed_ids", []))
+async def _next_profile_card(
+    message: types.Message,
+    viewer_telegram_id: int,
+) -> bool:
     async with AsyncSessionLocal() as session:
-        viewer = await session.scalar(select(User).where(User.telegram_id == viewer_telegram_id))
-        if not viewer:
-            return False
-        candidates = list((await session.scalars(
-            select(CreatorProfile)
-            .join(User, User.id == CreatorProfile.user_id)
-            .where(
-                CreatorProfile.user_id != viewer.id,
-                or_(
-                    CreatorProfile.moderation_status == "approved",
-                    and_(
-                        CreatorProfile.has_approved_version.is_(True),
-                        CreatorProfile.moderation_status.in_(("pending", "rejected")),
-                    ),
-                ),
-                CreatorProfile.is_hidden.is_(False),
-                User.is_blocked.is_(False),
-                ~CreatorProfile.id.in_(viewed_ids) if viewed_ids else True,
-            )
-            .order_by(CreatorProfile.updated_at.desc(), CreatorProfile.id.asc())
-            .limit(20)
-        )).all())
-        if not candidates:
-            await state.update_data(profile_feed_viewed_ids=list(viewed_ids))
-            await session.commit()
-            return False
-        profile = candidates[0]
-        count = await session.scalar(select(func.count()).select_from(VideoCircle).where(
-            VideoCircle.author_id == profile.user_id,
-            VideoCircle.status == "approved",
-            VideoCircle.is_moderated.is_(True),
-        ))
-        existing_view = await session.scalar(select(ProfileView).where(
-            ProfileView.viewer_id == viewer.id,
-            ProfileView.profile_id == profile.id,
-        ))
-        if not existing_view:
-            session.add(ProfileView(viewer_id=viewer.id, profile_id=profile.id))
+        profile, circle_count, bundle_count = await claim_next_creator_profile(
+            session,
+            viewer_telegram_id,
+        )
         await session.commit()
-        author = await session.scalar(select(User).where(User.id == profile.user_id))
-    viewed_ids.add(profile.id)
-    await state.update_data(profile_feed_viewed_ids=list(viewed_ids))
+    if not profile:
+        return False
 
     text = (
         f"<b>👥 АНКЕТА АВТОРА</b>\n"
         f"<b>{escape(profile.nickname)}</b>\n"
         f"{escape(profile.description[:300]) if profile.description else 'Описание не указано'}\n"
-        f"🎬 Кружков: <b>{count or 0}</b>"
+        f"🎬 Кружков: <b>{circle_count}</b>"
     )
-    async with AsyncSessionLocal() as session:
-        bundle_count = await session.scalar(
-            select(func.count()).select_from(AuthorBundle).where(
-                AuthorBundle.author_id == profile.user_id,
-                AuthorBundle.is_active.is_(True),
-            )
-        )
     text += f"\n🎁 Доступных наборов: <b>{bundle_count or 0}</b>"
 
     rows = [[
@@ -408,16 +367,18 @@ async def _next_profile_card(message: types.Message, viewer_telegram_id: int, st
 
 
 @router.message(F.text.in_({"👥 Смотреть анкеты", "Смотреть анкеты"}))
-async def show_profile_feed(message: types.Message, state: FSMContext):
-    await state.update_data(profile_feed_viewed_ids=[])
-    shown = await _next_profile_card(message, message.from_user.id, state, new_message=True)
+async def show_profile_feed(message: types.Message):
+    shown = await _next_profile_card(message, message.from_user.id)
     if not shown:
-        await message.answer("Пока нет доступных одобренных анкет.")
+        await message.answer("Пока нет новых доступных одобренных анкет.")
 
 
 @router.callback_query(F.data == "profile_feed:next")
-async def next_profile_feed(callback: types.CallbackQuery, state: FSMContext):
-    shown = await _next_profile_card(callback.message, callback.from_user.id, state, new_message=True)
+async def next_profile_feed(callback: types.CallbackQuery):
+    if not isinstance(callback.message, types.Message):
+        await callback.answer("Сообщение анкеты больше недоступно.", show_alert=True)
+        return
+    shown = await _next_profile_card(callback.message, callback.from_user.id)
     if not shown:
         await callback.answer("Анкеты закончились", show_alert=True)
     else:
