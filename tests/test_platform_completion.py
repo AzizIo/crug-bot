@@ -64,3 +64,5 @@ def test_full_author_bundle_migration_is_present():
     assert 'revision = "0014_full_author_bundle"' in migration
     assert "is_full_collection" in migration
     assert "uq_author_bundle_full_collection_author" in migration
+    assert "author_bundle_purchases" in migration
+    assert "NOT EXISTS" in migration
