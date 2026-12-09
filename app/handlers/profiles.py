@@ -69,6 +69,7 @@ def profile_keyboard(profile: CreatorProfile, own: bool = False) -> types.Inline
             [types.InlineKeyboardButton(text="📷 Фотография", callback_data="profile_edit:photo")],
             [types.InlineKeyboardButton(text="🎁 Мои наборы", callback_data="author_bundle:list")],
             [types.InlineKeyboardButton(text="🔐 Приватность", callback_data="profile_privacy")],
+            [types.InlineKeyboardButton(text="💸 Вывести VC", url="https://t.me/vivod_krug")],
             [types.InlineKeyboardButton(text="🎬 Мои кружки", callback_data="profile_mycircles")],
             [types.InlineKeyboardButton(text="➕ Загрузить кружок", callback_data="publish:start")],
         ])
