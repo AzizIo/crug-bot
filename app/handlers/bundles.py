@@ -155,7 +155,7 @@ async def _show_owned_bundle(message: types.Message, telegram_id: int) -> None:
         f"🛒 Покупок: <b>{purchase_count or 0}</b>\n"
         f"Статус продаж: <b>{'открыты' if active else 'выключены'}</b>\n\n"
         f"Ваша доля с каждой продажи: <b>{100 - platform_commission_percent()}%</b>. "
-        "Доход зачисляется в отдельную валюту VC для вывода и не попадает в баланс CC.\\n"
+        "Доход зачисляется в отдельную валюту VC для вывода и не попадает в баланс CC.\n"
         "Отдельный просмотр кружка по-прежнему стоит 1 CC."
     )
     bundle_for_keyboard = AuthorBundle(
