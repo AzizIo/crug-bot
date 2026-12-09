@@ -113,6 +113,7 @@ def _admin_group_keyboard(group: str) -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="👤 Пользователи", callback_data="admin:users")],
             [InlineKeyboardButton(text="🧾 Журнал баланса", callback_data="admin:audit")],
             [InlineKeyboardButton(text="⭐ Цены Stars", callback_data="admin:star_pricing")],
+            [InlineKeyboardButton(text="💸 Заявки на вывод", callback_data="admin:withdrawals")],
         ],
         "growth": [
             [
