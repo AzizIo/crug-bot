@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from aiogram.types import User as TelegramUser
 
+from app.features import monetization_enabled
 from app.models.user import User
 
 
@@ -49,7 +50,7 @@ async def get_or_create_user(
         return user
 
     referrer = None
-    if referrer_id and referrer_id != telegram_user.id:
+    if monetization_enabled() and referrer_id and referrer_id != telegram_user.id:
         referrer = await session.scalar(select(User).where(User.telegram_id == referrer_id))
 
     user = User(
@@ -61,29 +62,30 @@ async def get_or_create_user(
     session.add(user)
     await session.flush()
 
-    from app.services.economy import change_balance
+    if monetization_enabled():
+        from app.services.economy import change_balance
 
-    start_bonus = configured_reward("START_BONUS_CC", 3)
-    if start_bonus:
-        await change_balance(
-            session,
-            user,
-            start_bonus,
-            "welcome",
-            "Стартовый бонус Circle Nova",
-            idempotency_key=f"welcome:{user.id}",
-        )
-    if referrer:
-        referral_welcome_bonus = configured_reward("REFERRAL_WELCOME_BONUS_CC", 2)
-        if referral_welcome_bonus:
+        start_bonus = configured_reward("START_BONUS_CC", 3)
+        if start_bonus:
             await change_balance(
                 session,
                 user,
-                referral_welcome_bonus,
-                "referral_welcome",
-                "Бонус за регистрацию по приглашению",
-                idempotency_key=f"referral-welcome:{user.id}",
+                start_bonus,
+                "welcome",
+                "Стартовый бонус Circle Nova",
+                idempotency_key=f"welcome:{user.id}",
             )
+        if referrer:
+            referral_welcome_bonus = configured_reward("REFERRAL_WELCOME_BONUS_CC", 2)
+            if referral_welcome_bonus:
+                await change_balance(
+                    session,
+                    user,
+                    referral_welcome_bonus,
+                    "referral_welcome",
+                    "Бонус за регистрацию по приглашению",
+                    idempotency_key=f"referral-welcome:{user.id}",
+                )
     return user
 
 
@@ -91,6 +93,8 @@ async def reward_referrer_for_first_publication(
     session: AsyncSession,
     referred_user_id: int,
 ) -> bool:
+    if not monetization_enabled():
+        return False
     referred = await session.get(User, referred_user_id)
     if not referred or not referred.referrer_id:
         return False
