@@ -62,6 +62,8 @@ from app.services.economy import (
     REFUND_RECONCILIATION_DELAY,
     cancel_pending_refund,
     change_balance,
+    credit_withdrawable_balance,
+    configured_creator_circle_reward,
     configured_first_purchase_bonus,
     confirm_pending_refund,
     refund_payment,
@@ -2976,7 +2978,18 @@ async def _moderate_pending_circle(
         circle.is_moderated = True
         inviter_telegram_id = None
         referral_rewarded = False
+        creator_reward = 0
         if approve:
+            creator_reward = configured_creator_circle_reward()
+            if creator_reward and circle.author:
+                await credit_withdrawable_balance(
+                    session,
+                    circle.author,
+                    creator_reward,
+                    "withdrawable_circle_feed_reward",
+                    f"Награда за публикацию кружка #{circle.id}",
+                    idempotency_key=f"circle-feed-reward:{circle.id}",
+                )
             from app.services.users import reward_referrer_for_first_publication
 
             if circle.author and circle.author.referrer_id:
@@ -3017,7 +3030,12 @@ async def _moderate_pending_circle(
     await _notify_author(
         callback,
         author,
-        "✅ Ваш кружок одобрен и опубликован!"
+        (
+            f"✅ Ваш кружок одобрен и опубликован! Вам начислено "
+            f"<b>{creator_reward} VC</b> в валюту для вывода."
+            if creator_reward
+            else "✅ Ваш кружок одобрен и опубликован!"
+        )
         if approve
         else "❌ Ваш кружок отклонён модератором.",
     )
