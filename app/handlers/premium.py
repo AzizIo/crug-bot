@@ -61,12 +61,9 @@ def _parse_star_invoice_payload(
 
 def _premium_text() -> str:
     return (
-        "<b>💎 CIRCLE NOVA PREMIUM</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
-        "<b>×2</b> — ежедневная награда Circles Coin\n\n"
-        "<i>Поддержите Circle Nova и получайте увеличенную ежедневную награду.</i>\n"
-        "<i>Новые кружки в ленте по-прежнему стоят 1 CC за просмотр.</i>\n\n"
-        "Выберите тариф ➡️"
+        "<b>💎 PREMIUM</b>\n"
+        "Безлимитные просмотры кружков.\n\n"
+        "Выберите срок подписки."
     )
 
 
@@ -84,7 +81,7 @@ def _premium_keyboard(
         ],
         [
             premium_button(
-                f"💎  1 год · {prices['premium:year']:,} ⭐  ·  ВЫГОДНЕЕ".replace(",", " "),
+                f"💎  1 год · {prices['premium:year']:,} ⭐".replace(",", " "),
                 "buy_premium:year",
             )
         ],
@@ -109,6 +106,8 @@ async def premium_menu(callback: types.CallbackQuery):
     "💎 Premium активен",
     "Premium",
     "Premium активен",
+    "💎 Premium ✓",
+    "Premium ✓",
 }))
 async def premium_from_keyboard(message: types.Message, state: FSMContext):
     from app.handlers.feed import clear_feed_messages
@@ -131,7 +130,7 @@ async def buy_premium(callback: types.CallbackQuery):
     title = "Circle Nova Premium — месяц" if period == "month" else "Circle Nova Premium — год"
     await callback.message.answer_invoice(
         title=title,
-        description="Premium-подписка с удвоенной ежедневной наградой Circles Coin",
+        description="Безлимитные просмотры кружков на срок подписки.",
         payload=f"premium:{period}:{stars}",
         currency="XTR",
         prices=[LabeledPrice(label="Premium", amount=stars)],
@@ -168,7 +167,7 @@ def _coins_keyboard(
                 callback_data="buy_coins:large",
             ),
         ],
-        [types.InlineKeyboardButton(text="💎 Premium · ×2 ежедневный бонус", callback_data="premium")],
+        [types.InlineKeyboardButton(text="💎 Premium · безлимит", callback_data="premium")],
         [types.InlineKeyboardButton(text="◀️ Назад", callback_data="balance")],
     ])
 
@@ -179,8 +178,8 @@ def _balance_keyboard() -> types.InlineKeyboardMarkup:
             types.InlineKeyboardButton(text="💸 Зарабатывать", callback_data="daily"),
             types.InlineKeyboardButton(text="⭐ Купить", callback_data="coins"),
         ],
-        [types.InlineKeyboardButton(text="👥 Позвать друга — получить CC", callback_data="referral")],
-        [types.InlineKeyboardButton(text="💎 Premium · ×2 бонус", callback_data="premium")],
+        [types.InlineKeyboardButton(text="🔗 Пригласить друга", callback_data="referral")],
+        [types.InlineKeyboardButton(text="💎 Premium · безлимит", callback_data="premium")],
         [types.InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu")],
     ])
 
@@ -203,28 +202,18 @@ async def _load_balance(telegram_id: int):
 
 def _balance_text(balance: int, transactions: list[Transaction]) -> str:
     lines = [
-        f"🪙 <b>Баланс: {format_number(balance)} CC</b> — просмотр нового кружка стоит 1 CC.",
-        "",
-        "Монеты можно получить за ежедневный бонус, рекламные задания, приглашения друзей и промо-чеки.",
-        "Пополнить баланс можно за ⭐ в «Магазине».",
+        f"💰 <b>Баланс: {format_number(balance)} CC</b>",
+        "🎬 Просмотр — 1 CC · 💎 Premium — безлимит.",
+        "🎁 CC: бонусы, задания, приглашения и чеки.",
     ]
     if balance <= 0:
-        lines.extend([
-            "",
-            "<b>Коины закончились?</b>",
-            "• Заберите ежедневный бонус в разделе «🎁 Бонусы».",
-            "• Выполняйте доступные рекламные задания и приглашайте друзей.",
-            "• Активируйте промо-чеки или пополните баланс в «Магазине».",
-            "CC нельзя вывести напрямую. Старый баланс VC, если он есть, выводится отдельно через профиль после проверки администратора.",
-        ])
+        lines.append("CC закончились? Забери бонус или пополни баланс в магазине.")
     if transactions:
-        lines.extend(["", "<b>Последние операции</b>"])
-        for transaction in transactions:
+        lines.extend(["", "<b>История</b>"])
+        for transaction in transactions[:2]:
             amount = format_number(abs(transaction.amount))
             signed_amount = f"+{amount}" if transaction.amount > 0 else f"−{amount}"
-            description = escape(
-                (transaction.description or transaction.type)[:64]
-            )
+            description = escape((transaction.description or transaction.type)[:40])
             lines.append(f"• {signed_amount} CC · {description}")
     else:
         lines.append("\nОпераций пока нет.")
@@ -264,12 +253,10 @@ async def coins_menu(callback: types.CallbackQuery):
         prices = await get_star_prices(session)
     promotion = await _first_coin_purchase_offer(callback.from_user.id)
     await callback.message.edit_text(
-        "<b>⭐ МАГАЗИН CIRCLES COIN</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
-        "Выберите пакет монет. Оплата проходит через Telegram Stars.\n"
-        "Чем больше пакет, тем больше CC получите.\n\n"
-        + (f"{promotion}\n\n" if promotion else "")
-        + "🪙 1 CC = один просмотр нового кружка.",
+        "<b>⭐ МАГАЗИН CC</b>\n"
+        "Выбери пакет · оплата Telegram Stars.\n"
+        "1 CC = 1 просмотр. Premium — безлимит.\n\n"
+        + (f"{promotion}\n\n" if promotion else ""),
         reply_markup=_coins_keyboard(prices),
     )
     await callback.answer()
@@ -334,7 +321,7 @@ async def buy_coins(callback: types.CallbackQuery):
     stars = prices[f"coins:{pack_id}"]
     await callback.message.answer_invoice(
         title=f"{coins:,} Circles Coin".replace(",", " "),
-        description="Пакет внутренней валюты Circle Nova",
+        description="Пакет CC для функций бота.",
         payload=f"coins:{pack_id}:{stars}",
         currency="XTR",
         prices=[LabeledPrice(label=f"{coins} Circles Coin", amount=stars)],
@@ -440,14 +427,13 @@ async def successful_payment(message: types.Message):
     if created:
         if expires:
             await message.answer(
-                "<b>💎 PREMIUM АКТИВИРОВАН</b>\n"
-                "━━━━━━━━━━━━━━━━━━\n\n"
-                f"Подписка действует до {expires.strftime('%d.%m.%Y')}. Спасибо за поддержку!",
+                f"💎 Premium активен до {expires.strftime('%d.%m.%Y')}.\n"
+                "Безлимитные просмотры кружков включены.",
             )
         else:
             coins = COIN_PACKS[product_id]
             await message.answer(
-                f"✅ На баланс начислено <b>{coins:,}</b> Circles Coin.".replace(",", " ")
+                f"✅ +{coins:,} CC зачислено.".replace(",", " ")
             )
     else:
         await message.answer("✅ Этот платеж уже обработан")
