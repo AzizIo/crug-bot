@@ -907,6 +907,48 @@ async def test_category_deletion_preserves_publication_without_category(pg_db):
 
 
 @pytest.mark.asyncio
+async def test_admin_category_lists_are_loaded_by_page(pg_db):
+    async with pg_db.sessions() as session:
+        existing_count = await session.scalar(
+            select(func.count()).select_from(ContentCategory)
+        )
+    category_ids = [
+        await pg_db.create_category(name=f"Paged category {index}")
+        for index in range(categories_admin.PAGE_SIZE + 3)
+    ]
+    expected_total = (existing_count or 0) + len(category_ids)
+    last_page_expected_offset = (
+        ((expected_total - 1) // categories_admin.PAGE_SIZE)
+        * categories_admin.PAGE_SIZE
+        if expected_total
+        else 0
+    )
+
+    async with pg_db.sessions() as session:
+        first_page, total, first_offset = await categories_admin._category_page(
+            session,
+            0,
+        )
+        last_page, last_total, last_offset = await categories_admin._category_page(
+            session,
+            last_page_expected_offset,
+        )
+        clamped_page, clamped_total, clamped_offset = await categories_admin._category_page(
+            session,
+            10_000,
+        )
+
+    assert total == last_total == clamped_total == expected_total
+    assert first_offset == 0
+    assert last_offset == clamped_offset == last_page_expected_offset
+    assert len(first_page) == min(categories_admin.PAGE_SIZE, expected_total)
+    assert len(last_page) == expected_total - last_page_expected_offset
+    assert [category.id for category in clamped_page] == [
+        category.id for category in last_page
+    ]
+
+
+@pytest.mark.asyncio
 async def test_individual_circle_prices_are_rejected_by_postgres(pg_db):
     author_id = await pg_db.create_user()
     circle_id = await pg_db.create_circle(author_id)
