@@ -485,8 +485,8 @@ async def _render_feed(
             )
             author_is_public = bool(
                 author
-                and not author.is_anonymous
-                and not _is_admin_telegram_user(author.telegram_id)
+                and not getattr(author, "is_anonymous", False)
+                and not _is_admin_telegram_user(getattr(author, "telegram_id", None))
             )
             public_author_id = circle.author_id if author_is_public else None
             allow_contact = bool(
@@ -660,8 +660,8 @@ async def open_feed_circle(
             author = await session.scalar(select(User).where(User.id == circle.author_id))
             author_is_public = bool(
                 author
-                and not author.is_anonymous
-                and not _is_admin_telegram_user(author.telegram_id)
+                and not getattr(author, "is_anonymous", False)
+                and not _is_admin_telegram_user(getattr(author, "telegram_id", None))
             )
             public_author_id = circle.author_id if author_is_public else None
             allow_contact = bool(
