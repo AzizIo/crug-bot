@@ -89,3 +89,8 @@ class CreatorOnboarding(StatesGroup):
     description = State()
     nickname = State()
     price = State()
+
+
+class CreatorWithdrawalFlow(StatesGroup):
+    amount = State()
+    details = State()
