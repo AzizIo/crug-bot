@@ -16,7 +16,6 @@ from app.models.promotion import FirstPurchaseBonusGrant, FirstPurchaseCampaign
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.services.economy import (
-    STAR_PACKS,
     activate_premium_purchase,
     apply_stars_pack_payment,
     refund_payment,
@@ -289,25 +288,25 @@ async def balance_from_callback(callback: types.CallbackQuery):
     await callback.answer()
 
 
-@router.callback_query(F.data == "coins")
-async def coins_menu(
-    callback: types.CallbackQuery,
-    state: FSMContext | None = None,
-):
+async def _show_coins_menu(callback: types.CallbackQuery) -> None:
     async with AsyncSessionLocal() as session:
         prices = await get_star_prices(session)
         coin_pack_amounts = await get_coin_pack_amounts(session)
     promotion = await _first_coin_purchase_offer(callback.from_user.id)
     await callback.message.edit_text(
-        "<b>⭐ МАГАЗИН CC</b>\n"
-        "Выбери пакет или введи своё количество. Оплата — Telegram Stars.\n"
-        "Базовый курс: 2 ⭐ = 1 CC. В пакетах побольше есть скидка.\n"
-        "1 CC = 1 просмотр. Premium — безлимит.\n\n"
-        + (f"{promotion}\n\n" if promotion else ""),
+        "<b>⭐ МАГАЗИН CC</b>\\n"
+        "Выбери пакет или введи своё количество. Оплата — Telegram Stars.\\n"
+        "Базовый курс: 2 ⭐ = 1 CC. В пакетах побольше есть скидка.\\n"
+        "1 CC = 1 просмотр. Premium — безлимит.\\n\\n"
+        + (f"{promotion}\\n\\n" if promotion else ""),
         reply_markup=_coins_keyboard(prices, coin_pack_amounts),
     )
-    await callback.answer()
 
+
+@router.callback_query(F.data == "coins")
+async def coins_menu(callback: types.CallbackQuery):
+    await _show_coins_menu(callback)
+    await callback.answer()
 
 async def _first_coin_purchase_offer(telegram_id: int) -> str | None:
     now = datetime.now(timezone.utc)
@@ -362,7 +361,8 @@ async def cancel_custom_coin_amount(
     state: FSMContext,
 ):
     await state.clear()
-    await coins_menu(callback, state)
+    await _show_coins_menu(callback)
+    await callback.answer()
 
 
 @router.callback_query(F.data == "buy_coins:custom")
