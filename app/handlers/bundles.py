@@ -775,10 +775,17 @@ async def delete_bundle(callback: types.CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith("author_bundle:public:"))
 async def show_public_bundles(callback: types.CallbackQuery) -> None:
-    author_id = _id((callback.data or "").rsplit(":", 1)[-1])
-    if author_id is None:
+    parts = (callback.data or "").split(":")
+    author_id = _id(parts[2]) if len(parts) in {3, 4} else None
+    offset_text = parts[3] if len(parts) == 4 else "0"
+    if (
+        author_id is None
+        or not offset_text.isascii()
+        or not offset_text.isdecimal()
+    ):
         await callback.answer("Автор не найден", show_alert=True)
         return
+    requested_offset = int(offset_text)
     async with AsyncSessionLocal() as session:
         author = await session.get(User, author_id)
         profile = await session.scalar(
@@ -793,23 +800,65 @@ async def show_public_bundles(callback: types.CallbackQuery) -> None:
         ):
             await callback.answer("Наборы автора недоступны", show_alert=True)
             return
-        bundles = await list_author_bundles(
-            session,
-            author_id,
-            active_only=True,
+        total = await session.scalar(
+            select(func.count()).select_from(AuthorBundle).where(
+                AuthorBundle.author_id == author_id,
+                AuthorBundle.is_active.is_(True),
+            )
         )
+        total = total or 0
+        offset = min(
+            max(0, (requested_offset // PAGE_SIZE) * PAGE_SIZE),
+            max(0, ((total - 1) // PAGE_SIZE) * PAGE_SIZE),
+        )
+        bundles = list((await session.scalars(
+            select(AuthorBundle)
+            .where(
+                AuthorBundle.author_id == author_id,
+                AuthorBundle.is_active.is_(True),
+            )
+            .order_by(AuthorBundle.created_at.desc(), AuthorBundle.id.desc())
+            .offset(offset)
+            .limit(PAGE_SIZE)
+        )).all())
     rows = [[types.InlineKeyboardButton(
         text=f"🎁 {bundle.name[:38]} · {_price_text(bundle.price)}",
         callback_data=f"author_bundle:buy:{bundle.id}",
     )] for bundle in bundles]
-    rows.append([types.InlineKeyboardButton(
-        text="🏠 Главное меню",
-        callback_data="menu",
-    )])
-    await callback.message.answer(
-        "🎁 <b>Авторские наборы</b>",
-        reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows),
+    navigation = []
+    if offset:
+        navigation.append(types.InlineKeyboardButton(
+            text="⬅️",
+            callback_data=f"author_bundle:public:{author_id}:{max(0, offset - PAGE_SIZE)}",
+        ))
+    if offset + len(bundles) < total:
+        navigation.append(types.InlineKeyboardButton(
+            text="➡️",
+            callback_data=f"author_bundle:public:{author_id}:{offset + PAGE_SIZE}",
+        ))
+    if navigation:
+        rows.append(navigation)
+    rows.extend([
+        [types.InlineKeyboardButton(
+            text="👤 Профиль автора",
+            callback_data=f"profile_author:{author_id}",
+        )],
+        [types.InlineKeyboardButton(
+            text="🏠 Главное меню",
+            callback_data="menu",
+        )],
+    ])
+    text = (
+        f"🎁 <b>Авторские наборы</b> · {offset + 1}–"
+        f"{offset + len(bundles)} из {total}"
+        if bundles
+        else "🎁 <b>У автора пока нет активных наборов</b>"
     )
+    reply_markup = types.InlineKeyboardMarkup(inline_keyboard=rows)
+    if len(parts) == 4:
+        await callback.message.edit_text(text, reply_markup=reply_markup)
+    else:
+        await callback.message.answer(text, reply_markup=reply_markup)
     await callback.answer()
 
 

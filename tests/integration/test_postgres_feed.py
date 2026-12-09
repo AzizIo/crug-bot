@@ -486,6 +486,101 @@ async def test_author_bundle_purchase_history_handler_paginates_postgres_results
 
 
 @pytest.mark.asyncio
+async def test_public_bundle_catalog_and_profile_use_bounded_pages(
+    pg_db,
+    monkeypatch,
+):
+    from app.handlers import bundles as bundle_handlers
+    from app.handlers import profiles as profile_handlers
+
+    author_id = await pg_db.create_user()
+    viewer_id = await pg_db.create_user()
+    async with pg_db.sessions.begin() as session:
+        profile = CreatorProfile(
+            user_id=author_id,
+            nickname="Large Catalog Author",
+            description="",
+            moderation_status="approved",
+            has_approved_version=True,
+        )
+        session.add(profile)
+        session.add_all([
+            AuthorBundle(
+                author_id=author_id,
+                name=f"Public bundle {index:02}",
+                description="",
+                price=index,
+                is_active=True,
+            )
+            for index in range(23)
+        ])
+    async with pg_db.sessions() as session:
+        viewer = await session.get(User, viewer_id)
+        viewer_telegram_id = viewer.telegram_id
+    monkeypatch.setattr(profile_handlers, "AsyncSessionLocal", pg_db.sessions)
+    monkeypatch.setattr(bundle_handlers, "AsyncSessionLocal", pg_db.sessions)
+
+    def callback(callback_data):
+        return SimpleNamespace(
+            data=callback_data,
+            from_user=SimpleNamespace(id=viewer_telegram_id),
+            message=SimpleNamespace(
+                answer=AsyncMock(),
+                edit_text=AsyncMock(),
+            ),
+            answer=AsyncMock(),
+        )
+
+    profile_callback = callback(f"profile_author:{author_id}")
+    await profile_handlers.show_public_profile(profile_callback)
+    profile_keyboard = profile_callback.message.answer.await_args.kwargs[
+        "reply_markup"
+    ]
+    profile_callbacks = [
+        button.callback_data
+        for row in profile_keyboard.inline_keyboard
+        for button in row
+    ]
+    assert f"author_bundle:public:{author_id}:0" in profile_callbacks
+    assert not any(
+        item.startswith("author_bundle:buy:")
+        for item in profile_callbacks
+    )
+
+    first_page = callback(f"author_bundle:public:{author_id}:0")
+    await bundle_handlers.show_public_bundles(first_page)
+    first_text = first_page.message.edit_text.await_args.args[0]
+    first_keyboard = first_page.message.edit_text.await_args.kwargs["reply_markup"]
+    first_callbacks = [
+        button.callback_data
+        for row in first_keyboard.inline_keyboard
+        for button in row
+    ]
+    assert "1–20 из 23" in first_text
+    assert sum(
+        item.startswith("author_bundle:buy:")
+        for item in first_callbacks
+    ) == 20
+    assert f"author_bundle:public:{author_id}:20" in first_callbacks
+
+    last_page = callback(f"author_bundle:public:{author_id}:20")
+    await bundle_handlers.show_public_bundles(last_page)
+    last_text = last_page.message.edit_text.await_args.args[0]
+    last_keyboard = last_page.message.edit_text.await_args.kwargs["reply_markup"]
+    last_callbacks = [
+        button.callback_data
+        for row in last_keyboard.inline_keyboard
+        for button in row
+    ]
+    assert "21–23 из 23" in last_text
+    assert sum(
+        item.startswith("author_bundle:buy:")
+        for item in last_callbacks
+    ) == 3
+    assert f"author_bundle:public:{author_id}:0" in last_callbacks
+
+
+@pytest.mark.asyncio
 async def test_concurrent_bundle_purchase_charges_buyer_once(pg_db):
     author_id = await pg_db.create_user()
     buyer_id = await pg_db.create_user(balance=100)

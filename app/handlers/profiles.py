@@ -112,18 +112,19 @@ async def show_public_profile(callback: types.CallbackQuery):
         if not profile_is_public(profile) or profile.is_hidden or user.is_blocked:
             await callback.answer("Профиль ещё не одобрен", show_alert=True)
             return
-        bundles = await list_author_bundles(
-            session,
-            author_id,
-            active_only=True,
+        bundle_count = await session.scalar(
+            select(func.count()).select_from(AuthorBundle).where(
+                AuthorBundle.author_id == author_id,
+                AuthorBundle.is_active.is_(True),
+            )
         )
         await session.commit()
         text = await public_profile_text(profile, user)
     rows = []
-    for bundle in bundles:
+    if bundle_count:
         rows.append([types.InlineKeyboardButton(
-            text=f"🎁 {bundle.name[:40]} · {bundle.price} CC",
-            callback_data=f"author_bundle:buy:{bundle.id}",
+            text=f"🎁 Авторские наборы · {bundle_count}",
+            callback_data=f"author_bundle:public:{author_id}:0",
         )])
     if profile.allow_contact_purchase and user.username:
         rows.append([types.InlineKeyboardButton(text="🔓 Открыть контакт", callback_data=f"contact_buy:{author_id}")])
