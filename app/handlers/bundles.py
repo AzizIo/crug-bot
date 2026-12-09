@@ -205,7 +205,9 @@ async def _begin_price_edit(
 
 
 @router.callback_query(F.data == "author_bundle:list")
-async def show_own_bundles(callback: types.CallbackQuery) -> None:
+async def show_own_bundles(callback: types.CallbackQuery, state: FSMContext) -> None:
+    # Clear stale FSM data from the removed manual-composition flow.
+    await state.clear()
     await _show_owned_bundle(callback.message, callback.from_user.id)
     await callback.answer()
 
@@ -694,7 +696,11 @@ async def open_purchased_item(callback: types.CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith("author_bundle:compose:"))
 @router.callback_query(F.data.startswith(("author_bundle:edit-name:", "author_bundle:edit-description:", "author_bundle:edit-cover:", "author_bundle:edit-circles:", "author_bundle:delete:", "author_bundle:delete-confirm:")))
-async def reject_legacy_bundle_management(callback: types.CallbackQuery) -> None:
+async def reject_legacy_bundle_management(
+    callback: types.CallbackQuery,
+    state: FSMContext,
+) -> None:
+    await state.clear()
     await callback.answer(
         "Состав полной коллекции формируется автоматически. Изменять можно только её цену.",
         show_alert=True,
