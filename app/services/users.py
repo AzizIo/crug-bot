@@ -63,7 +63,7 @@ async def get_or_create_user(
 
     from app.services.economy import change_balance
 
-    start_bonus = configured_reward("START_BONUS_CC", 100)
+    start_bonus = configured_reward("START_BONUS_CC", 3)
     if start_bonus:
         await change_balance(
             session,
@@ -74,7 +74,7 @@ async def get_or_create_user(
             idempotency_key=f"welcome:{user.id}",
         )
     if referrer:
-        referral_welcome_bonus = configured_reward("REFERRAL_WELCOME_BONUS_CC", 10)
+        referral_welcome_bonus = configured_reward("REFERRAL_WELCOME_BONUS_CC", 2)
         if referral_welcome_bonus:
             await change_balance(
                 session,
@@ -110,7 +110,7 @@ async def reward_referrer_for_first_publication(
         return False
 
     referred.referral_rewarded_at = datetime.now(timezone.utc)
-    reward = configured_reward("REFERRAL_BONUS_CC", 25)
+    reward = configured_reward("REFERRAL_BONUS_CC", 3)
     if reward:
         from app.services.economy import change_balance
 
