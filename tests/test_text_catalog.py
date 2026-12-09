@@ -1,0 +1,133 @@
+import json
+
+from aiogram.methods import SendMessage
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+from app import text_catalog
+
+
+def test_text_catalog_json_is_valid_complete_and_has_unique_originals():
+    payload = json.loads(text_catalog.CATALOG_PATH.read_text(encoding="utf-8"))
+
+    assert isinstance(payload.get("_instructions"), list)
+    entries = payload.get("texts")
+    assert isinstance(entries, list)
+    assert len(entries) >= 1000
+
+    originals = []
+    for entry in entries:
+        assert isinstance(entry.get("original"), str)
+        assert entry["original"]
+        assert isinstance(entry.get("text"), str)
+        assert isinstance(entry.get("used_in"), list)
+        assert entry["used_in"]
+        originals.append(entry["original"])
+
+    assert len(originals) == len(set(originals))
+    assert text_catalog._REPLACEMENT_PATTERN is not None
+    assert len(text_catalog._REPLACEMENTS) >= 1000
+
+    covered_files = {
+        location.rsplit(":", 1)[0]
+        for entry in entries
+        for location in entry["used_in"]
+    }
+    required_runtime_files = {
+        "app/handlers/admin.py",
+        "app/handlers/admin_preview.py",
+        "app/handlers/bundles.py",
+        "app/handlers/categories_admin.py",
+        "app/handlers/feed.py",
+        "app/handlers/premium.py",
+        "app/handlers/profiles.py",
+        "app/handlers/publish.py",
+        "app/handlers/start.py",
+        "app/handlers/withdrawals.py",
+        "app/middleware.py",
+        "app/services/admin_notifications.py",
+        "app/services/bundles.py",
+        "app/services/economy.py",
+        "app/services/marketplace.py",
+        "app/services/reactivation.py",
+        "app/services/retention.py",
+        "app/services/sponsors.py",
+        "app/services/star_pricing.py",
+        "app/services/users.py",
+        "app/services/withdrawals.py",
+        "app/utils/premium_emoji.py",
+        "app/utils/ui.py",
+    }
+    assert required_runtime_files <= covered_files
+
+
+def test_short_words_are_replaced_only_as_whole_words(monkeypatch):
+    replacements = {
+        "Да": "Конечно",
+        "Нет доступа": "⛔ Доступ закрыт",
+    }
+    monkeypatch.setattr(text_catalog, "_REPLACEMENTS", replacements)
+    monkeypatch.setattr(
+        text_catalog,
+        "_REPLACEMENT_PATTERN",
+        text_catalog._build_pattern(replacements),
+    )
+
+    assert text_catalog.render_text("Да, продолжить?") == "Конечно, продолжить?"
+    assert text_catalog.render_text("Далее ➡️") == "Далее ➡️"
+    assert text_catalog.render_text("Нет доступа к разделу") == "⛔ Доступ закрыт к разделу"
+
+
+def test_catalog_translates_message_and_inline_keyboard(monkeypatch):
+    replacements = {
+        "Открыть профиль": "Мой профиль",
+        "Сначала откройте /start": "Нажмите /start",
+    }
+    monkeypatch.setattr(text_catalog, "_REPLACEMENTS", replacements)
+    monkeypatch.setattr(
+        text_catalog,
+        "_REPLACEMENT_PATTERN",
+        text_catalog._build_pattern(replacements),
+    )
+    monkeypatch.setattr(
+        text_catalog,
+        "_CATALOG_SIGNATURE",
+        text_catalog._file_signature(),
+    )
+
+    method = SendMessage(
+        chat_id=123,
+        text="Сначала откройте /start, чтобы продолжить.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(
+                text="Открыть профиль",
+                callback_data="profile",
+            )
+        ]]),
+    )
+
+    assert text_catalog.apply_text_catalog(method) is True
+    assert method.text == "Нажмите /start, чтобы продолжить."
+    assert method.reply_markup.inline_keyboard[0][0].text == "Мой профиль"
+    assert method.reply_markup.inline_keyboard[0][0].callback_data == "profile"
+
+
+def test_catalog_reloads_after_file_edit(tmp_path, monkeypatch):
+    path = tmp_path / "texts.json"
+    path.write_text(
+        json.dumps({"texts": [{"original": "Hello", "text": "Hi there"}]}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(text_catalog, "CATALOG_PATH", path)
+    monkeypatch.setattr(text_catalog, "_CATALOG_SIGNATURE", None)
+
+    first = SendMessage(chat_id=123, text="Hello")
+    text_catalog.apply_text_catalog(first)
+    assert first.text == "Hi there"
+
+    path.write_text(
+        json.dumps({"texts": [{"original": "Hello", "text": "Welcome"}]}),
+        encoding="utf-8",
+    )
+    second = SendMessage(chat_id=123, text="Hello")
+    text_catalog.apply_text_catalog(second)
+    assert second.text == "Welcome"

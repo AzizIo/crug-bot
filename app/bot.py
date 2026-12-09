@@ -7,6 +7,7 @@ from aiogram.fsm.storage.redis import RedisStorage
 from dotenv import load_dotenv
 
 from app.utils.premium_emoji import premium_emoji_middleware
+from app.text_catalog import text_catalog_middleware
 
 load_dotenv()
 
@@ -24,5 +25,7 @@ bot = Bot(
     token=BOT_TOKEN,
     default=DefaultBotProperties(parse_mode=ParseMode.HTML),
 )
+# Localizable text is rewritten first; premium emoji formatting is applied afterwards.
+bot.session.middleware.register(text_catalog_middleware)
 bot.session.middleware.register(premium_emoji_middleware)
 dp = Dispatcher(storage=storage)
