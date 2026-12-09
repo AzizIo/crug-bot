@@ -1,6 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.features import monetization_enabled
 from app.models.profile_support import AdvertisingTask, AdvertisingTaskCompletion
 from app.models.user import User
 from app.services.economy import change_balance
@@ -13,6 +14,8 @@ async def complete_advertising_task(
     *,
     membership_verified: bool = False,
 ) -> tuple[AdvertisingTask, bool]:
+    if not monetization_enabled():
+        raise ValueError("Рекламные задания временно отключены.")
     if user.disable_ads:
         raise ValueError("Рекламные задания отключены")
 
