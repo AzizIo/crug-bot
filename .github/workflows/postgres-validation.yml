@@ -76,7 +76,7 @@ jobs:
         run: |
           alembic downgrade 0007_feed_random_key
           alembic upgrade head
-          test "$(alembic current | awk '{print $1}')" = "0014_full_author_bundle"
+          test "$(alembic current | awk '{print $1}')" = "0015_user_reactivation"
 
       - name: Run complete test suite
         run: pytest -q
