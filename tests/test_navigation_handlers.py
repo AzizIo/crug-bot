@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from aiogram import F
 from aiogram.types import Chat, Message, User as TelegramUser
 import pytest
 
@@ -115,7 +116,8 @@ async def test_profile_callback_sends_a_new_message_instead_of_editing_source(mo
 
 
 @pytest.mark.asyncio
-async def test_main_menu_profile_button_opens_own_profile(monkeypatch):
+@pytest.mark.parametrize("button_text", ["👤 Мой профиль", "Мой профиль"])
+async def test_main_menu_profile_button_opens_own_profile(monkeypatch, button_text):
     profile = SimpleNamespace()
     user = SimpleNamespace(id=1, telegram_id=123, is_premium=False)
 
@@ -133,6 +135,7 @@ async def test_main_menu_profile_button_opens_own_profile(monkeypatch):
             return None
 
     message = SimpleNamespace(
+        text=button_text,
         from_user=SimpleNamespace(id=123),
         answer=AsyncMock(),
     )
@@ -148,6 +151,7 @@ async def test_main_menu_profile_button_opens_own_profile(monkeypatch):
         AsyncMock(return_value="<b>Мой профиль</b>"),
     )
 
+    assert F.text.in_(profiles.OWN_PROFILE_BUTTON_LABELS).resolve(message)
     await profiles.show_own_profile_message(message)
 
     message.answer.assert_awaited_once()
