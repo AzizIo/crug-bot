@@ -24,6 +24,40 @@ def test_text_catalog_json_is_valid_complete_and_has_unique_originals():
         originals.append(entry["original"])
 
     assert len(originals) == len(set(originals))
+    assert text_catalog._REPLACEMENT_PATTERN is not None
+    assert len(text_catalog._REPLACEMENTS) >= 1000
+
+    covered_files = {
+        location.rsplit(":", 1)[0]
+        for entry in entries
+        for location in entry["used_in"]
+    }
+    required_runtime_files = {
+        "app/handlers/admin.py",
+        "app/handlers/admin_preview.py",
+        "app/handlers/bundles.py",
+        "app/handlers/categories_admin.py",
+        "app/handlers/feed.py",
+        "app/handlers/premium.py",
+        "app/handlers/profiles.py",
+        "app/handlers/publish.py",
+        "app/handlers/start.py",
+        "app/handlers/withdrawals.py",
+        "app/middleware.py",
+        "app/services/admin_notifications.py",
+        "app/services/bundles.py",
+        "app/services/economy.py",
+        "app/services/marketplace.py",
+        "app/services/reactivation.py",
+        "app/services/retention.py",
+        "app/services/sponsors.py",
+        "app/services/star_pricing.py",
+        "app/services/users.py",
+        "app/services/withdrawals.py",
+        "app/utils/premium_emoji.py",
+        "app/utils/ui.py",
+    }
+    assert required_runtime_files <= covered_files
 
 
 def test_short_words_are_replaced_only_as_whole_words(monkeypatch):
