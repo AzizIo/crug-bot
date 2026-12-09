@@ -17,6 +17,7 @@ from app.models import (
     ContentCategory,
     CreatorProfile,
     AuthorBundle,
+    AuthorBundleItem,
     AuthorBundlePurchase,
     AuthorBundlePurchaseItem,
     FirstPurchaseBonusGrant,
@@ -33,7 +34,6 @@ from app.models import (
 from app.models.complaint import Complaint
 from app.models.profile_support import ProfileComplaint
 from app.services.marketplace import (
-    available_author_circles_page,
     claim_next_creator_profile,
     profile_is_public,
     set_profile_moderation,
@@ -49,8 +49,8 @@ from app.services.economy import (
 )
 from app.services.bundles import (
     create_author_bundle,
+    get_or_create_full_author_bundle,
     purchase_author_bundle,
-    update_author_bundle_items,
 )
 from app.services.retention import complete_advertising_task
 from app.services.star_pricing import get_star_prices, set_star_price
@@ -434,13 +434,13 @@ async def test_author_bundle_purchase_preserves_snapshot_price_and_access(pg_db)
         assert purchase.commission_amount == 3
         assert {item.videocircle_id for item in purchased_items} == set(circle_ids)
 
+    # A newly approved circle joins the live collection, but never changes
+    # the snapshot that this buyer already purchased.
+    new_circle_id = await pg_db.create_circle(author_id)
     async with pg_db.sessions.begin() as session:
-        await update_author_bundle_items(
-            session,
-            author_id,
-            bundle_id,
-            [circle_ids[0]],
-        )
+        bundle, live_circles = await get_or_create_full_author_bundle(session, author_id)
+        assert bundle.id == bundle_id
+        assert {circle.id for circle in live_circles} == {*circle_ids, new_circle_id}
         buyer = await session.get(User, buyer_id)
         repeated_purchase, old_snapshot, created = await purchase_author_bundle(
             session, buyer, bundle_id
@@ -466,7 +466,7 @@ async def test_author_bundle_purchase_preserves_snapshot_price_and_access(pg_db)
 
 
 @pytest.mark.asyncio
-async def test_author_bundle_composition_loads_approved_circles_by_page(pg_db):
+async def test_full_author_bundle_automatically_tracks_all_approved_circles(pg_db):
     author_id = await pg_db.create_user()
     circle_ids = [
         await pg_db.create_circle(author_id)
@@ -477,33 +477,34 @@ async def test_author_bundle_composition_loads_approved_circles_by_page(pg_db):
         status="pending",
         is_moderated=False,
     )
+    await pg_db.create_circle(
+        author_id,
+        status="approved",
+        is_moderated=False,
+    )
 
-    async with pg_db.sessions() as session:
-        first_page, total, first_offset = await available_author_circles_page(
-            session,
-            author_id,
-            offset=0,
-            limit=20,
-        )
-        last_page, last_total, last_offset = await available_author_circles_page(
-            session,
-            author_id,
-            offset=20,
-            limit=20,
-        )
-        clamped_page, clamped_total, clamped_offset = await available_author_circles_page(
-            session,
-            author_id,
-            offset=10_000,
-            limit=20,
-        )
+    async with pg_db.sessions.begin() as session:
+        bundle, circles = await get_or_create_full_author_bundle(session, author_id)
+        assert bundle.is_full_collection is True
+        assert bundle.name == "Полная коллекция"
+        assert {circle.id for circle in circles} == set(circle_ids)
+        indexed_ids = set((await session.scalars(
+            select(AuthorBundleItem.videocircle_id).where(
+                AuthorBundleItem.bundle_id == bundle.id
+            )
+        )).all())
+        assert indexed_ids == set(circle_ids)
 
-    assert total == last_total == clamped_total == 23
-    assert first_offset == 0
-    assert last_offset == clamped_offset == 20
-    assert [circle.id for circle in first_page] == circle_ids[:20]
-    assert [circle.id for circle in last_page] == circle_ids[20:]
-    assert [circle.id for circle in clamped_page] == circle_ids[20:]
+    new_circle_id = await pg_db.create_circle(author_id)
+    async with pg_db.sessions.begin() as session:
+        bundle, refreshed = await get_or_create_full_author_bundle(session, author_id)
+        assert {circle.id for circle in refreshed} == {*circle_ids, new_circle_id}
+        indexed_ids = set((await session.scalars(
+            select(AuthorBundleItem.videocircle_id).where(
+                AuthorBundleItem.bundle_id == bundle.id
+            )
+        )).all())
+        assert indexed_ids == {*circle_ids, new_circle_id}
 
 
 @pytest.mark.asyncio
@@ -585,34 +586,36 @@ async def test_author_bundle_purchase_history_handler_paginates_postgres_results
 
 
 @pytest.mark.asyncio
-async def test_public_bundle_catalog_and_profile_use_bounded_pages(
-    pg_db,
-    monkeypatch,
-):
+async def test_public_profile_exposes_one_full_author_collection(pg_db, monkeypatch):
     from app.handlers import bundles as bundle_handlers
     from app.handlers import profiles as profile_handlers
 
     author_id = await pg_db.create_user()
     viewer_id = await pg_db.create_user()
+    circle_ids = [
+        await pg_db.create_circle(author_id),
+        await pg_db.create_circle(author_id),
+    ]
     async with pg_db.sessions.begin() as session:
-        profile = CreatorProfile(
+        session.add(CreatorProfile(
             user_id=author_id,
-            nickname="Large Catalog Author",
+            nickname="Full Collection Author",
             description="",
             moderation_status="approved",
             has_approved_version=True,
+        ))
+    async with pg_db.sessions.begin() as session:
+        bundle = await create_author_bundle(
+            session,
+            author_id,
+            name="Legacy title is ignored",
+            description="",
+            cover_file_id=None,
+            circle_ids=[],
+            price=25,
         )
-        session.add(profile)
-        session.add_all([
-            AuthorBundle(
-                author_id=author_id,
-                name=f"Public bundle {index:02}",
-                description="",
-                price=index,
-                is_active=True,
-            )
-            for index in range(23)
-        ])
+        bundle_id = bundle.id
+
     async with pg_db.sessions() as session:
         viewer = await session.get(User, viewer_id)
         viewer_telegram_id = viewer.telegram_id
@@ -633,7 +636,7 @@ async def test_public_bundle_catalog_and_profile_use_bounded_pages(
         )
 
     owner_message = SimpleNamespace(answer=AsyncMock())
-    await bundle_handlers._show_owned_bundles(owner_message, author_telegram_id, page=20)
+    await bundle_handlers._show_owned_bundle(owner_message, author_telegram_id)
     owner_text = owner_message.answer.await_args.args[0]
     owner_keyboard = owner_message.answer.await_args.kwargs["reply_markup"]
     owner_callbacks = [
@@ -641,60 +644,36 @@ async def test_public_bundle_catalog_and_profile_use_bounded_pages(
         for row in owner_keyboard.inline_keyboard
         for button in row
     ]
-    assert "Показано 21–23 из 23." in owner_text
-    assert sum(
-        item.startswith("author_bundle:manage:")
-        for item in owner_callbacks
-    ) == 3
-    assert "author_bundle:list-page:0" in owner_callbacks
+    assert "Кружков сейчас: <b>2</b>" in owner_text
+    assert "Ваша цена за весь набор: <b>25 CC</b>" in owner_text
+    assert f"author_bundle:price:{bundle_id}" in owner_callbacks
+    assert f"author_bundle:toggle:{bundle_id}" in owner_callbacks
+    assert f"author_bundle:public:{author_id}" in owner_callbacks
+    assert not any(item.startswith("author_bundle:compose:") for item in owner_callbacks)
 
     profile_callback = callback(f"profile_author:{author_id}")
     await profile_handlers.show_public_profile(profile_callback)
-    profile_keyboard = profile_callback.message.answer.await_args.kwargs[
-        "reply_markup"
-    ]
+    profile_keyboard = profile_callback.message.answer.await_args.kwargs["reply_markup"]
     profile_callbacks = [
         button.callback_data
         for row in profile_keyboard.inline_keyboard
         for button in row
     ]
     assert f"author_bundle:public:{author_id}:0" in profile_callbacks
-    assert not any(
-        item.startswith("author_bundle:buy:")
-        for item in profile_callbacks
-    )
 
-    first_page = callback(f"author_bundle:public:{author_id}:0")
-    await bundle_handlers.show_public_bundles(first_page)
-    first_text = first_page.message.edit_text.await_args.args[0]
-    first_keyboard = first_page.message.edit_text.await_args.kwargs["reply_markup"]
-    first_callbacks = [
+    public_callback = callback(f"author_bundle:public:{author_id}:0")
+    await bundle_handlers.show_public_bundles(public_callback)
+    public_text = public_callback.message.answer.await_args.args[0]
+    public_keyboard = public_callback.message.answer.await_args.kwargs["reply_markup"]
+    public_callbacks = [
         button.callback_data
-        for row in first_keyboard.inline_keyboard
+        for row in public_keyboard.inline_keyboard
         for button in row
     ]
-    assert "1–20 из 23" in first_text
-    assert sum(
-        item.startswith("author_bundle:buy:")
-        for item in first_callbacks
-    ) == 20
-    assert f"author_bundle:public:{author_id}:20" in first_callbacks
-
-    last_page = callback(f"author_bundle:public:{author_id}:20")
-    await bundle_handlers.show_public_bundles(last_page)
-    last_text = last_page.message.edit_text.await_args.args[0]
-    last_keyboard = last_page.message.edit_text.await_args.kwargs["reply_markup"]
-    last_callbacks = [
-        button.callback_data
-        for row in last_keyboard.inline_keyboard
-        for button in row
-    ]
-    assert "21–23 из 23" in last_text
-    assert sum(
-        item.startswith("author_bundle:buy:")
-        for item in last_callbacks
-    ) == 3
-    assert f"author_bundle:public:{author_id}:0" in last_callbacks
+    assert "Одобренных кружков: <b>2</b>" in public_text
+    assert "Цена за всю коллекцию: <b>25 CC</b>" in public_text
+    assert public_callbacks.count(f"author_bundle:buy:{bundle_id}") == 1
+    assert not any(":public:" in item and item.rsplit(":", 1)[-1].isdigit() and int(item.rsplit(":", 1)[-1]) > 0 for item in public_callbacks)
 
 
 @pytest.mark.asyncio
@@ -762,7 +741,7 @@ async def test_concurrent_bundle_purchase_charges_buyer_once(pg_db):
 
 
 @pytest.mark.asyncio
-async def test_bundle_cannot_include_foreign_or_unapproved_circles(pg_db):
+async def test_full_bundle_automatically_excludes_foreign_and_unapproved_circles(pg_db):
     author_id = await pg_db.create_user()
     foreign_author_id = await pg_db.create_user()
     own_circle_id = await pg_db.create_circle(author_id)
@@ -772,28 +751,32 @@ async def test_bundle_cannot_include_foreign_or_unapproved_circles(pg_db):
         status="pending",
         is_moderated=False,
     )
+    unmoderated_circle_id = await pg_db.create_circle(
+        author_id,
+        status="approved",
+        is_moderated=False,
+    )
 
     async with pg_db.sessions.begin() as session:
-        with pytest.raises(ValueError, match="только ваши одобренные"):
-            await create_author_bundle(
-                session,
-                author_id,
-                name="Invalid composition",
-                description="",
-                cover_file_id=None,
-                circle_ids=[own_circle_id, foreign_circle_id],
-                price=10,
+        bundle = await create_author_bundle(
+            session,
+            author_id,
+            name="Ignored legacy name",
+            description="",
+            cover_file_id=None,
+            circle_ids=[foreign_circle_id, pending_circle_id, unmoderated_circle_id],
+            price=10,
+        )
+        indexed_ids = set((await session.scalars(
+            select(AuthorBundleItem.videocircle_id).where(
+                AuthorBundleItem.bundle_id == bundle.id
             )
-        with pytest.raises(ValueError, match="только ваши одобренные"):
-            await create_author_bundle(
-                session,
-                author_id,
-                name="Unapproved composition",
-                description="",
-                cover_file_id=None,
-                circle_ids=[pending_circle_id],
-                price=10,
-            )
+        )).all())
+
+    assert indexed_ids == {own_circle_id}
+    assert foreign_circle_id not in indexed_ids
+    assert pending_circle_id not in indexed_ids
+    assert unmoderated_circle_id not in indexed_ids
 
 
 @pytest.mark.asyncio
