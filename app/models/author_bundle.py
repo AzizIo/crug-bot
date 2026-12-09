@@ -27,6 +27,7 @@ class AuthorBundle(Base):
             "author_id",
             unique=True,
             postgresql_where=text("is_full_collection IS TRUE"),
+            sqlite_where=text("is_full_collection = 1"),
         ),
     )
 
