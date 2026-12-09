@@ -56,14 +56,14 @@ def main_menu(is_premium: bool = False) -> ReplyKeyboardMarkup:
                 KeyboardButton(text="👤 Мой профиль", style=ButtonStyle.PRIMARY),
                 KeyboardButton(text="➕ Загрузить кружок", style=ButtonStyle.SUCCESS),
             ],
-            [KeyboardButton(text="💸 Стать автором", style=ButtonStyle.SUCCESS)],
             [
                 KeyboardButton(text=BALANCE_BUTTON_TEXT, style=ButtonStyle.SUCCESS),
                 KeyboardButton(text="🎁 Бонусы", style=ButtonStyle.SUCCESS),
             ],
-            [KeyboardButton(text="🔔 Уведомления", style=ButtonStyle.PRIMARY)],
-            [KeyboardButton(text="🔗 Пригласить друга", style=ButtonStyle.PRIMARY)],
-            [KeyboardButton(text=premium_label, style=ButtonStyle.SUCCESS, icon_custom_emoji_id=emoji_id or None)],
+            [
+                KeyboardButton(text="🔗 Пригласить друга", style=ButtonStyle.PRIMARY),
+                KeyboardButton(text=premium_label, style=ButtonStyle.SUCCESS, icon_custom_emoji_id=emoji_id or None),
+            ],
         ],
         resize_keyboard=True,
         is_persistent=True,
