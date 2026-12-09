@@ -31,6 +31,27 @@ _TEXT_FIELDS = {
 }
 
 
+def _build_pattern(replacements: dict[str, str]) -> re.Pattern[str] | None:
+    originals = [key for key in replacements if key]
+    if not originals:
+        return None
+
+    alternatives = []
+    for original in sorted(originals, key=len, reverse=True):
+        escaped = re.escape(original)
+        # A single word should never match inside another word (e.g. «Да» in
+        # «Далее»). Phrases and fragments may be replaced within a full message.
+        if original.isalpha() or original.isdigit():
+            escaped = rf"(?<!\w){escaped}(?!\w)"
+        alternatives.append(escaped)
+
+    try:
+        return re.compile("|".join(alternatives), flags=re.UNICODE)
+    except re.error:
+        logger.exception("Could not compile bot text catalog")
+        return None
+
+
 def _load_replacements() -> tuple[dict[str, str], re.Pattern[str] | None]:
     try:
         payload = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
@@ -64,30 +85,7 @@ def _load_replacements() -> tuple[dict[str, str], re.Pattern[str] | None]:
             continue
         replacements[original] = replacement
 
-    if not replacements:
-        return {}, None
-
-    # Short words such as «Да», «Нет», «CC» are replaced only as whole words.
-    # Longer phrases and sentence fragments can also be used inside a message.
-    alternatives: list[str] = []
-    for original in sorted(replacements, key=len, reverse=True):
-        token = original.strip()
-        is_short_word = (
-            len(token) <= 3
-            and token.isalpha()
-            and token == original
-        )
-        escaped = re.escape(original)
-        if is_short_word:
-            escaped = rf"(?<!\\w){escaped}(?!\\w)"
-        alternatives.append(escaped)
-
-    try:
-        pattern = re.compile("|".join(alternatives), flags=re.UNICODE)
-    except re.error:
-        logger.exception("Could not compile bot text catalog")
-        return {}, None
-    return replacements, pattern
+    return replacements, _build_pattern(replacements)
 
 
 _REPLACEMENTS, _REPLACEMENT_PATTERN = _load_replacements()
@@ -103,41 +101,38 @@ def render_text(value: Any) -> Any:
     )
 
 
-def _rewrite_nested(value: Any, seen: set[int]) -> bool:
+def _rewrite_nested(value: Any, seen: set[int]) -> tuple[Any, bool]:
     """Rewrite text inside Telegram models, keyboards, media and poll options."""
     if value is None or id(value) in seen:
-        return False
+        return value, False
+
+    if isinstance(value, str):
+        rewritten = render_text(value)
+        return rewritten, rewritten != value
 
     if isinstance(value, list):
         seen.add(id(value))
         changed = False
         for index, item in enumerate(value):
-            if isinstance(item, str):
-                rewritten = render_text(item)
-                if rewritten != item:
-                    value[index] = rewritten
-                    changed = True
-            elif _rewrite_nested(item, seen):
+            rewritten, item_changed = _rewrite_nested(item, seen)
+            if item_changed:
+                value[index] = rewritten
                 changed = True
-        return changed
+        return value, changed
 
     if isinstance(value, tuple):
         seen.add(id(value))
         rewritten_items = []
         changed = False
         for item in value:
-            if isinstance(item, str):
-                rewritten = render_text(item)
-                rewritten_items.append(rewritten)
-                changed = changed or rewritten != item
-            else:
-                changed = _rewrite_nested(item, seen) or changed
-                rewritten_items.append(item)
-        return changed
+            rewritten, item_changed = _rewrite_nested(item, seen)
+            rewritten_items.append(rewritten)
+            changed = changed or item_changed
+        return (tuple(rewritten_items) if changed else value), changed
 
     model_fields = getattr(type(value), "model_fields", None)
     if not isinstance(model_fields, dict):
-        return False
+        return value, False
 
     seen.add(id(value))
     changed = False
@@ -155,14 +150,17 @@ def _rewrite_nested(value: Any, seen: set[int]) -> bool:
         elif isinstance(current, (list, tuple)) or getattr(
             type(current), "model_fields", None
         ):
-            if _rewrite_nested(current, seen):
+            rewritten, field_changed = _rewrite_nested(current, seen)
+            if field_changed:
+                setattr(value, field_name, rewritten)
                 changed = True
-    return changed
+    return value, changed
 
 
 def apply_text_catalog(method: TelegramMethod[Any]) -> bool:
     """Apply the catalog to a Telegram API request and its nested UI objects."""
-    return _rewrite_nested(method, set())
+    _updated, changed = _rewrite_nested(method, set())
+    return changed
 
 
 async def text_catalog_middleware(
