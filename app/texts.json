@@ -8885,6 +8885,34 @@
       "used_in": [
         "app/handlers/feed.py:97"
       ]
+    },
+    {
+      "original": "✍️ Своя сумма",
+      "text": "✍️ Своя сумма",
+      "used_in": [
+        "app/handlers/premium.py:205"
+      ]
+    },
+    {
+      "original": " CC · ",
+      "text": " CC · ",
+      "used_in": [
+        "app/handlers/premium.py:194"
+      ]
+    },
+    {
+      "original": "Пользовательский пакет: ",
+      "text": "Пользовательский пакет: ",
+      "used_in": [
+        "app/handlers/premium.py:426"
+      ]
+    },
+    {
+      "original": "Пакет CC для функций бота.",
+      "text": "Пакет CC для функций бота.",
+      "used_in": [
+        "app/handlers/premium.py:452"
+      ]
     }
   ]
 }
