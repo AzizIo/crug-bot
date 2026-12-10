@@ -1,5 +1,7 @@
 import asyncio
+import logging
 
+from app.db import AsyncSessionLocal
 from app.bot import bot, dp
 from app.handlers import (
     admin_router,
@@ -19,10 +21,8 @@ from app.middleware import (
     PublishNavigationMiddleware,
     RequiredSponsorsMiddleware,
 )
-from app.services.reactivation import run_reactivation_scheduler
 from app.services.economy import expire_due_coin_check_credits
-from app.db import AsyncSessionLocal
-import logging
+from app.services.reactivation import run_reactivation_scheduler
 
 
 def setup_routers():
