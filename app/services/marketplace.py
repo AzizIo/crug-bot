@@ -13,6 +13,7 @@ from app.models.profile_support import ProfileView
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.services.economy import change_balance
+from app.utils.telegram_ids import parse_telegram_id_list
 
 
 NICKNAME_RE = re.compile(r"^[^<>@/\n\r]{2,32}$")
@@ -20,12 +21,7 @@ URL_RE = re.compile(r"(?i)(https?://|t\.me/|www\.)")
 
 
 def configured_admin_telegram_ids() -> set[int]:
-    raw = os.getenv("ADMIN_IDS", "")
-    return {
-        int(item.strip())
-        for item in raw.split(",")
-        if item.strip().isascii() and item.strip().isdecimal()
-    }
+    return parse_telegram_id_list(os.getenv("ADMIN_IDS", ""))
 
 
 def is_public_author(user: User | None) -> bool:
@@ -95,9 +91,27 @@ def profile_is_public(profile: CreatorProfile) -> bool:
 
 
 async def get_or_create_profile(session: AsyncSession, user: User) -> CreatorProfile:
-    profile = await session.scalar(select(CreatorProfile).where(CreatorProfile.user_id == user.id).with_for_update())
+    # Lock the stable parent row before checking for the optional profile row.
+    # SELECT ... FOR UPDATE on a missing profile cannot serialize concurrent
+    # first-time creations because there is no profile row to lock yet.
+    locked_user = await session.scalar(
+        select(User)
+        .where(User.id == user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked_user is None:
+        raise ValueError("Пользователь не найден")
+
+    profile = await session.scalar(
+        select(CreatorProfile)
+        .where(CreatorProfile.user_id == locked_user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if profile:
         return profile
+    user = locked_user
     profile = CreatorProfile(
         user_id=user.id,
         nickname=default_profile_nickname(user.full_name, user.telegram_id),

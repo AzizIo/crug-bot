@@ -36,6 +36,7 @@ from app.models.complaint import Complaint
 from app.models.profile_support import ProfileComplaint
 from app.services.marketplace import (
     claim_next_creator_profile,
+    get_or_create_profile,
     profile_is_public,
     purchase_contact,
     set_profile_moderation,
@@ -2422,3 +2423,27 @@ async def test_bundle_purchase_waits_for_circle_moderation_before_charging(pg_db
     assert buyer.balance == 100
     assert circle.status == "deleted"
     assert purchases == 0
+
+
+
+@pytest.mark.asyncio
+async def test_concurrent_first_profile_creation_serializes_on_user_row(pg_db):
+    author_id = await pg_db.create_user(full_name="Concurrent profile creator")
+
+    async def create_profile():
+        async with pg_db.sessions.begin() as session:
+            user = await session.get(User, author_id)
+            assert user is not None
+            profile = await get_or_create_profile(session, user)
+            return profile.id
+
+    profile_ids = await asyncio.gather(create_profile(), create_profile())
+
+    assert profile_ids[0] == profile_ids[1]
+    async with pg_db.sessions() as session:
+        count = await session.scalar(
+            select(func.count()).select_from(CreatorProfile).where(
+                CreatorProfile.user_id == author_id
+            )
+        )
+    assert count == 1
