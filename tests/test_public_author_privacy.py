@@ -1,0 +1,175 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from sqlalchemy.dialects import postgresql
+
+from app.services.marketplace import is_public_author
+
+
+@pytest.mark.parametrize(
+    ("is_blocked", "is_anonymous", "telegram_id", "admin_ids", "expected"),
+    [
+        (False, True, 101, "", False),
+        (False, False, 101, "101,202", False),
+        (True, False, 303, "", False),
+        (False, False, 303, "101,202", True),
+    ],
+)
+def test_public_author_policy_hides_anonymous_blocked_and_admin_accounts(
+    monkeypatch,
+    is_blocked,
+    is_anonymous,
+    telegram_id,
+    admin_ids,
+    expected,
+):
+    monkeypatch.setenv("ADMIN_IDS", admin_ids)
+    user = SimpleNamespace(
+        is_blocked=is_blocked,
+        is_anonymous=is_anonymous,
+        telegram_id=telegram_id,
+    )
+
+    assert is_public_author(user) is expected
+
+
+@pytest.mark.asyncio
+async def test_profile_discovery_query_excludes_anonymous_users_and_admins(monkeypatch):
+    from app.services.marketplace import claim_next_creator_profile
+
+    monkeypatch.setenv("ADMIN_IDS", "101, 202")
+    viewer = SimpleNamespace(id=1)
+    statements = []
+
+    class Session:
+        async def scalar(self, statement):
+            statements.append(statement)
+            return viewer if len(statements) == 1 else None
+
+    result = await claim_next_creator_profile(Session(), viewer_telegram_id=999)
+
+    assert result == (None, 0, 0)
+    assert len(statements) == 2
+    sql = str(
+        statements[1].compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert "users.is_anonymous IS false" in sql
+    assert "users.telegram_id NOT IN (101, 202)" in sql
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("is_anonymous", "admin_ids"),
+    [
+        (True, ""),
+        (False, "42"),
+    ],
+)
+async def test_bundle_service_rejects_anonymous_and_admin_authors_before_charging(
+    monkeypatch,
+    is_anonymous,
+    admin_ids,
+):
+    from app.services import bundles as bundle_service
+
+    monkeypatch.setenv("ADMIN_IDS", admin_ids)
+    buyer = SimpleNamespace(id=1, balance=100)
+    author = SimpleNamespace(
+        id=2,
+        telegram_id=42,
+        is_blocked=False,
+        is_anonymous=is_anonymous,
+    )
+    bundle = SimpleNamespace(
+        id=5,
+        author_id=author.id,
+        is_full_collection=True,
+        is_active=True,
+        price=10,
+    )
+
+    class Session:
+        scalar_calls = 0
+
+        async def get(self, *_args):
+            return bundle
+
+        async def scalar(self, _statement):
+            self.scalar_calls += 1
+            return bundle if self.scalar_calls == 1 else None
+
+    async def lock_user_balances(_session, _user_ids):
+        return [buyer, author]
+
+    monkeypatch.setattr(bundle_service, "lock_user_balances", lock_user_balances)
+
+    with pytest.raises(ValueError, match="Набор автора недоступен"):
+        await bundle_service.purchase_author_bundle(Session(), buyer, bundle.id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("is_anonymous", "admin_ids"),
+    [
+        (True, ""),
+        (False, "42"),
+    ],
+)
+async def test_public_bundle_route_does_not_disclose_hidden_author_profile(
+    monkeypatch,
+    is_anonymous,
+    admin_ids,
+):
+    from app.handlers import bundles
+
+    monkeypatch.setenv("ADMIN_IDS", admin_ids)
+    author = SimpleNamespace(
+        id=2,
+        telegram_id=42,
+        is_blocked=False,
+        is_anonymous=is_anonymous,
+    )
+    profile = SimpleNamespace(
+        is_hidden=False,
+        moderation_status="approved",
+        has_approved_version=True,
+        nickname="Private profile",
+    )
+    bundle = SimpleNamespace(id=5, is_active=True)
+
+    class Session:
+        def __init__(self):
+            self.scalar_calls = 0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def get(self, *_args):
+            return author
+
+        async def scalar(self, _statement):
+            self.scalar_calls += 1
+            return profile if self.scalar_calls == 1 else bundle
+
+    monkeypatch.setattr(bundles, "AsyncSessionLocal", Session)
+    callback = SimpleNamespace(
+        data="author_bundle:public:2",
+        from_user=SimpleNamespace(id=999),
+        message=SimpleNamespace(answer=AsyncMock()),
+        answer=AsyncMock(),
+    )
+
+    await bundles.show_public_bundles(callback)
+
+    callback.message.answer.assert_not_awaited()
+    callback.answer.assert_awaited_once_with(
+        "Полная коллекция автора недоступна",
+        show_alert=True,
+    )
