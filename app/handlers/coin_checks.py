@@ -116,7 +116,8 @@ async def receive_coin_check_limit(message: Message, state: FSMContext):
     await message.answer(
         "🎁 <b>ПОДАРОК ДЛЯ ПОДПИСЧИКОВ</b>\n\n"
         f"Активируйте чек и получите <b>{amount} Circle Coin</b>!\n"
-        f"Количество активаций ограничено: <b>{limit}</b>.\n\n"
+        f"Количество активаций ограничено: <b>{limit}</b>.\n"
+        "⏳ Полученные монеты действуют 2 часа после активации.\n\n"
         "Нажмите кнопку ниже, чтобы забрать подарок.",
         reply_markup=share_keyboard,
     )
