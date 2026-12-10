@@ -1055,28 +1055,32 @@ async def submit_complaint(callback: types.CallbackQuery):
             await callback.answer("Нельзя пожаловаться на свой кружок", show_alert=True)
             return
 
-        complaint = await session.scalar(
-            select(Complaint).where(
-                Complaint.user_id == user.id,
-                Complaint.videocircle_id == circle.id,
-            )
-        )
-        if complaint and complaint.status == "open":
-            await callback.answer("Ваша жалоба уже отправлена", show_alert=True)
-            return
-        if complaint:
-            complaint.reason = reasons[reason]
-            complaint.status = "open"
-            complaint.created_at = func.now()
-        else:
-            complaint = Complaint(
+        # Insert/reopen a complaint atomically. Concurrent repeated clicks must
+        # not race the unique (user_id, videocircle_id) constraint.
+        complaint_result = await session.execute(
+            pg_insert(Complaint)
+            .values(
                 user_id=user.id,
                 videocircle_id=circle.id,
                 reason=reasons[reason],
+                status="open",
+                created_at=func.now(),
             )
-            session.add(complaint)
-        await session.flush()
-        complaint_id = complaint.id
+            .on_conflict_do_update(
+                constraint="uq_complaints_user_circle",
+                set_={
+                    "reason": reasons[reason],
+                    "status": "open",
+                    "created_at": func.now(),
+                },
+                where=Complaint.status != "open",
+            )
+            .returning(Complaint.id)
+        )
+        complaint_id = complaint_result.scalar_one_or_none()
+        if complaint_id is None:
+            await callback.answer("Ваша жалоба уже отправлена", show_alert=True)
+            return
         circle_title = circle.title or f"Кружок #{circle.id}"
         reporter_name = user.full_name or f"User {user.id}"
         await session.commit()
