@@ -15,6 +15,7 @@ from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.services.admin_notifications import notify_admins
 from app.utils.callbacks import parse_bounded_int
+from app.utils.telegram_ids import parse_telegram_id_list
 from app.services.marketplace import (
     author_activity_stats,
     claim_next_creator_profile,
@@ -30,10 +31,7 @@ router = Router(name="profiles")
 
 
 def _is_admin_user(telegram_id: int) -> bool:
-    raw = os.getenv("ADMIN_IDS", "")
-    return telegram_id in {
-        int(item.strip()) for item in raw.split(",") if item.strip().isdigit()
-    }
+    return telegram_id in parse_telegram_id_list(os.getenv("ADMIN_IDS", ""))
 
 
 async def _notify_profile_submission(
