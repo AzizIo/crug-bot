@@ -828,14 +828,22 @@ async def rate(callback: types.CallbackQuery, state: FSMContext):
         )
         # Serialize rating changes per circle so concurrent likes/dislikes
         # cannot overwrite counters or race the unique user/circle constraint.
-        circle = await session.scalar(
-            select(VideoCircle)
+        # Lock only the base row. Selecting the ORM entity directly can
+        # eager-join nullable relationships and PostgreSQL rejects FOR UPDATE
+        # against the nullable side of an outer join.
+        locked_circle_id = await session.scalar(
+            select(VideoCircle.id)
             .where(
                 VideoCircle.id == circle_id,
                 VideoCircle.status == "approved",
                 VideoCircle.is_moderated.is_(True),
             )
             .with_for_update()
+        )
+        circle = (
+            await session.get(VideoCircle, locked_circle_id)
+            if locked_circle_id is not None
+            else None
         )
         if not user or not circle:
             await callback.answer("Не удалось сохранить оценку", show_alert=True)
