@@ -45,17 +45,26 @@ def _daily_keyboard(*, ads_disabled: bool = False) -> types.InlineKeyboardMarkup
 
 def _notification_settings_view(user: User) -> tuple[str, types.InlineKeyboardMarkup]:
     ads_disabled = bool(user.disable_ads)
+    reactivation_disabled = bool(user.disable_reactivation)
     rows = [
         [types.InlineKeyboardButton(
             text="✅ Включить рекламные задания" if ads_disabled else "🚫 Отключить рекламные задания",
             callback_data="ads:enable" if ads_disabled else "ads:disable",
+        )],
+        [types.InlineKeyboardButton(
+            text="✅ Включить напоминания" if reactivation_disabled else "🔕 Отключить напоминания",
+            callback_data=(
+                "notifications:reactivation:enable"
+                if reactivation_disabled
+                else "notifications:reactivation:disable"
+            ),
         )],
         [types.InlineKeyboardButton(text="⌂ Главное меню", callback_data="menu")],
     ]
     text = (
         "<b>🔔 УВЕДОМЛЕНИЯ</b>\n"
         f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\n"
-        "Напоминания о возвращении: <b>включены</b>."
+        f"Напоминания о возвращении: <b>{'отключены' if reactivation_disabled else 'включены'}</b>."
     )
     return text, types.InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -319,10 +328,7 @@ async def show_notification_settings_message(message: types.Message):
 @router.callback_query(F.data.startswith("notifications:reactivation:"))
 async def set_reactivation_notifications(callback: types.CallbackQuery):
     action = (callback.data or "").rsplit(":", 1)[-1]
-    if action == "disable":
-        await callback.answer("Напоминания всегда включены.", show_alert=True)
-        return
-    if action != "enable":
+    if action not in {"disable", "enable"}:
         await callback.answer("Неизвестная настройка", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
@@ -332,11 +338,19 @@ async def set_reactivation_notifications(callback: types.CallbackQuery):
         if not user:
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
-        user.disable_reactivation = False
+        user.disable_reactivation = action == "disable"
+        if user.disable_reactivation:
+            # Cancel a notification batch that has claimed this user but has
+            # not yet passed the scheduler's final eligibility check.
+            user.reactivation_claimed_at = None
         text, keyboard = _notification_settings_view(user)
         await session.commit()
     await callback.message.edit_text(text, reply_markup=keyboard)
-    await callback.answer("Напоминания всегда включены")
+    await callback.answer(
+        "Напоминания отключены"
+        if action == "disable"
+        else "Напоминания включены"
+    )
 
 
 @router.callback_query(F.data == "daily")
