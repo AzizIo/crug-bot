@@ -7,6 +7,7 @@ from app.handlers import admin
 from app.handlers.states import AdminBalanceChange
 from app.models.payment import Payment
 from app.models.user import User
+from app.models.videocircle import VideoCircle
 
 
 class FakeState:
