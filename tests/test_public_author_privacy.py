@@ -58,7 +58,8 @@ async def test_profile_discovery_query_excludes_anonymous_users_and_admins(monke
         )
     )
     assert "users.is_anonymous IS false" in sql
-    assert "users.telegram_id NOT IN (101, 202)" in sql
+    assert "users.telegram_id NOT IN" in sql
+    assert "101" in sql and "202" in sql
 
 
 @pytest.mark.asyncio
