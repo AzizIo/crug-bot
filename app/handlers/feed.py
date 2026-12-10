@@ -805,30 +805,82 @@ async def clear_feed_messages(
 
 @router.callback_query(F.data.startswith("rate:"))
 async def rate(callback: types.CallbackQuery, state: FSMContext):
-    _, value, circle_id, index_text = callback.data.split(":")
+    parts = (callback.data or "").split(":")
+    if (
+        len(parts) != 4
+        or parts[1] not in {"like", "dislike"}
+        or not parts[2].isascii()
+        or not parts[2].isdecimal()
+        or not parts[3].isascii()
+        or not parts[3].isdecimal()
+    ):
+        await callback.answer("Некорректная оценка", show_alert=True)
+        return
+    circle_id = int(parts[2])
+    if not 0 < circle_id <= 2_147_483_647:
+        await callback.answer("Кружок не найден", show_alert=True)
+        return
+    new_value = 1 if parts[1] == "like" else -1
+
     async with AsyncSessionLocal() as session:
-        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
-        circle = await session.scalar(select(VideoCircle).where(
-            VideoCircle.id == int(circle_id),
-            VideoCircle.status == "approved",
-            VideoCircle.is_moderated.is_(True),
-        ))
+        user = await session.scalar(
+            select(User).where(User.telegram_id == callback.from_user.id)
+        )
+        # Serialize rating changes per circle so concurrent likes/dislikes
+        # cannot overwrite counters or race the unique user/circle constraint.
+        # Lock only the base row. Selecting the ORM entity directly can
+        # eager-join nullable relationships and PostgreSQL rejects FOR UPDATE
+        # against the nullable side of an outer join.
+        locked_circle_id = await session.scalar(
+            select(VideoCircle.id)
+            .where(
+                VideoCircle.id == circle_id,
+                VideoCircle.status == "approved",
+                VideoCircle.is_moderated.is_(True),
+            )
+            .with_for_update()
+        )
+        circle = (
+            await session.get(VideoCircle, locked_circle_id)
+            if locked_circle_id is not None
+            else None
+        )
         if not user or not circle:
             await callback.answer("Не удалось сохранить оценку", show_alert=True)
             return
 
-        rating = await session.scalar(select(Rating).where(Rating.user_id == user.id, Rating.videocircle_id == circle.id))
-        new_value = 1 if value == "like" else -1
+        rating = await session.scalar(
+            select(Rating).where(
+                Rating.user_id == user.id,
+                Rating.videocircle_id == circle.id,
+            )
+        )
         if rating:
             if rating.value == new_value:
                 await callback.answer("Вы уже поставили эту оценку")
                 return
             old = rating.value
             rating.value = new_value
-            circle.likes = max(0, circle.likes - (1 if old == 1 else 0) + (1 if new_value == 1 else 0))
-            circle.dislikes = max(0, circle.dislikes - (1 if old == -1 else 0) + (1 if new_value == -1 else 0))
+            circle.likes = max(
+                0,
+                circle.likes
+                - (1 if old == 1 else 0)
+                + (1 if new_value == 1 else 0),
+            )
+            circle.dislikes = max(
+                0,
+                circle.dislikes
+                - (1 if old == -1 else 0)
+                + (1 if new_value == -1 else 0),
+            )
         else:
-            session.add(Rating(user_id=user.id, videocircle_id=circle.id, value=new_value))
+            session.add(
+                Rating(
+                    user_id=user.id,
+                    videocircle_id=circle.id,
+                    value=new_value,
+                )
+            )
             if new_value == 1:
                 circle.likes += 1
             else:
