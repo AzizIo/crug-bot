@@ -393,7 +393,11 @@ async def test_approved_circle_awards_author_six_cc_once(monkeypatch):
 
         async def scalar(self, _statement):
             self.scalar_calls += 1
-            return circle if self.scalar_calls == 1 else None
+            if self.scalar_calls == 1:
+                return circle
+            if self.scalar_calls == 2:
+                return author
+            return None
 
         def add(self, _record):
             pass
@@ -473,6 +477,8 @@ async def test_referral_notification_uses_actual_default_reward(monkeypatch):
             if self.scalar_calls == 1:
                 return circle
             if self.scalar_calls == 2:
+                return author
+            if self.scalar_calls == 3:
                 return None
             return 90099
 
