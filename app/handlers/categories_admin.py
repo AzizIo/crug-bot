@@ -543,12 +543,12 @@ async def receive_category_order(message: types.Message, state: FSMContext) -> N
         await message.answer("⛔ Доступ запрещён.")
         return
     raw_value = (message.text or "").strip()
-    if not raw_value.isascii() or not raw_value.isdecimal():
-        await message.answer("Порядок должен быть неотрицательным целым числом.")
-        return
-    order = int(raw_value)
-    if order > 2_147_483_647:
-        await message.answer("Число превышает допустимый диапазон.")
+    order = parse_bounded_int(raw_value, minimum=0)
+    if order is None:
+        if raw_value and raw_value.isascii() and raw_value.isdecimal():
+            await message.answer("Число превышает допустимый диапазон.")
+        else:
+            await message.answer("Порядок должен быть неотрицательным целым числом.")
         return
     data = await state.get_data()
     category_id = data.get("category_id")
