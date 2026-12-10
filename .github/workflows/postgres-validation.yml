@@ -69,9 +69,10 @@ jobs:
       - name: Build production container image
         run: docker build --tag crug-bot:ci .
 
-      - name: Verify container user and Compose security settings
+      - name: Verify container user, Compose security, and migration script syntax
         run: |
           docker run --rm --entrypoint python crug-bot:ci -c "import os; assert os.getuid() == 10001"
+          bash -n scripts/migrate_postgres_to_named_volume.sh
           touch .env
           POSTGRES_DB=ci_db POSTGRES_USER=ci_user POSTGRES_PASSWORD=ci_password docker compose config --quiet
           rm .env
