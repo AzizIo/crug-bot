@@ -327,18 +327,30 @@ async def purchase_contact(session: AsyncSession, buyer: User, author_id: int) -
     if buyer.id == author.id:
         raise ValueError("Нельзя открыть собственный контакт")
 
-    existing = await session.scalar(select(CreatorContactPurchase).where(CreatorContactPurchase.buyer_id == buyer.id, CreatorContactPurchase.author_id == author.id))
-    if existing:
-        return existing, existing.username, False
-
-    profile = await session.scalar(select(CreatorProfile).where(CreatorProfile.user_id == author.id))
+    # Privacy restrictions take precedence over a previously purchased
+    # username snapshot. A paid entitlement must not bypass anonymity,
+    # account blocking, admin privacy, or a hidden/unpublished profile.
+    profile = await session.scalar(
+        select(CreatorProfile).where(CreatorProfile.user_id == author.id)
+    )
     if (
-        author.is_blocked
+        not is_public_author(author)
         or not profile
         or not profile_is_public(profile)
         or profile.is_hidden
-        or not profile.allow_contact_purchase
     ):
+        raise ValueError("Автор скрыл Telegram-контакт")
+
+    existing = await session.scalar(
+        select(CreatorContactPurchase).where(
+            CreatorContactPurchase.buyer_id == buyer.id,
+            CreatorContactPurchase.author_id == author.id,
+        )
+    )
+    if existing:
+        return existing, existing.username, False
+
+    if not profile.allow_contact_purchase:
         raise ValueError("Автор запретил платное раскрытие контакта")
     username = (author.username or "").strip().lstrip("@")
     if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username):
