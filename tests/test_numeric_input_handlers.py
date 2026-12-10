@@ -88,3 +88,23 @@ async def test_admin_pricing_rejects_huge_amount_before_reading_fsm(
 
     message.answer.assert_awaited_once()
     state.get_data.assert_not_awaited()
+
+
+
+@pytest.mark.asyncio
+async def test_advertising_task_reward_rejects_huge_amount_before_database_access(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "42")
+    message = SimpleNamespace(
+        text="9" * 4096,
+        from_user=SimpleNamespace(id=42),
+        answer=AsyncMock(),
+    )
+    state = SimpleNamespace(
+        get_data=AsyncMock(),
+        clear=AsyncMock(),
+    )
+
+    await admin.receive_advertising_task_reward(message, state)
+
+    message.answer.assert_awaited_once_with("Введите целое число от 1 до 1000000 CC.")
+    state.get_data.assert_not_awaited()
