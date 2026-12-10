@@ -260,8 +260,8 @@ async def claim_next_creator_profile(
     )
     admin_ids = configured_admin_telegram_ids()
     if admin_ids:
-        query = query.where(User.telegram_id.not_in(admin_ids))
-    profile = await session.scalar(query)
+        profile_query = profile_query.where(User.telegram_id.not_in(admin_ids))
+    profile = await session.scalar(profile_query)
     if not profile:
         return None, 0, 0
 
