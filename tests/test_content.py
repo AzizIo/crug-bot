@@ -1216,9 +1216,13 @@ def test_unique_view_insert_is_idempotent_without_creator_reward(monkeypatch):
     assert duplicate is False
     assert circle.views == 5
     assert circle.earnings == 7
-    assert author.xp == 100
-    assert author.level == 2
+    assert author.xp == 99  # XP is updated by SQL, not by mutating the stale ORM object.
+    assert author.level == 1
     award.assert_not_awaited()
+    xp_updates = [sql for sql in session.statements if "UPDATE users" in sql]
+    assert len(xp_updates) == 1
+    assert "users.xp + 1" in xp_updates[0]
+    assert "CASE WHEN" in xp_updates[0]
     inserts = [sql for sql in session.statements if "INSERT INTO view_records" in sql]
     assert len(inserts) == 2
     assert all("ON CONFLICT (user_id, videocircle_id) DO NOTHING" in sql for sql in inserts)
@@ -1256,8 +1260,12 @@ def test_circle_unique_view_does_not_credit_author(monkeypatch):
 
     assert asyncio.run(_record_unique_view(Session(), user, circle))
     assert circle.views == 1
-    assert author.xp == 1
+    assert author.xp == 0  # Atomic SQL update does not mutate this detached test object.
     award.assert_not_awaited()
+    xp_updates = [statement for statement in Session.statements if "UPDATE users" in statement]
+    assert len(xp_updates) == 1
+    assert "users.xp + 1" in xp_updates[0]
+    assert "CASE WHEN" in xp_updates[0]
     assert any("views=(videocircles.views + 1)" in statement for statement in Session.statements)
     assert all("earnings=" not in statement for statement in Session.statements)
 
