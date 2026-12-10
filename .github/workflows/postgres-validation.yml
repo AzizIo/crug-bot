@@ -93,7 +93,7 @@ jobs:
         run: |
           alembic downgrade 0007_feed_random_key
           alembic upgrade head
-          test "$(alembic current | awk '{print $1}')" = "0022_coin_checks"
+          test "$(alembic current | awk '{print $1}')" = "0023_coin_check_expiration"
 
       - name: Run complete test suite
         run: pytest -q
