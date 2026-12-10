@@ -35,7 +35,7 @@ async def pg_db():
         if revision != "0023_coin_check_expiration":
             pytest.fail(
                 "PostgreSQL integration database must be migrated to "
-                  "0023_coin_check_expiration; current revision: "
+                "0023_coin_check_expiration; current revision: "
                 f"{revision!r}"
             )
 
