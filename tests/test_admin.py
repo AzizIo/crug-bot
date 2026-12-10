@@ -439,3 +439,69 @@ async def test_approved_circle_awards_author_six_cc_once(monkeypatch):
     assert session.committed
     callback.bot.send_message.assert_awaited_once()
     assert "6 CC" in callback.bot.send_message.await_args.args[1]
+
+
+
+@pytest.mark.asyncio
+async def test_referral_notification_uses_actual_default_reward(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "42")
+    monkeypatch.delenv("REFERRAL_BONUS_CC", raising=False)
+
+    author = User(id=9, telegram_id=9009, balance=10, referrer_id=99)
+    circle = SimpleNamespace(
+        id=124,
+        author_id=9,
+        author=author,
+        status="pending",
+        is_moderated=False,
+    )
+
+    class ModerationSession:
+        committed = False
+        scalar_calls = 0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            self.scalar_calls += 1
+            return circle if self.scalar_calls == 1 else 90099
+
+        def add(self, _record):
+            pass
+
+        async def commit(self):
+            self.committed = True
+
+    session = ModerationSession()
+    monkeypatch.setattr(admin, "AsyncSessionLocal", lambda: session)
+
+    async def apply_credit(db_session, user, amount, kind, description, **kwargs):
+        user.balance += amount
+        return SimpleNamespace(id=778)
+
+    monkeypatch.setattr(admin, "change_balance", AsyncMock(side_effect=apply_credit))
+    monkeypatch.setattr(
+        "app.services.users.reward_referrer_for_first_publication",
+        AsyncMock(return_value=True),
+    )
+
+    bot = SimpleNamespace(send_message=AsyncMock())
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=42),
+        bot=bot,
+        answer=AsyncMock(),
+        message=SimpleNamespace(
+            edit_reply_markup=AsyncMock(),
+            answer=AsyncMock(),
+        ),
+    )
+
+    await admin._moderate_pending_circle(callback, "124", approve=True)
+
+    assert bot.send_message.await_count == 2
+    assert bot.send_message.await_args_list[0].args[0] == 90099
+    assert "3 CC" in bot.send_message.await_args_list[0].args[1]
