@@ -12,6 +12,7 @@ from app.models.creator_withdrawal import CreatorWithdrawal
 from app.models.user import User
 from app.services.admin_notifications import notify_admins
 from app.utils.callbacks import parse_bounded_int
+from app.utils.telegram_ids import parse_telegram_id_list
 from app.services.withdrawals import (
     complete_withdrawal,
     create_withdrawal_request,
@@ -24,8 +25,7 @@ METHOD_LABELS = {"stars": "Telegram Stars", "ton": "TON"}
 
 
 def _admin_ids() -> set[int]:
-    raw = os.getenv("ADMIN_IDS", "")
-    return {int(item.strip()) for item in raw.split(",") if item.strip().isascii() and item.strip().isdecimal()}
+    return parse_telegram_id_list(os.getenv("ADMIN_IDS", ""))
 
 
 def _user_keyboard() -> types.InlineKeyboardMarkup:
