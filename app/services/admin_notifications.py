@@ -5,16 +5,13 @@ from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
+from app.utils.telegram_ids import parse_telegram_id_list
+
 logger = logging.getLogger(__name__)
 
 
 def configured_admin_ids() -> tuple[int, ...]:
-    raw = os.getenv("ADMIN_IDS", "")
-    return tuple(sorted({
-        int(item.strip())
-        for item in raw.split(",")
-        if item.strip().isascii() and item.strip().isdecimal()
-    }))
+    return tuple(sorted(parse_telegram_id_list(os.getenv("ADMIN_IDS", ""))))
 
 
 async def notify_admins(

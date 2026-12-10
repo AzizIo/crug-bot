@@ -27,6 +27,8 @@ from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.models.videocircle_purchase import VideoCirclePurchase
 from app.services.moderation import award_circle_approval_rewards
+from app.utils.callbacks import parse_bounded_int
+from app.utils.telegram_ids import parse_telegram_id_list
 
 logger = logging.getLogger(__name__)
 router = Router(name="admin_preview")
@@ -79,8 +81,7 @@ class PreviewCard:
 
 
 def _admin_ids() -> set[int]:
-    raw = os.getenv("ADMIN_IDS", "")
-    return {int(item.strip()) for item in raw.split(",") if item.strip().isdigit()}
+    return parse_telegram_id_list(os.getenv("ADMIN_IDS", ""))
 
 
 def _is_admin(telegram_id: int) -> bool:
@@ -771,14 +772,18 @@ async def handle_preview_callback(
         return True
     if len(parts) == 5 and parts[:3] == ["admin", "preview", "list"]:
         filter_key, offset_text = parts[3], parts[4]
-        if not offset_text.isdigit():
-            await callback.answer("Некорректная страница", show_alert=True)
+        if filter_key not in FILTERS or parse_bounded_int(offset_text, minimum=0) is None:
+            await callback.answer("Некорректная страница или фильтр", show_alert=True)
             return True
         await _show_list(callback, state, filter_key, int(offset_text))
         return True
     if len(parts) == 6 and parts[:3] == ["admin", "preview", "item"]:
         filter_key, index_text, page_text = parts[3:]
-        if filter_key not in FILTERS or not index_text.isdigit() or not page_text.isdigit():
+        if (
+            filter_key not in FILTERS
+            or parse_bounded_int(index_text, minimum=0) is None
+            or parse_bounded_int(page_text, minimum=0) is None
+        ):
             await callback.answer("Некорректная публикация", show_alert=True)
             return True
         async with AsyncSessionLocal() as session:
@@ -803,8 +808,11 @@ async def handle_preview_callback(
         return True
     if len(parts) == 7 and parts[:3] == ["admin", "preview", "item"]:
         filter_key, index_text, page_text, circle_text = parts[3:]
-        if filter_key not in FILTERS or not all(
-            value.isdigit() for value in (index_text, page_text, circle_text)
+        if (
+            filter_key not in FILTERS
+            or parse_bounded_int(circle_text, minimum=1) is None
+            or parse_bounded_int(index_text, minimum=0) is None
+            or parse_bounded_int(page_text, minimum=0) is None
         ):
             await callback.answer("Некорректная публикация", show_alert=True)
             return True
@@ -821,8 +829,11 @@ async def handle_preview_callback(
 
     if len(parts) == 7 and parts[:3] == ["admin", "preview", "author"]:
         circle_text, filter_key, index_text, page_text = parts[3:]
-        if filter_key not in FILTERS or not all(
-            value.isdigit() for value in (circle_text, index_text, page_text)
+        if (
+            filter_key not in FILTERS
+            or parse_bounded_int(circle_text, minimum=1) is None
+            or parse_bounded_int(index_text, minimum=0) is None
+            or parse_bounded_int(page_text, minimum=0) is None
         ):
             await callback.answer("Некорректный автор", show_alert=True)
             return True
@@ -838,8 +849,11 @@ async def handle_preview_callback(
 
     if len(parts) == 7 and parts[:3] == ["admin", "preview", "complaints"]:
         circle_text, filter_key, index_text, page_text = parts[3:]
-        if filter_key not in FILTERS or not all(
-            value.isdigit() for value in (circle_text, index_text, page_text)
+        if (
+            filter_key not in FILTERS
+            or parse_bounded_int(circle_text, minimum=1) is None
+            or parse_bounded_int(index_text, minimum=0) is None
+            or parse_bounded_int(page_text, minimum=0) is None
         ):
             await callback.answer("Некорректная публикация", show_alert=True)
             return True
@@ -855,8 +869,11 @@ async def handle_preview_callback(
 
     if len(parts) == 7 and parts[:3] == ["admin", "preview", "delete"]:
         circle_text, filter_key, index_text, page_text = parts[3:]
-        if filter_key not in FILTERS or not all(
-            value.isdigit() for value in (circle_text, index_text, page_text)
+        if (
+            filter_key not in FILTERS
+            or parse_bounded_int(circle_text, minimum=1) is None
+            or parse_bounded_int(index_text, minimum=0) is None
+            or parse_bounded_int(page_text, minimum=0) is None
         ):
             await callback.answer("Некорректная публикация", show_alert=True)
             return True
@@ -892,9 +909,9 @@ async def handle_preview_callback(
         circle_text, filter_key, index_text, page_text = parts[3:]
         stored = await state.get_data()
         if (
-            not circle_text.isdigit()
-            or not index_text.isdigit()
-            or not page_text.isdigit()
+            parse_bounded_int(circle_text, minimum=1) is None
+            or parse_bounded_int(index_text, minimum=0) is None
+            or parse_bounded_int(page_text, minimum=0) is None
             or stored.get("preview_delete_admin_id") != callback.from_user.id
             or stored.get("preview_delete_circle_id") != int(circle_text)
             or stored.get("preview_delete_filter") != filter_key
@@ -920,8 +937,11 @@ async def handle_preview_callback(
 
     if len(parts) == 7 and parts[:3] == ["admin", "preview", "delete_cancel"]:
         circle_text, filter_key, index_text, page_text = parts[3:]
-        if filter_key not in FILTERS or not all(
-            value.isdigit() for value in (circle_text, index_text, page_text)
+        if (
+            filter_key not in FILTERS
+            or parse_bounded_int(circle_text, minimum=1) is None
+            or parse_bounded_int(index_text, minimum=0) is None
+            or parse_bounded_int(page_text, minimum=0) is None
         ):
             await callback.answer("Некорректная публикация", show_alert=True)
             return True
@@ -940,8 +960,11 @@ async def handle_preview_callback(
 
     if len(parts) == 7 and parts[:3] == ["admin", "preview", "reject_cancel"]:
         _, _, _, circle_text, filter_key, index_text, page_text = parts
-        if filter_key not in FILTERS or not all(
-            value.isdigit() for value in (circle_text, index_text, page_text)
+        if (
+            filter_key not in FILTERS
+            or parse_bounded_int(circle_text, minimum=1) is None
+            or parse_bounded_int(index_text, minimum=0) is None
+            or parse_bounded_int(page_text, minimum=0) is None
         ):
             await callback.answer("Некорректная публикация", show_alert=True)
             return True
@@ -960,8 +983,11 @@ async def handle_preview_callback(
 
     if len(parts) == 7 and parts[:3] == ["admin", "preview", "reject_reason"]:
         circle_text, filter_key, index_text, page_text = parts[3:]
-        if filter_key not in FILTERS or not all(
-            value.isdigit() for value in (circle_text, index_text, page_text)
+        if (
+            filter_key not in FILTERS
+            or parse_bounded_int(circle_text, minimum=1) is None
+            or parse_bounded_int(index_text, minimum=0) is None
+            or parse_bounded_int(page_text, minimum=0) is None
         ):
             await callback.answer("Некорректная публикация", show_alert=True)
             return True
@@ -999,8 +1025,11 @@ async def handle_preview_callback(
         ["admin", "preview", "resubmit"],
     ):
         action, circle_text, filter_key, index_text, page_text = parts[2:]
-        if filter_key not in FILTERS or not all(
-            value.isdigit() for value in (circle_text, index_text, page_text)
+        if (
+            filter_key not in FILTERS
+            or parse_bounded_int(circle_text, minimum=1) is None
+            or parse_bounded_int(index_text, minimum=0) is None
+            or parse_bounded_int(page_text, minimum=0) is None
         ):
             await callback.answer("Некорректная публикация", show_alert=True)
             return True

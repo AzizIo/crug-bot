@@ -1,5 +1,5 @@
-import os
 from html import escape
+import os
 
 from aiogram import F, Router, types
 from aiogram.fsm.context import FSMContext
@@ -12,6 +12,7 @@ from app.handlers.states import AdminCategory
 from app.models.content_category import ContentCategory
 from app.models.videocircle import VideoCircle
 from app.utils.callbacks import parse_bounded_int
+from app.utils.telegram_ids import parse_telegram_id_list
 
 router = Router(name="categories_admin")
 PAGE_SIZE = 10

@@ -140,3 +140,36 @@ def test_bundle_database_ids_are_bounded(value, expected):
 )
 def test_bundle_offsets_are_bounded(value, expected):
     assert bundles._offset(value) == expected
+
+
+
+@pytest.mark.asyncio
+async def test_public_bundle_route_rejects_oversized_offset_before_database_access(monkeypatch):
+    def fail_if_database_is_opened():
+        pytest.fail("Invalid offset must be rejected before database access")
+
+    monkeypatch.setattr(bundles, "AsyncSessionLocal", fail_if_database_is_opened)
+    callback = SimpleNamespace(
+        data="author_bundle:public:123:2147483648",
+        answer=AsyncMock(),
+    )
+
+    await bundles.show_public_bundles(callback)
+
+    callback.answer.assert_awaited_once_with("Автор не найден", show_alert=True)
+
+
+@pytest.mark.asyncio
+async def test_bundle_purchase_history_rejects_oversized_page_before_database_access(monkeypatch):
+    def fail_if_database_is_opened():
+        pytest.fail("Invalid page must be rejected before database access")
+
+    monkeypatch.setattr(bundles, "AsyncSessionLocal", fail_if_database_is_opened)
+    callback = SimpleNamespace(
+        data="author_bundle:purchases:page:2147483648",
+        answer=AsyncMock(),
+    )
+
+    await bundles.show_bundle_purchases_page(callback)
+
+    callback.answer.assert_awaited_once_with("Некорректная страница", show_alert=True)

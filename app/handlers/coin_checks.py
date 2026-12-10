@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from app.db import AsyncSessionLocal
 from app.models.coin_check import CoinCheck
+from app.utils.telegram_ids import parse_telegram_id_list
 
 router = Router(name="coin_checks")
 
@@ -20,8 +21,7 @@ class CoinCheckCreation(StatesGroup):
 
 
 def _admin_ids() -> set[int]:
-    raw = os.getenv("ADMIN_IDS", "")
-    return {int(item.strip()) for item in raw.split(",") if item.strip().isdigit()}
+    return parse_telegram_id_list(os.getenv("ADMIN_IDS", ""))
 
 
 def _cancel_keyboard() -> InlineKeyboardMarkup:
