@@ -174,3 +174,62 @@ async def test_public_bundle_route_does_not_disclose_hidden_author_profile(
         "Полная коллекция автора недоступна",
         show_alert=True,
     )
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("is_anonymous", "admin_ids", "expect_profile_button"),
+    [
+        (True, "", False),
+        (False, "42", False),
+        (False, "", True),
+    ],
+)
+async def test_rating_refresh_does_not_restore_hidden_author_button(
+    monkeypatch,
+    is_anonymous,
+    admin_ids,
+    expect_profile_button,
+):
+    from app.handlers import feed
+
+    monkeypatch.setenv("ADMIN_IDS", admin_ids)
+    author = SimpleNamespace(
+        id=22,
+        telegram_id=42,
+        is_blocked=False,
+        is_anonymous=is_anonymous,
+    )
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return author
+
+    monkeypatch.setattr(feed, "AsyncSessionLocal", Session)
+    circle = SimpleNamespace(
+        id=10,
+        author_id=author.id,
+        is_anonymous=False,
+        likes=1,
+        dislikes=0,
+    )
+    state = SimpleNamespace(get_data=AsyncMock(return_value={}))
+    message = SimpleNamespace(edit_reply_markup=AsyncMock())
+    callback = SimpleNamespace(message=message)
+
+    await feed._refresh_card_keyboard(callback, state, circle, rating=1)
+
+    markup = message.edit_reply_markup.await_args.kwargs["reply_markup"]
+    callbacks = [
+        button.callback_data
+        for row in markup.inline_keyboard
+        for button in row
+    ]
+    assert any(value.startswith("profile_author:") for value in callbacks) is expect_profile_button
