@@ -1,0 +1,4556 @@
+{
+  "_instructions": [
+    "Отдельный дизайнерский каталог только для пользовательского опыта. Внутренние админские тексты, технические ошибки, логи и настройки сюда не включены.",
+    "Редактируйте поле text. Поле original и source нужны разработчику для сопоставления текста с исходным кодом — их не менять.",
+    "В фигурных скобках указаны динамические значения. Не удаляйте их и сохраняйте HTML-теги <b>, <code> и переносы строк.",
+    "Этот файл — материал для дизайнера, он не подключён к боту как runtime-каталог. Рабочий app/texts.json оставлен без изменений."
+  ],
+  "screens": [
+    {
+      "id": "start_welcome",
+      "section": "start",
+      "title": "Приветствие команды /start",
+      "current_text": "<b>{{LOGO}} {{NAME}}</b>\nКружки · авторы · коллекции.\n🎬 Просмотр — {{VIEWING_MODE}}.\n💎 Premium — безлимитные просмотры.\n🎁 Новичкам: +{{START_BONUS}} CC.\n\nВыбери раздел ниже 👇",
+      "dynamic_values": {
+        "LOGO": "значок бота",
+        "NAME": "название бота",
+        "VIEWING_MODE": "1 CC за кружок или безлимит с Premium",
+        "START_BONUS": "размер стартового бонуса CC"
+      }
+    },
+    {
+      "id": "main_menu",
+      "section": "start",
+      "title": "Главное меню",
+      "buttons": [
+        "🎲 Смотреть кружки",
+        "👥 Смотреть анкеты",
+        "👤 Мой профиль",
+        "➕ Загрузить кружок",
+        "💰 Баланс",
+        "🎁 Бонусы",
+        "🔗 Пригласить друга",
+        "💎 Premium",
+        "Premium ✓ (если подписка активна)"
+      ],
+      "input_placeholder": "Выберите раздел"
+    }
+  ],
+  "texts": [
+    {
+      "section": "collections",
+      "original": "👤 Профиль автора",
+      "text": "👤 Профиль автора",
+      "source": [
+        "app/handlers/bundles.py:418",
+        "app/handlers/feed.py:66"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Автор: <code>",
+      "text": "Автор: <code>",
+      "source": [
+        "app/handlers/withdrawals.py:187",
+        "app/handlers/withdrawals.py:260"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Описание: ",
+      "text": "Описание: ",
+      "source": [
+        "app/handlers/publish.py:293"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Категория: ",
+      "text": "Категория: ",
+      "source": [
+        "app/handlers/feed.py:579",
+        "app/handlers/profiles.py:471",
+        "app/handlers/publish.py:291"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Автор не найден",
+      "text": "Автор не найден",
+      "source": [
+        "app/handlers/bundles.py:370",
+        "app/handlers/profiles.py:190"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Баланс: <b>",
+      "text": "Баланс: <b>",
+      "source": [
+        "app/handlers/bundles.py:551",
+        "app/handlers/feed.py:582"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Сумма: <b>",
+      "text": "Сумма: <b>",
+      "source": [
+        "app/handlers/withdrawals.py:178",
+        "app/handlers/withdrawals.py:188",
+        "app/handlers/withdrawals.py:262"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Дата: ",
+      "text": "Дата: ",
+      "source": [
+        "app/handlers/withdrawals.py:216"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Платёж не найден",
+      "text": "Платёж не найден",
+      "source": [
+        "app/handlers/premium.py:441",
+        "app/handlers/premium.py:478"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Отмена",
+      "text": "Отмена",
+      "source": [
+        "app/handlers/feed.py:896"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "↩️ Назад",
+      "text": "↩️ Назад",
+      "source": [
+        "app/handlers/withdrawals.py:320"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Недостаточно",
+      "text": "Недостаточно",
+      "source": [
+        "app/handlers/feed.py:462",
+        "app/handlers/feed.py:644"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": " из ",
+      "text": " из ",
+      "source": [
+        "app/handlers/bundles.py:612"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Кружок #",
+      "text": "Кружок #",
+      "source": [
+        "app/handlers/feed.py:565",
+        "app/handlers/feed.py:960",
+        "app/handlers/publish.py:384"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Автор: ",
+      "text": "Автор: ",
+      "source": [
+        "app/handlers/profiles.py:50",
+        "app/handlers/publish.py:385"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": " · анкета #",
+      "text": " · анкета #",
+      "source": [
+        "app/handlers/profiles.py:579"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Некорректная жалоба",
+      "text": "Некорректная жалоба",
+      "source": [
+        "app/handlers/feed.py:919"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Анкета #",
+      "text": "Анкета #",
+      "source": [
+        "app/handlers/profiles.py:49"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Анкета не найдена",
+      "text": "Анкета не найдена",
+      "source": [
+        "app/handlers/profiles.py:556"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "❌ Отмена",
+      "text": "❌ Отмена",
+      "source": [
+        "app/handlers/bundles.py:500",
+        "app/handlers/publish.py:67"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "↩️ Отмена",
+      "text": "↩️ Отмена",
+      "source": [
+        "app/handlers/start.py:367"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Нет доступа",
+      "text": "Нет доступа",
+      "source": [
+        "app/handlers/withdrawals.py:276",
+        "app/handlers/withdrawals.py:284",
+        "app/handlers/withdrawals.py:296",
+        "app/handlers/withdrawals.py:308",
+        "app/handlers/withdrawals.py:329",
+        "app/handlers/withdrawals.py:364"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Неизвестный товар",
+      "text": "Неизвестный товар",
+      "source": [
+        "app/handlers/premium.py:325"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Некорректная страница",
+      "text": "Некорректная страница",
+      "source": [
+        "app/handlers/bundles.py:574",
+        "app/handlers/publish.py:162",
+        "app/handlers/withdrawals.py:288"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "💰 Изменить цену полного набора",
+      "text": "💰 Изменить цену полного набора",
+      "source": [
+        "app/handlers/bundles.py:102"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "⏸ Отключить продажи",
+      "text": "⏸ Отключить продажи",
+      "source": [
+        "app/handlers/bundles.py:106"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "🟢 Открыть продажи",
+      "text": "🟢 Открыть продажи",
+      "source": [
+        "app/handlers/bundles.py:106"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "👁 Предпросмотр коллекции",
+      "text": "👁 Предпросмотр коллекции",
+      "source": [
+        "app/handlers/bundles.py:110"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "📦 Мои покупки",
+      "text": "📦 Мои покупки",
+      "source": [
+        "app/handlers/bundles.py:114"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "↩️ Профиль",
+      "text": "↩️ Профиль",
+      "source": [
+        "app/handlers/bundles.py:118"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Сначала откройте /start.",
+      "text": "Сначала откройте /start.",
+      "source": [
+        "app/handlers/bundles.py:128",
+        "app/handlers/profiles.py:655",
+        "app/handlers/profiles.py:789"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "<b>🎁 Моя полная коллекция</b>\n\n",
+      "text": "<b>🎁 Моя полная коллекция</b>\n\n",
+      "source": [
+        "app/handlers/bundles.py:149"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "В набор автоматически входят все ваши одобренные и опубликованные кружки. ",
+      "text": "В набор автоматически входят все ваши одобренные и опубликованные кружки. ",
+      "source": [
+        "app/handlers/bundles.py:150"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Вы не выбираете состав вручную. Новые одобренные кружки будут появляться ",
+      "text": "Вы не выбираете состав вручную. Новые одобренные кружки будут появляться ",
+      "source": [
+        "app/handlers/bundles.py:151"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "в текущей коллекции автоматически.\n\n",
+      "text": "в текущей коллекции автоматически.\n\n",
+      "source": [
+        "app/handlers/bundles.py:152"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "🎬 Кружков сейчас: <b>",
+      "text": "🎬 Кружков сейчас: <b>",
+      "source": [
+        "app/handlers/bundles.py:153"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "💰 Ваша цена за весь набор: <b>",
+      "text": "💰 Ваша цена за весь набор: <b>",
+      "source": [
+        "app/handlers/bundles.py:154"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "🛒 Покупок: <b>",
+      "text": "🛒 Покупок: <b>",
+      "source": [
+        "app/handlers/bundles.py:155"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Статус продаж: <b>",
+      "text": "Статус продаж: <b>",
+      "source": [
+        "app/handlers/bundles.py:156"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Ваша доля с каждой продажи: <b>",
+      "text": "Ваша доля с каждой продажи: <b>",
+      "source": [
+        "app/handlers/bundles.py:157"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Доход зачисляется в отдельную валюту VC для вывода и не попадает в баланс CC.\n",
+      "text": "Доход зачисляется в отдельную валюту VC для вывода и не попадает в баланс CC.\n",
+      "source": [
+        "app/handlers/bundles.py:158"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Отдельный просмотр кружка по-прежнему стоит 1 CC.",
+      "text": "Отдельный просмотр кружка по-прежнему стоит 1 CC.",
+      "source": [
+        "app/handlers/bundles.py:159"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Полная коллекция",
+      "text": "Полная коллекция",
+      "source": [
+        "app/handlers/bundles.py:164",
+        "app/handlers/bundles.py:412"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Полная коллекция не найдена",
+      "text": "Полная коллекция не найдена",
+      "source": [
+        "app/handlers/bundles.py:193"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Введите новую цену за всю коллекцию в CC.\n",
+      "text": "Введите новую цену за всю коллекцию в CC.\n",
+      "source": [
+        "app/handlers/bundles.py:201"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Сейчас: <b>",
+      "text": "Сейчас: <b>",
+      "source": [
+        "app/handlers/bundles.py:202"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Введите целое число от 0. Значение 0 означает бесплатную коллекцию.",
+      "text": "Введите целое число от 0. Значение 0 означает бесплатную коллекцию.",
+      "source": [
+        "app/handlers/bundles.py:203"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "У вас одна общая коллекция всех одобренных кружков",
+      "text": "У вас одна общая коллекция всех одобренных кружков",
+      "source": [
+        "app/handlers/bundles.py:226"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Коллекция не найдена",
+      "text": "Коллекция не найдена",
+      "source": [
+        "app/handlers/bundles.py:233",
+        "app/handlers/bundles.py:247",
+        "app/handlers/bundles.py:257",
+        "app/handlers/bundles.py:266",
+        "app/handlers/bundles.py:324",
+        "app/handlers/bundles.py:338",
+        "app/handlers/bundles.py:443",
+        "app/handlers/bundles.py:520"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Цена должна быть неотрицательным целым числом.",
+      "text": "Цена должна быть неотрицательным целым числом.",
+      "source": [
+        "app/handlers/bundles.py:275"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Сценарий изменения цены устарел. Откройте «Мои наборы» ещё раз.",
+      "text": "Сценарий изменения цены устарел. Откройте «Мои наборы» ещё раз.",
+      "source": [
+        "app/handlers/bundles.py:287"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Нет доступа к этой коллекции.",
+      "text": "Нет доступа к этой коллекции.",
+      "source": [
+        "app/handlers/bundles.py:298"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "✅ Цена полной коллекции сохранена: <b>",
+      "text": "✅ Цена полной коллекции сохранена: <b>",
+      "source": [
+        "app/handlers/bundles.py:315"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Цена отдельных кружков не меняется — один просмотр стоит 1 CC.",
+      "text": "Цена отдельных кружков не меняется — один просмотр стоит 1 CC.",
+      "source": [
+        "app/handlers/bundles.py:316"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Сначала опубликуйте хотя бы один одобренный кружок",
+      "text": "Сначала опубликуйте хотя бы один одобренный кружок",
+      "source": [
+        "app/handlers/bundles.py:352"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Сначала опубликуйте и одобрите свой профиль",
+      "text": "Сначала опубликуйте и одобрите свой профиль",
+      "source": [
+        "app/handlers/bundles.py:355"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Продажи отключены",
+      "text": "Продажи отключены",
+      "source": [
+        "app/handlers/bundles.py:360"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Продажи полной коллекции открыты",
+      "text": "Продажи полной коллекции открыты",
+      "source": [
+        "app/handlers/bundles.py:360"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "бесплатно",
+      "text": "бесплатно",
+      "source": [
+        "app/handlers/bundles.py:39"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Полная коллекция автора недоступна",
+      "text": "Полная коллекция автора недоступна",
+      "source": [
+        "app/handlers/bundles.py:392"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "У автора пока нет одобренных кружков",
+      "text": "У автора пока нет одобренных кружков",
+      "source": [
+        "app/handlers/bundles.py:402",
+        "app/handlers/bundles.py:490"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Это ваша собственная коллекция",
+      "text": "Это ваша собственная коллекция",
+      "source": [
+        "app/handlers/bundles.py:407"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "🎁 Купить всю коллекцию · ",
+      "text": "🎁 Купить всю коллекцию · ",
+      "source": [
+        "app/handlers/bundles.py:415"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "🏠 Главное меню",
+      "text": "🏠 Главное меню",
+      "source": [
+        "app/handlers/bundles.py:421",
+        "app/handlers/profiles.py:84",
+        "app/handlers/profiles.py:219",
+        "app/handlers/profiles.py:505",
+        "app/handlers/profiles.py:647"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Автор: <b>",
+      "text": "Автор: <b>",
+      "source": [
+        "app/handlers/bundles.py:426"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Одобренных кружков: <b>",
+      "text": "Одобренных кружков: <b>",
+      "source": [
+        "app/handlers/bundles.py:427",
+        "app/handlers/bundles.py:505"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Цена за всю коллекцию: <b>",
+      "text": "Цена за всю коллекцию: <b>",
+      "source": [
+        "app/handlers/bundles.py:428"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "В покупку войдут все одобренные кружки, доступные на момент оплаты. ",
+      "text": "В покупку войдут все одобренные кружки, доступные на момент оплаты. ",
+      "source": [
+        "app/handlers/bundles.py:429"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Новые публикации после покупки в сохранённый состав не входят.",
+      "text": "Новые публикации после покупки в сохранённый состав не входят.",
+      "source": [
+        "app/handlers/bundles.py:430"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Коллекция больше недоступна",
+      "text": "Коллекция больше недоступна",
+      "source": [
+        "app/handlers/bundles.py:457"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Коллекция автора недоступна",
+      "text": "Коллекция автора недоступна",
+      "source": [
+        "app/handlers/bundles.py:470"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Нельзя купить собственную коллекцию",
+      "text": "Нельзя купить собственную коллекцию",
+      "source": [
+        "app/handlers/bundles.py:473"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "📦 Покупка #",
+      "text": "📦 Покупка #",
+      "source": [
+        "app/handlers/bundles.py:48"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Коллекция уже приобретена без повторного списания",
+      "text": "Коллекция уже приобретена без повторного списания",
+      "source": [
+        "app/handlers/bundles.py:480"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "✅ Подтвердить покупку",
+      "text": "✅ Подтвердить покупку",
+      "source": [
+        "app/handlers/bundles.py:497"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "<b>Покупка полной коллекции</b>\n",
+      "text": "<b>Покупка полной коллекции</b>\n",
+      "source": [
+        "app/handlers/bundles.py:504"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Цена: <b>",
+      "text": "Цена: <b>",
+      "source": [
+        "app/handlers/bundles.py:506"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Ваш баланс: <b>",
+      "text": "Ваш баланс: <b>",
+      "source": [
+        "app/handlers/bundles.py:507"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Состав будет зафиксирован в покупке на момент оплаты.",
+      "text": "Состав будет зафиксирован в покупке на момент оплаты.",
+      "source": [
+        "app/handlers/bundles.py:508"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Сначала откройте /start",
+      "text": "Сначала откройте /start",
+      "source": [
+        "app/handlers/bundles.py:528",
+        "app/handlers/bundles.py:590",
+        "app/handlers/premium.py:229",
+        "app/handlers/profiles.py:162",
+        "app/handlers/profiles.py:176",
+        "app/handlers/profiles.py:249",
+        "app/handlers/profiles.py:276",
+        "app/handlers/profiles.py:298",
+        "app/handlers/profiles.py:324",
+        "app/handlers/profiles.py:358",
+        "app/handlers/profiles.py:382",
+        "app/handlers/profiles.py:402",
+        "app/handlers/profiles.py:547",
+        "app/handlers/profiles.py:689",
+        "app/handlers/publish.py:327",
+        "app/handlers/start.py:249",
+        "app/handlers/start.py:274",
+        "app/handlers/start.py:289",
+        "app/handlers/start.py:309",
+        "app/handlers/start.py:379",
+        "app/handlers/start.py:397",
+        "app/handlers/start.py:416",
+        "app/handlers/start.py:476",
+        "app/handlers/start.py:510",
+        "app/handlers/withdrawals.py:69",
+        "app/handlers/withdrawals.py:99",
+        "app/handlers/withdrawals.py:133",
+        "app/handlers/withdrawals.py:165",
+        "app/handlers/withdrawals.py:201",
+        "app/handlers/withdrawals.py:338",
+        "app/handlers/withdrawals.py:373"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "✅ Полная коллекция куплена.\n",
+      "text": "✅ Полная коллекция куплена.\n",
+      "source": [
+        "app/handlers/bundles.py:544"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Эта коллекция уже была куплена — повторного списания нет.\n",
+      "text": "Эта коллекция уже была куплена — повторного списания нет.\n",
+      "source": [
+        "app/handlers/bundles.py:546"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Кружков сохранено: <b>",
+      "text": "Кружков сохранено: <b>",
+      "source": [
+        "app/handlers/bundles.py:549"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Списано: <b>",
+      "text": "Списано: <b>",
+      "source": [
+        "app/handlers/bundles.py:550"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "📦 Открыть сохранённый состав",
+      "text": "📦 Открыть сохранённый состав",
+      "source": [
+        "app/handlers/bundles.py:557"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Покупка завершена",
+      "text": "Покупка завершена",
+      "source": [
+        "app/handlers/bundles.py:562"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Уже приобретено",
+      "text": "Уже приобретено",
+      "source": [
+        "app/handlers/bundles.py:562"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "<b>📦 Купленные полные коллекции</b>\n",
+      "text": "<b>📦 Купленные полные коллекции</b>\n",
+      "source": [
+        "app/handlers/bundles.py:610"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Покупки ",
+      "text": "Покупки ",
+      "source": [
+        "app/handlers/bundles.py:612"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Покупок пока нет.",
+      "text": "Покупок пока нет.",
+      "source": [
+        "app/handlers/bundles.py:614"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Покупка не найдена",
+      "text": "Покупка не найдена",
+      "source": [
+        "app/handlers/bundles.py:631",
+        "app/handlers/bundles.py:642"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "В сохранённой покупке нет кружков",
+      "text": "В сохранённой покупке нет кружков",
+      "source": [
+        "app/handlers/bundles.py:649"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "↩️ Мои наборы",
+      "text": "↩️ Мои наборы",
+      "source": [
+        "app/handlers/bundles.py:65"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": " кружков.",
+      "text": " кружков.",
+      "source": [
+        "app/handlers/bundles.py:656"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Сохранённый состав покупки #",
+      "text": "Сохранённый состав покупки #",
+      "source": [
+        "app/handlers/bundles.py:656"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Кружок не найден",
+      "text": "Кружок не найден",
+      "source": [
+        "app/handlers/bundles.py:668",
+        "app/handlers/feed.py:307",
+        "app/handlers/feed.py:859",
+        "app/handlers/feed.py:875",
+        "app/handlers/profiles.py:439",
+        "app/handlers/profiles.py:446",
+        "app/handlers/profiles.py:455"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Покупка или кружок не найдены",
+      "text": "Покупка или кружок не найдены",
+      "source": [
+        "app/handlers/bundles.py:688"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Кружок из коллекции #",
+      "text": "Кружок из коллекции #",
+      "source": [
+        "app/handlers/bundles.py:691"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "Состав полной коллекции формируется автоматически. Изменять можно только её цену.",
+      "text": "Состав полной коллекции формируется автоматически. Изменять можно только её цену.",
+      "source": [
+        "app/handlers/bundles.py:706"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "▶️ Открыть кружок ",
+      "text": "▶️ Открыть кружок ",
+      "source": [
+        "app/handlers/bundles.py:76"
+      ]
+    },
+    {
+      "section": "collections",
+      "original": "↩️ Мои покупки",
+      "text": "↩️ Мои покупки",
+      "source": [
+        "app/handlers/bundles.py:93"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "📝 Описание",
+      "text": "📝 Описание",
+      "source": [
+        "app/handlers/profiles.py:92"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Статус: <b>",
+      "text": "Статус: <b>",
+      "source": [
+        "app/handlers/profiles.py:473"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "🎲 Смотреть кружки",
+      "text": "🎲 Смотреть кружки",
+      "source": [
+        "app/handlers/feed.py:103"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "▶️ Открыть за 1 Circle Coin",
+      "text": "▶️ Открыть за 1 Circle Coin",
+      "source": [
+        "app/handlers/feed.py:117"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "▶️ Открыть кружок",
+      "text": "▶️ Открыть кружок",
+      "source": [
+        "app/handlers/feed.py:117"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Следующий ▶️",
+      "text": "Следующий ▶️",
+      "source": [
+        "app/handlers/feed.py:133"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Награда за уникальный просмотр кружка #",
+      "text": "Награда за уникальный просмотр кружка #",
+      "source": [
+        "app/handlers/feed.py:196"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Просмотр кружка #",
+      "text": "Просмотр кружка #",
+      "source": [
+        "app/handlers/feed.py:238"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "👀 Смотреть кружки",
+      "text": "👀 Смотреть кружки",
+      "source": [
+        "app/handlers/feed.py:28"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Смотреть кружки",
+      "text": "Смотреть кружки",
+      "source": [
+        "app/handlers/feed.py:28"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Лента обновилась. Нажмите следующий кружок ещё раз.",
+      "text": "Лента обновилась. Нажмите следующий кружок ещё раз.",
+      "source": [
+        "app/handlers/feed.py:343"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Вы уже на первом кружке этой ленты.",
+      "text": "Вы уже на первом кружке этой ленты.",
+      "source": [
+        "app/handlers/feed.py:345"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Все доступные кружки в этой ленте просмотрены.",
+      "text": "Все доступные кружки в этой ленте просмотрены.",
+      "source": [
+        "app/handlers/feed.py:347"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Пока нет доступных опубликованных кружков.",
+      "text": "Пока нет доступных опубликованных кружков.",
+      "source": [
+        "app/handlers/feed.py:349"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Пока нет опубликованных кружков. Загляните позже.",
+      "text": "Пока нет опубликованных кружков. Загляните позже.",
+      "source": [
+        "app/handlers/feed.py:368"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Сначала откройте /start, чтобы создать профиль и баланс.",
+      "text": "Сначала откройте /start, чтобы создать профиль и баланс.",
+      "source": [
+        "app/handlers/feed.py:388",
+        "app/handlers/premium.py:217"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Недостаточно Circles Coin для просмотра. Пополните баланс или получите ежедневный бонус.",
+      "text": "Недостаточно Circles Coin для просмотра. Пополните баланс или получите ежедневный бонус.",
+      "source": [
+        "app/handlers/feed.py:522"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Вы уже видели этот кружок в текущей ленте.",
+      "text": "Вы уже видели этот кружок в текущей ленте.",
+      "source": [
+        "app/handlers/feed.py:547"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": " · Вы",
+      "text": " · Вы",
+      "source": [
+        "app/handlers/feed.py:56",
+        "app/handlers/feed.py:57"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Описание не добавлено.",
+      "text": "Описание не добавлено.",
+      "source": [
+        "app/handlers/feed.py:566"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Без категории",
+      "text": "Без категории",
+      "source": [
+        "app/handlers/feed.py:570",
+        "app/handlers/profiles.py:467",
+        "app/handlers/publish.py:249",
+        "app/handlers/publish.py:288"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "У вас уже есть доступ к этому кружку — повторного списания не будет.",
+      "text": "У вас уже есть доступ к этому кружку — повторного списания не будет.",
+      "source": [
+        "app/handlers/feed.py:573"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Стоимость просмотра: <b>1 Circle Coin</b>.",
+      "text": "Стоимость просмотра: <b>1 Circle Coin</b>.",
+      "source": [
+        "app/handlers/feed.py:575"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Открытие недоступно из этого сообщения",
+      "text": "Открытие недоступно из этого сообщения",
+      "source": [
+        "app/handlers/feed.py:612"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "⚠️ Жалоба",
+      "text": "⚠️ Жалоба",
+      "source": [
+        "app/handlers/feed.py:62",
+        "app/handlers/feed.py:122"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Кружок больше недоступен",
+      "text": "Кружок больше недоступен",
+      "source": [
+        "app/handlers/feed.py:634",
+        "app/handlers/feed.py:932"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "🏷 Теги",
+      "text": "🏷 Теги",
+      "source": [
+        "app/handlers/feed.py:67"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": " CC; на балансе ",
+      "text": " CC; на балансе ",
+      "source": [
+        "app/handlers/feed.py:680"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Нужно ",
+      "text": "Нужно ",
+      "source": [
+        "app/handlers/feed.py:680"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "🔓 Открыть контакт",
+      "text": "🔓 Открыть контакт",
+      "source": [
+        "app/handlers/feed.py:70",
+        "app/handlers/profiles.py:218"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Доступ уже был оплачен",
+      "text": "Доступ уже был оплачен",
+      "source": [
+        "app/handlers/feed.py:704"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Кружок открыт",
+      "text": "Кружок открыт",
+      "source": [
+        "app/handlers/feed.py:704"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Индивидуальные цены отключены. Стоимость нового просмотра — 1 CC.",
+      "text": "Индивидуальные цены отключены. Стоимость нового просмотра — 1 CC.",
+      "source": [
+        "app/handlers/feed.py:711"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Следующий кружок  ▶️",
+      "text": "Следующий кружок  ▶️",
+      "source": [
+        "app/handlers/feed.py:72"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Списано за просмотр",
+      "text": "Списано за просмотр",
+      "source": [
+        "app/handlers/feed.py:729"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "🏠 Меню",
+      "text": "🏠 Меню",
+      "source": [
+        "app/handlers/feed.py:74",
+        "app/handlers/feed.py:85",
+        "app/handlers/feed.py:97",
+        "app/handlers/feed.py:104",
+        "app/handlers/feed.py:138",
+        "app/handlers/premium.py:92",
+        "app/handlers/premium.py:170"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "💰 Осталось: <b>",
+      "text": "💰 Осталось: <b>",
+      "source": [
+        "app/handlers/feed.py:750"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Не удалось сохранить оценку",
+      "text": "Не удалось сохранить оценку",
+      "source": [
+        "app/handlers/feed.py:807"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "🔄 Обновить ленту",
+      "text": "🔄 Обновить ленту",
+      "source": [
+        "app/handlers/feed.py:81"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Вы уже поставили эту оценку",
+      "text": "Вы уже поставили эту оценку",
+      "source": [
+        "app/handlers/feed.py:814"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Категория не выбрана",
+      "text": "Категория не выбрана",
+      "source": [
+        "app/handlers/feed.py:864"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "📂 <b>Категория</b>: ",
+      "text": "📂 <b>Категория</b>: ",
+      "source": [
+        "app/handlers/feed.py:866"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Почему вы хотите пожаловаться на этот кружок?",
+      "text": "Почему вы хотите пожаловаться на этот кружок?",
+      "source": [
+        "app/handlers/feed.py:879"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Спам",
+      "text": "Спам",
+      "source": [
+        "app/handlers/feed.py:889",
+        "app/handlers/feed.py:913"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Неприемлемый контент",
+      "text": "Неприемлемый контент",
+      "source": [
+        "app/handlers/feed.py:890",
+        "app/handlers/feed.py:914"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Нарушение прав",
+      "text": "Нарушение прав",
+      "source": [
+        "app/handlers/feed.py:893",
+        "app/handlers/feed.py:915"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Другое",
+      "text": "Другое",
+      "source": [
+        "app/handlers/feed.py:894",
+        "app/handlers/feed.py:916"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Жалоба отменена",
+      "text": "Жалоба отменена",
+      "source": [
+        "app/handlers/feed.py:903"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Нельзя пожаловаться на свой кружок",
+      "text": "Нельзя пожаловаться на свой кружок",
+      "source": [
+        "app/handlers/feed.py:935"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Ваша жалоба уже отправлена",
+      "text": "Ваша жалоба уже отправлена",
+      "source": [
+        "app/handlers/feed.py:945"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "💰 Купить Circles Coin",
+      "text": "💰 Купить Circles Coin",
+      "source": [
+        "app/handlers/feed.py:95",
+        "app/handlers/premium.py:168"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "🎁 Ежедневный бонус",
+      "text": "🎁 Ежедневный бонус",
+      "source": [
+        "app/handlers/feed.py:96",
+        "app/handlers/premium.py:169"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "<b>⚠️ Новая жалоба на кружок</b>\n",
+      "text": "<b>⚠️ Новая жалоба на кружок</b>\n",
+      "source": [
+        "app/handlers/feed.py:966"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": " · кружок #",
+      "text": " · кружок #",
+      "source": [
+        "app/handlers/feed.py:967"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Жалоба #",
+      "text": "Жалоба #",
+      "source": [
+        "app/handlers/feed.py:967",
+        "app/handlers/profiles.py:579"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Название: <b>",
+      "text": "Название: <b>",
+      "source": [
+        "app/handlers/feed.py:968"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Отправитель: ",
+      "text": "Отправитель: ",
+      "source": [
+        "app/handlers/feed.py:969",
+        "app/handlers/profiles.py:581"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Причина: ",
+      "text": "Причина: ",
+      "source": [
+        "app/handlers/feed.py:970"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "⚠️ Открыть жалобы на кружки",
+      "text": "⚠️ Открыть жалобы на кружки",
+      "source": [
+        "app/handlers/feed.py:971"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "✅ Жалоба отправлена администраторам на рассмотрение.",
+      "text": "✅ Жалоба отправлена администраторам на рассмотрение.",
+      "source": [
+        "app/handlers/feed.py:974"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Жалоба отправлена",
+      "text": "Жалоба отправлена",
+      "source": [
+        "app/handlers/feed.py:975",
+        "app/handlers/profiles.py:585"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "💎 Premium активен",
+      "text": "💎 Premium активен",
+      "source": [
+        "app/handlers/premium.py:109"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Premium активен",
+      "text": "Premium активен",
+      "source": [
+        "app/handlers/premium.py:111"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Неизвестный тариф",
+      "text": "Неизвестный тариф",
+      "source": [
+        "app/handlers/premium.py:126"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Circle Nova Premium — год",
+      "text": "Circle Nova Premium — год",
+      "source": [
+        "app/handlers/premium.py:131"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Circle Nova Premium — месяц",
+      "text": "Circle Nova Premium — месяц",
+      "source": [
+        "app/handlers/premium.py:131"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Premium-подписка с удвоенной ежедневной наградой Circles Coin",
+      "text": "Premium-подписка с удвоенной ежедневной наградой Circles Coin",
+      "source": [
+        "app/handlers/premium.py:134"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "💰 Баланс",
+      "text": "💰 Баланс",
+      "source": [
+        "app/handlers/premium.py:160"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "<b>💰 МОЙ БАЛАНС</b>",
+      "text": "<b>💰 МОЙ БАЛАНС</b>",
+      "source": [
+        "app/handlers/premium.py:192"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "\n<b>Последние операции</b>",
+      "text": "\n<b>Последние операции</b>",
+      "source": [
+        "app/handlers/premium.py:197"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "\nОпераций пока нет.",
+      "text": "\nОпераций пока нет.",
+      "source": [
+        "app/handlers/premium.py:206"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Выберите пакет внутренней валюты. Оплата проводится через Telegram Stars.\n\n",
+      "text": "Выберите пакет внутренней валюты. Оплата проводится через Telegram Stars.\n\n",
+      "source": [
+        "app/handlers/premium.py:246"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Каждый новый просмотр стоит 1 CC.",
+      "text": "Каждый новый просмотр стоит 1 CC.",
+      "source": [
+        "app/handlers/premium.py:248"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "🎁 <b>Бонус к первому пополнению: +",
+      "text": "🎁 <b>Бонус к первому пополнению: +",
+      "source": [
+        "app/handlers/premium.py:294"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Акция действует ещё до ",
+      "text": "Акция действует ещё до ",
+      "source": [
+        "app/handlers/premium.py:295"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "С пакетами можно получить ",
+      "text": "С пакетами можно получить ",
+      "source": [
+        "app/handlers/premium.py:296"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Неизвестный пакет",
+      "text": "Неизвестный пакет",
+      "source": [
+        "app/handlers/premium.py:305"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Пакет внутренней валюты Circle Nova",
+      "text": "Пакет внутренней валюты Circle Nova",
+      "source": [
+        "app/handlers/premium.py:313"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Баланс",
+      "text": "Баланс",
+      "source": [
+        "app/handlers/premium.py:32"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Некорректная сумма оплаты",
+      "text": "Некорректная сумма оплаты",
+      "source": [
+        "app/handlers/premium.py:341"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Сначала запустите бота через /start.",
+      "text": "Сначала запустите бота через /start.",
+      "source": [
+        "app/handlers/premium.py:346"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "❌ Неизвестный тип платежа",
+      "text": "❌ Неизвестный тип платежа",
+      "source": [
+        "app/handlers/premium.py:357"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "❌ Некорректная сумма платежа",
+      "text": "❌ Некорректная сумма платежа",
+      "source": [
+        "app/handlers/premium.py:370"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "❌ Пользователь не найден",
+      "text": "❌ Пользователь не найден",
+      "source": [
+        "app/handlers/premium.py:374"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "<b>💎 PREMIUM АКТИВИРОВАН</b>\n",
+      "text": "<b>💎 PREMIUM АКТИВИРОВАН</b>\n",
+      "source": [
+        "app/handlers/premium.py:419"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": ". Спасибо за поддержку!",
+      "text": ". Спасибо за поддержку!",
+      "source": [
+        "app/handlers/premium.py:421"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Подписка действует до ",
+      "text": "Подписка действует до ",
+      "source": [
+        "app/handlers/premium.py:421"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "✅ На баланс начислено <b>",
+      "text": "✅ На баланс начислено <b>",
+      "source": [
+        "app/handlers/premium.py:426"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "✅ Этот платеж уже обработан",
+      "text": "✅ Этот платеж уже обработан",
+      "source": [
+        "app/handlers/premium.py:429"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Результат возврата в Telegram не подтверждён; требуется сверка",
+      "text": "Результат возврата в Telegram не подтверждён; требуется сверка",
+      "source": [
+        "app/handlers/premium.py:451"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Платёж нельзя вернуть в текущем статусе",
+      "text": "Платёж нельзя вернуть в текущем статусе",
+      "source": [
+        "app/handlers/premium.py:454"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Этот тип платежа нельзя вернуть",
+      "text": "Этот тип платежа нельзя вернуть",
+      "source": [
+        "app/handlers/premium.py:456"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Неизвестный пакет для возврата",
+      "text": "Неизвестный пакет для возврата",
+      "source": [
+        "app/handlers/premium.py:460"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Статус возврата изменился во время запроса",
+      "text": "Статус возврата изменился во время запроса",
+      "source": [
+        "app/handlers/premium.py:487"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "<b>×2</b> — ежедневная награда Circles Coin\n\n",
+      "text": "<b>×2</b> — ежедневная награда Circles Coin\n\n",
+      "source": [
+        "app/handlers/premium.py:66"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "<i>Поддержите Circle Nova и получайте увеличенную ежедневную награду.</i>\n",
+      "text": "<i>Поддержите Circle Nova и получайте увеличенную ежедневную награду.</i>\n",
+      "source": [
+        "app/handlers/premium.py:67"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "<i>Новые кружки в ленте по-прежнему стоят 1 CC за просмотр.</i>\n\n",
+      "text": "<i>Новые кружки в ленте по-прежнему стоят 1 CC за просмотр.</i>\n\n",
+      "source": [
+        "app/handlers/premium.py:68"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Выберите тариф ➡️",
+      "text": "Выберите тариф ➡️",
+      "source": [
+        "app/handlers/premium.py:69"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "💎  1 месяц · ",
+      "text": "💎  1 месяц · ",
+      "source": [
+        "app/handlers/premium.py:80"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": " ⭐  ·  ВЫГОДНЕЕ",
+      "text": " ⭐  ·  ВЫГОДНЕЕ",
+      "source": [
+        "app/handlers/premium.py:87"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "💎  1 год · ",
+      "text": "💎  1 год · ",
+      "source": [
+        "app/handlers/premium.py:87"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "<b>👤 ПРОФИЛЬ АВТОРА</b>",
+      "text": "<b>👤 ПРОФИЛЬ АВТОРА</b>",
+      "source": [
+        "app/handlers/profiles.py:114"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "🎬 Опубликовано: <b>",
+      "text": "🎬 Опубликовано: <b>",
+      "source": [
+        "app/handlers/profiles.py:120"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "🎁 Доступных наборов: <b>",
+      "text": "🎁 Доступных наборов: <b>",
+      "source": [
+        "app/handlers/profiles.py:121"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "👀 Уникальных просмотров: <b>",
+      "text": "👀 Уникальных просмотров: <b>",
+      "source": [
+        "app/handlers/profiles.py:123"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "💸 Доступно к выводу: <b>",
+      "text": "💸 Доступно к выводу: <b>",
+      "source": [
+        "app/handlers/profiles.py:124"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "📈 Всего начислено: <b>",
+      "text": "📈 Всего начислено: <b>",
+      "source": [
+        "app/handlers/profiles.py:125"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "📦 Продаж наборов: <b>",
+      "text": "📦 Продаж наборов: <b>",
+      "source": [
+        "app/handlers/profiles.py:126"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "🔓 Открытий контакта: <b>",
+      "text": "🔓 Открытий контакта: <b>",
+      "source": [
+        "app/handlers/profiles.py:127"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "💡 За одобренный кружок начисляется ",
+      "text": "💡 За одобренный кружок начисляется ",
+      "source": [
+        "app/handlers/profiles.py:129"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "уникальный просмотр приносит 1 CC на основной баланс.",
+      "text": "уникальный просмотр приносит 1 CC на основной баланс.",
+      "source": [
+        "app/handlers/profiles.py:130"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "⏳ Изменения профиля отправлены на модерацию.",
+      "text": "⏳ Изменения профиля отправлены на модерацию.",
+      "source": [
+        "app/handlers/profiles.py:133"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "📝 Профиль не опубликован. Отправьте изменения на модерацию.",
+      "text": "📝 Профиль не опубликован. Отправьте изменения на модерацию.",
+      "source": [
+        "app/handlers/profiles.py:135"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Профиль не найден",
+      "text": "Профиль не найден",
+      "source": [
+        "app/handlers/profiles.py:150"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Профиль ещё не одобрен",
+      "text": "Профиль ещё не одобрен",
+      "source": [
+        "app/handlers/profiles.py:200"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "🎁 Авторские наборы · ",
+      "text": "🎁 Авторские наборы · ",
+      "source": [
+        "app/handlers/profiles.py:214"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Введите новый никнейм (2–32 символа):",
+      "text": "Введите новый никнейм (2–32 символа):",
+      "source": [
+        "app/handlers/profiles.py:229"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Введите описание профиля (до 300 символов):",
+      "text": "Введите описание профиля (до 300 символов):",
+      "source": [
+        "app/handlers/profiles.py:232"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Отправьте фотографию для профиля.",
+      "text": "Отправьте фотографию для профиля.",
+      "source": [
+        "app/handlers/profiles.py:235"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Никнейм",
+      "text": "Никнейм",
+      "source": [
+        "app/handlers/profiles.py:260"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Никнейм отправлен на модерацию.",
+      "text": "Никнейм отправлен на модерацию.",
+      "source": [
+        "app/handlers/profiles.py:263"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Описание",
+      "text": "Описание",
+      "source": [
+        "app/handlers/profiles.py:287"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Описание отправлено на модерацию.",
+      "text": "Описание отправлено на модерацию.",
+      "source": [
+        "app/handlers/profiles.py:290"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Фотография",
+      "text": "Фотография",
+      "source": [
+        "app/handlers/profiles.py:313"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Фотография отправлена на модерацию.",
+      "text": "Фотография отправлена на модерацию.",
+      "source": [
+        "app/handlers/profiles.py:316"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "<b>Настройки приватности</b>\n\n",
+      "text": "<b>Настройки приватности</b>\n\n",
+      "source": [
+        "app/handlers/profiles.py:335"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Анонимность в ленте: ",
+      "text": "Анонимность в ленте: ",
+      "source": [
+        "app/handlers/profiles.py:336"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "<b>включена</b>",
+      "text": "<b>включена</b>",
+      "source": [
+        "app/handlers/profiles.py:337"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "<b>выключена</b>",
+      "text": "<b>выключена</b>",
+      "source": [
+        "app/handlers/profiles.py:337"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "\nTelegram-имя и @username не показываются другим пользователям, ",
+      "text": "\nTelegram-имя и @username не показываются другим пользователям, ",
+      "source": [
+        "app/handlers/profiles.py:338"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "если анонимность включена.\n\n",
+      "text": "если анонимность включена.\n\n",
+      "source": [
+        "app/handlers/profiles.py:339"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Платное открытие username: ",
+      "text": "Платное открытие username: ",
+      "source": [
+        "app/handlers/profiles.py:340"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "<b>включено</b>",
+      "text": "<b>включено</b>",
+      "source": [
+        "app/handlers/profiles.py:341"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "<b>выключено</b>",
+      "text": "<b>выключено</b>",
+      "source": [
+        "app/handlers/profiles.py:341"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "🕶 Включить анонимность",
+      "text": "🕶 Включить анонимность",
+      "source": [
+        "app/handlers/profiles.py:344"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "🙈 Выключить анонимность",
+      "text": "🙈 Выключить анонимность",
+      "source": [
+        "app/handlers/profiles.py:344"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Включить",
+      "text": "Включить",
+      "source": [
+        "app/handlers/profiles.py:347"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Отключить",
+      "text": "Отключить",
+      "source": [
+        "app/handlers/profiles.py:347"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "◀️ Назад",
+      "text": "◀️ Назад",
+      "source": [
+        "app/handlers/profiles.py:349",
+        "app/handlers/start.py:426",
+        "app/handlers/start.py:454"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Сначала выключите анонимность, чтобы разрешить открытие контакта.",
+      "text": "Сначала выключите анонимность, чтобы разрешить открытие контакта.",
+      "source": [
+        "app/handlers/profiles.py:363"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Платное раскрытие отключено",
+      "text": "Платное раскрытие отключено",
+      "source": [
+        "app/handlers/profiles.py:373"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Согласие сохранено",
+      "text": "Согласие сохранено",
+      "source": [
+        "app/handlers/profiles.py:373"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Анонимность включена",
+      "text": "Анонимность включена",
+      "source": [
+        "app/handlers/profiles.py:392"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Анонимность выключена",
+      "text": "Анонимность выключена",
+      "source": [
+        "app/handlers/profiles.py:392"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "опубликован",
+      "text": "опубликован",
+      "source": [
+        "app/handlers/profiles.py:415",
+        "app/handlers/profiles.py:460"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "на модерации",
+      "text": "на модерации",
+      "source": [
+        "app/handlers/profiles.py:416"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "отклонён",
+      "text": "отклонён",
+      "source": [
+        "app/handlers/profiles.py:417",
+        "app/handlers/profiles.py:462"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "◀️ Профиль",
+      "text": "◀️ Профиль",
+      "source": [
+        "app/handlers/profiles.py:426"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "<b>🎬 Мои кружки</b>\n",
+      "text": "<b>🎬 Мои кружки</b>\n",
+      "source": [
+        "app/handlers/profiles.py:428"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Вы ещё не загрузили кружки.",
+      "text": "Вы ещё не загрузили кружки.",
+      "source": [
+        "app/handlers/profiles.py:429"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Показаны последние ",
+      "text": "Показаны последние ",
+      "source": [
+        "app/handlers/profiles.py:429"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "ожидает модерации",
+      "text": "ожидает модерации",
+      "source": [
+        "app/handlers/profiles.py:461"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Стоимость просмотра: <b>1 Circle Coin</b>\n",
+      "text": "Стоимость просмотра: <b>1 Circle Coin</b>\n",
+      "source": [
+        "app/handlers/profiles.py:472"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Просмотры: <b>",
+      "text": "Просмотры: <b>",
+      "source": [
+        "app/handlers/profiles.py:474"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "<b>🆕 Анкета отправлена на модерацию</b>\n",
+      "text": "<b>🆕 Анкета отправлена на модерацию</b>\n",
+      "source": [
+        "app/handlers/profiles.py:48"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "<b>👥 АНКЕТА АВТОРА</b>\n",
+      "text": "<b>👥 АНКЕТА АВТОРА</b>\n",
+      "source": [
+        "app/handlers/profiles.py:492"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "🎬 Кружков: <b>",
+      "text": "🎬 Кружков: <b>",
+      "source": [
+        "app/handlers/profiles.py:495"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "\n🎁 Доступных наборов: <b>",
+      "text": "\n🎁 Доступных наборов: <b>",
+      "source": [
+        "app/handlers/profiles.py:497"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "🎁 Наборы",
+      "text": "🎁 Наборы",
+      "source": [
+        "app/handlers/profiles.py:501"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Следующая анкета ▶️",
+      "text": "Следующая анкета ▶️",
+      "source": [
+        "app/handlers/profiles.py:503"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "🚫 Жалоба",
+      "text": "🚫 Жалоба",
+      "source": [
+        "app/handlers/profiles.py:504"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Изменение: ",
+      "text": "Изменение: ",
+      "source": [
+        "app/handlers/profiles.py:51"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "👥 Смотреть анкеты",
+      "text": "👥 Смотреть анкеты",
+      "source": [
+        "app/handlers/profiles.py:514"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Смотреть анкеты",
+      "text": "Смотреть анкеты",
+      "source": [
+        "app/handlers/profiles.py:514"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Пока нет новых доступных одобренных анкет.",
+      "text": "Пока нет новых доступных одобренных анкет.",
+      "source": [
+        "app/handlers/profiles.py:518"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "👤 Открыть очередь анкет",
+      "text": "👤 Открыть очередь анкет",
+      "source": [
+        "app/handlers/profiles.py:52"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Сообщение анкеты больше недоступно.",
+      "text": "Сообщение анкеты больше недоступно.",
+      "source": [
+        "app/handlers/profiles.py:524"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Анкеты закончились",
+      "text": "Анкеты закончились",
+      "source": [
+        "app/handlers/profiles.py:528"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Покупка старой общей коллекции отключена. Откройте авторские наборы.",
+      "text": "Покупка старой общей коллекции отключена. Откройте авторские наборы.",
+      "source": [
+        "app/handlers/profiles.py:536"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Вы уже отправили жалобу на эту анкету",
+      "text": "Вы уже отправили жалобу на эту анкету",
+      "source": [
+        "app/handlers/profiles.py:571"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "<b>⚠️ Новая жалоба на анкету</b>\n",
+      "text": "<b>⚠️ Новая жалоба на анкету</b>\n",
+      "source": [
+        "app/handlers/profiles.py:578"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "👤 Мой профиль",
+      "text": "👤 Мой профиль",
+      "source": [
+        "app/handlers/profiles.py:58"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Анкета: <b>",
+      "text": "Анкета: <b>",
+      "source": [
+        "app/handlers/profiles.py:580"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "⚠️ Открыть жалобы на анкеты",
+      "text": "⚠️ Открыть жалобы на анкеты",
+      "source": [
+        "app/handlers/profiles.py:582"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Мой профиль",
+      "text": "Мой профиль",
+      "source": [
+        "app/handlers/profiles.py:59"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Автор скрыл Telegram-контакт",
+      "text": "Автор скрыл Telegram-контакт",
+      "source": [
+        "app/handlers/profiles.py:595"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "👤 Профиль",
+      "text": "👤 Профиль",
+      "source": [
+        "app/handlers/profiles.py:60",
+        "app/handlers/profiles.py:500"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "<b>Контакт открыт</b>\n@",
+      "text": "<b>Контакт открыт</b>\n@",
+      "source": [
+        "app/handlers/profiles.py:605"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "</b> CC\nНовый баланс: <b>",
+      "text": "</b> CC\nНовый баланс: <b>",
+      "source": [
+        "app/handlers/profiles.py:606"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Потрачено: <b>",
+      "text": "Потрачено: <b>",
+      "source": [
+        "app/handlers/profiles.py:606"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Контакт открыт",
+      "text": "Контакт открыт",
+      "source": [
+        "app/handlers/profiles.py:608"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Профиль",
+      "text": "Профиль",
+      "source": [
+        "app/handlers/profiles.py:61"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "<b>Станьте автором OnlyКружки и зарабатывайте на своих кружках</b>\n\n",
+      "text": "<b>Станьте автором OnlyКружки и зарабатывайте на своих кружках</b>\n\n",
+      "source": [
+        "app/handlers/profiles.py:612"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "<b>Как работает доход:</b>\n",
+      "text": "<b>Как работает доход:</b>\n",
+      "source": [
+        "app/handlers/profiles.py:613"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "• За каждый одобренный и опубликованный кружок — ",
+      "text": "• За каждый одобренный и опубликованный кружок — ",
+      "source": [
+        "app/handlers/profiles.py:614"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": " VC</b> на вывод.\n",
+      "text": " VC</b> на вывод.\n",
+      "source": [
+        "app/handlers/profiles.py:615"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "• За каждый уникальный просмотр вашего кружка — <b>1 CC</b> ",
+      "text": "• За каждый уникальный просмотр вашего кружка — <b>1 CC</b> ",
+      "source": [
+        "app/handlers/profiles.py:616"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "на основной баланс, которым можно пользоваться внутри бота.\n",
+      "text": "на основной баланс, которым можно пользоваться внутри бота.\n",
+      "source": [
+        "app/handlers/profiles.py:617"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "• С продажи полной коллекции вы получаете ",
+      "text": "• С продажи полной коллекции вы получаете ",
+      "source": [
+        "app/handlers/profiles.py:618"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "%</b> цены в VC для вывода. ",
+      "text": "%</b> цены в VC для вывода. ",
+      "source": [
+        "app/handlers/profiles.py:619"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Новые одобренные кружки автоматически добавляются в коллекцию.\n",
+      "text": "Новые одобренные кружки автоматически добавляются в коллекцию.\n",
+      "source": [
+        "app/handlers/profiles.py:620"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "• Можно дополнительно включить платное открытие Telegram username — ",
+      "text": "• Можно дополнительно включить платное открытие Telegram username — ",
+      "source": [
+        "app/handlers/profiles.py:621"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "ваша доля поступит в CC.\n\n",
+      "text": "ваша доля поступит в CC.\n\n",
+      "source": [
+        "app/handlers/profiles.py:622"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "<b>Как начать:</b> заполните профиль, установите справедливую цену на наборы ",
+      "text": "<b>Как начать:</b> заполните профиль, установите справедливую цену на наборы ",
+      "source": [
+        "app/handlers/profiles.py:623"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "и отправьте его на модерацию, а затем регулярно загружайте новые кружки. ",
+      "text": "и отправьте его на модерацию, а затем регулярно загружайте новые кружки. ",
+      "source": [
+        "app/handlers/profiles.py:624"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Чем больше интересного контента, ",
+      "text": "Чем больше интересного контента, ",
+      "source": [
+        "app/handlers/profiles.py:625"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "тем больше возможностей получить просмотры и продажи.\n\n",
+      "text": "тем больше возможностей получить просмотры и продажи.\n\n",
+      "source": [
+        "app/handlers/profiles.py:626"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "<b>Вывод заработка:</b> подайте заявку в профиле. Доступны Telegram Stars ⭐ ",
+      "text": "<b>Вывод заработка:</b> подайте заявку в профиле. Доступны Telegram Stars ⭐ ",
+      "source": [
+        "app/handlers/profiles.py:627"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "и TON 💎. Администратор проверит заявку и проведёт выплату вручную. ",
+      "text": "и TON 💎. Администратор проверит заявку и проведёт выплату вручную. ",
+      "source": [
+        "app/handlers/profiles.py:628"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "VC предназначены для вывода, а CC остаются внутренней валютой бота.\n\n",
+      "text": "VC предназначены для вывода, а CC остаются внутренней валютой бота.\n\n",
+      "source": [
+        "app/handlers/profiles.py:629"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "<b>Правила:</b> ссылки, контент с несовершеннолетними, насилие, незаконный ",
+      "text": "<b>Правила:</b> ссылки, контент с несовершеннолетними, насилие, незаконный ",
+      "source": [
+        "app/handlers/profiles.py:630"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "контент и любые материалы, нарушающие правила платформы, запрещены. ",
+      "text": "контент и любые материалы, нарушающие правила платформы, запрещены. ",
+      "source": [
+        "app/handlers/profiles.py:631"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Публикации и анкеты проходят модерацию.\n\n",
+      "text": "Публикации и анкеты проходят модерацию.\n\n",
+      "source": [
+        "app/handlers/profiles.py:632"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "<b>Важно:</b> создавать анкету автора и публиковать взрослый контент ",
+      "text": "<b>Важно:</b> создавать анкету автора и публиковать взрослый контент ",
+      "source": [
+        "app/handlers/profiles.py:633"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "можно только с 18 лет. Отправляя анкету, вы подтверждаете свой возраст ",
+      "text": "можно только с 18 лет. Отправляя анкету, вы подтверждаете свой возраст ",
+      "source": [
+        "app/handlers/profiles.py:634"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "и согласие с правилами.\n\n",
+      "text": "и согласие с правилами.\n\n",
+      "source": [
+        "app/handlers/profiles.py:635"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Нажмите кнопку ниже, чтобы начать настройку профиля. ",
+      "text": "Нажмите кнопку ниже, чтобы начать настройку профиля. ",
+      "source": [
+        "app/handlers/profiles.py:636"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Все данные анкеты будут отправлены на модерацию одним сообщением.",
+      "text": "Все данные анкеты будут отправлены на модерацию одним сообщением.",
+      "source": [
+        "app/handlers/profiles.py:637"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "✅ Мне есть 18 лет, согласен продолжить",
+      "text": "✅ Мне есть 18 лет, согласен продолжить",
+      "source": [
+        "app/handlers/profiles.py:644"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "⏳ Ваша анкета уже отправлена на модерацию. Дождитесь решения.",
+      "text": "⏳ Ваша анкета уже отправлена на модерацию. Дождитесь решения.",
+      "source": [
+        "app/handlers/profiles.py:661"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "✅ Вы уже стали автором. Управлять профилем и кружками можно в разделе «Мой профиль».",
+      "text": "✅ Вы уже стали автором. Управлять профилем и кружками можно в разделе «Мой профиль».",
+      "source": [
+        "app/handlers/profiles.py:665"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "💸 Стать автором",
+      "text": "💸 Стать автором",
+      "source": [
+        "app/handlers/profiles.py:671"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "⚙️ Настроить профиль",
+      "text": "⚙️ Настроить профиль",
+      "source": [
+        "app/handlers/profiles.py:69"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Анкета уже находится на модерации.",
+      "text": "Анкета уже находится на модерации.",
+      "source": [
+        "app/handlers/profiles.py:693"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Вы уже стали автором.",
+      "text": "Вы уже стали автором.",
+      "source": [
+        "app/handlers/profiles.py:696"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "📷 <b>Шаг 1 из 4 — фотография профиля</b>\n",
+      "text": "📷 <b>Шаг 1 из 4 — фотография профиля</b>\n",
+      "source": [
+        "app/handlers/profiles.py:702"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Отправьте фотографию, которая будет отображаться в вашей анкете.",
+      "text": "Отправьте фотографию, которая будет отображаться в вашей анкете.",
+      "source": [
+        "app/handlers/profiles.py:703"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "🎁 Мои наборы",
+      "text": "🎁 Мои наборы",
+      "source": [
+        "app/handlers/profiles.py:71"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "📝 <b>Шаг 2 из 4 — описание</b>\n",
+      "text": "📝 <b>Шаг 2 из 4 — описание</b>\n",
+      "source": [
+        "app/handlers/profiles.py:713"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Расскажите о себе и своих кружках. До 300 символов. Ссылки запрещены.",
+      "text": "Расскажите о себе и своих кружках. До 300 символов. Ссылки запрещены.",
+      "source": [
+        "app/handlers/profiles.py:714"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "💸 Вывести VC",
+      "text": "💸 Вывести VC",
+      "source": [
+        "app/handlers/profiles.py:72"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Пожалуйста, отправьте именно фотографию профиля.",
+      "text": "Пожалуйста, отправьте именно фотографию профиля.",
+      "source": [
+        "app/handlers/profiles.py:720"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Описание не должно быть пустым. Напишите пару предложений о себе.",
+      "text": "Описание не должно быть пустым. Напишите пару предложений о себе.",
+      "source": [
+        "app/handlers/profiles.py:731"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "👤 <b>Шаг 3 из 4 — никнейм</b>\n",
+      "text": "👤 <b>Шаг 3 из 4 — никнейм</b>\n",
+      "source": [
+        "app/handlers/profiles.py:736"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Придумайте отображаемое имя автора (2–32 символа). Это имя увидят пользователи.",
+      "text": "Придумайте отображаемое имя автора (2–32 символа). Это имя увидят пользователи.",
+      "source": [
+        "app/handlers/profiles.py:737"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Отправьте описание обычным текстовым сообщением.",
+      "text": "Отправьте описание обычным текстовым сообщением.",
+      "source": [
+        "app/handlers/profiles.py:743"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "🎬 Мои кружки",
+      "text": "🎬 Мои кружки",
+      "source": [
+        "app/handlers/profiles.py:75"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "💰 <b>Шаг 4 из 4 — цена полного набора</b>\n",
+      "text": "💰 <b>Шаг 4 из 4 — цена полного набора</b>\n",
+      "source": [
+        "app/handlers/profiles.py:756"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Укажите стоимость всех одобренных кружков в CC. ",
+      "text": "Укажите стоимость всех одобренных кружков в CC. ",
+      "source": [
+        "app/handlers/profiles.py:757"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Введите целое число от 0 до 2147483647. Ноль означает бесплатный набор.",
+      "text": "Введите целое число от 0 до 2147483647. Ноль означает бесплатный набор.",
+      "source": [
+        "app/handlers/profiles.py:758"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "➕ Загрузить",
+      "text": "➕ Загрузить",
+      "source": [
+        "app/handlers/profiles.py:76"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Цена должна быть целым неотрицательным числом.",
+      "text": "Цена должна быть целым неотрицательным числом.",
+      "source": [
+        "app/handlers/profiles.py:766"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Максимальная цена — 2147483647 CC.",
+      "text": "Максимальная цена — 2147483647 CC.",
+      "source": [
+        "app/handlers/profiles.py:770"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Анкета устарела. Начните настройку заново: «💸 Стать автором».",
+      "text": "Анкета устарела. Начните настройку заново: «💸 Стать автором».",
+      "source": [
+        "app/handlers/profiles.py:783"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Анкета уже отправлена или профиль уже одобрен.",
+      "text": "Анкета уже отправлена или профиль уже одобрен.",
+      "source": [
+        "app/handlers/profiles.py:794"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "🌟 Стать автором",
+      "text": "🌟 Стать автором",
+      "source": [
+        "app/handlers/profiles.py:81"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Полная анкета автора: фото, описание, никнейм и цена набора",
+      "text": "Полная анкета автора: фото, описание, никнейм и цена набора",
+      "source": [
+        "app/handlers/profiles.py:811"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "✅ <b>Полная анкета отправлена на модерацию!</b>\n",
+      "text": "✅ <b>Полная анкета отправлена на модерацию!</b>\n",
+      "source": [
+        "app/handlers/profiles.py:815"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Фото, описание, никнейм и цена набора отправлены вместе. ",
+      "text": "Фото, описание, никнейм и цена набора отправлены вместе. ",
+      "source": [
+        "app/handlers/profiles.py:816"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "После проверки вы получите уведомление.",
+      "text": "После проверки вы получите уведомление.",
+      "source": [
+        "app/handlers/profiles.py:817"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Отправьте цену обычным текстом — целым числом CC.",
+      "text": "Отправьте цену обычным текстом — целым числом CC.",
+      "source": [
+        "app/handlers/profiles.py:823"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "Отправьте никнейм обычным текстовым сообщением.",
+      "text": "Отправьте никнейм обычным текстовым сообщением.",
+      "source": [
+        "app/handlers/profiles.py:828"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "✏️ Никнейм",
+      "text": "✏️ Никнейм",
+      "source": [
+        "app/handlers/profiles.py:91"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "📷 Фотография",
+      "text": "📷 Фотография",
+      "source": [
+        "app/handlers/profiles.py:95"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "🔐 Приватность",
+      "text": "🔐 Приватность",
+      "source": [
+        "app/handlers/profiles.py:96"
+      ]
+    },
+    {
+      "section": "profiles",
+      "original": "◀️ Назад в профиль",
+      "text": "◀️ Назад в профиль",
+      "source": [
+        "app/handlers/profiles.py:98"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "<b>🎬 Создание кружка</b>\n",
+      "text": "<b>🎬 Создание кружка</b>\n",
+      "source": [
+        "app/handlers/publish.py:111",
+        "app/handlers/publish.py:114",
+        "app/handlers/publish.py:143",
+        "app/handlers/publish.py:146"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Выберите активную категорию.",
+      "text": "Выберите активную категорию.",
+      "source": [
+        "app/handlers/publish.py:112",
+        "app/handlers/publish.py:144"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Активных категорий пока нет — продолжите без категории.",
+      "text": "Активных категорий пока нет — продолжите без категории.",
+      "source": [
+        "app/handlers/publish.py:115",
+        "app/handlers/publish.py:147"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "➕ Загрузить кружок",
+      "text": "➕ Загрузить кружок",
+      "source": [
+        "app/handlers/publish.py:124"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "📹 Публикация",
+      "text": "📹 Публикация",
+      "source": [
+        "app/handlers/publish.py:124"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Публикация",
+      "text": "Публикация",
+      "source": [
+        "app/handlers/publish.py:124"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Сначала начните публикацию заново",
+      "text": "Сначала начните публикацию заново",
+      "source": [
+        "app/handlers/publish.py:158",
+        "app/handlers/publish.py:200",
+        "app/handlers/publish.py:255"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Выберите активную категорию из списка.",
+      "text": "Выберите активную категорию из списка.",
+      "source": [
+        "app/handlers/publish.py:212"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Категория уже отключена. Обновите список.",
+      "text": "Категория уже отключена. Обновите список.",
+      "source": [
+        "app/handlers/publish.py:226"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Некорректная категория",
+      "text": "Некорректная категория",
+      "source": [
+        "app/handlers/publish.py:230"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Отправьте заголовок и описание (необязательно).\n",
+      "text": "Отправьте заголовок и описание (необязательно).\n",
+      "source": [
+        "app/handlers/publish.py:236"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Для заголовка начните с <code>Заголовок: ...</code>, ",
+      "text": "Для заголовка начните с <code>Заголовок: ...</code>, ",
+      "source": [
+        "app/handlers/publish.py:237"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "описание укажите со следующей строки. Можно пропустить.",
+      "text": "описание укажите со следующей строки. Можно пропустить.",
+      "source": [
+        "app/handlers/publish.py:238"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Пропустить",
+      "text": "Пропустить",
+      "source": [
+        "app/handlers/publish.py:241"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Стоимость просмотра после публикации: <b>1 Circle Coin</b>.",
+      "text": "Стоимость просмотра после публикации: <b>1 Circle Coin</b>.",
+      "source": [
+        "app/handlers/publish.py:247"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Категория выбрана",
+      "text": "Категория выбрана",
+      "source": [
+        "app/handlers/publish.py:249"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Теперь отправьте видеокружок.",
+      "text": "Теперь отправьте видеокружок.",
+      "source": [
+        "app/handlers/publish.py:259"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Текст слишком длинный: заголовок — до 128 символов, описание — до 512.",
+      "text": "Текст слишком длинный: заголовок — до 128 символов, описание — до 512.",
+      "source": [
+        "app/handlers/publish.py:268"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "✅ Данные сохранены. Теперь отправьте видеокружок.",
+      "text": "✅ Данные сохранены. Теперь отправьте видеокружок.",
+      "source": [
+        "app/handlers/publish.py:274"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Сценарий публикации устарел. Начните заново.",
+      "text": "Сценарий публикации устарел. Начните заново.",
+      "source": [
+        "app/handlers/publish.py:282"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Без заголовка",
+      "text": "Без заголовка",
+      "source": [
+        "app/handlers/publish.py:286"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Описание не добавлено",
+      "text": "Описание не добавлено",
+      "source": [
+        "app/handlers/publish.py:287"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "<b>Предпросмотр публикации</b>\n",
+      "text": "<b>Предпросмотр публикации</b>\n",
+      "source": [
+        "app/handlers/publish.py:290"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Заголовок: <b>",
+      "text": "Заголовок: <b>",
+      "source": [
+        "app/handlers/publish.py:292"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Стоимость просмотра: <b>",
+      "text": "Стоимость просмотра: <b>",
+      "source": [
+        "app/handlers/publish.py:294"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Отправить кружок на модерацию?",
+      "text": "Отправить кружок на модерацию?",
+      "source": [
+        "app/handlers/publish.py:295"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Предпросмотр публикации устарел",
+      "text": "Предпросмотр публикации устарел",
+      "source": [
+        "app/handlers/publish.py:304"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Публикация устарела. Начните заново.",
+      "text": "Публикация устарела. Начните заново.",
+      "source": [
+        "app/handlers/publish.py:309"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Не найден файл кружка. Начните публикацию заново.",
+      "text": "Не найден файл кружка. Начните публикацию заново.",
+      "source": [
+        "app/handlers/publish.py:314"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Категория недействительна. Выберите её заново.",
+      "text": "Категория недействительна. Выберите её заново.",
+      "source": [
+        "app/handlers/publish.py:318"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Выбранная категория отключена. Выберите актуальную категорию ",
+      "text": "Выбранная категория отключена. Выберите актуальную категорию ",
+      "source": [
+        "app/handlers/publish.py:348"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "или продолжите без категории, если активных категорий больше нет.",
+      "text": "или продолжите без категории, если активных категорий больше нет.",
+      "source": [
+        "app/handlers/publish.py:349"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Категория отключена; выберите актуальную.",
+      "text": "Категория отключена; выберите актуальную.",
+      "source": [
+        "app/handlers/publish.py:357"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "\nНазвание: <b>",
+      "text": "\nНазвание: <b>",
+      "source": [
+        "app/handlers/publish.py:377"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "<b>🆕 Новый кружок на модерации</b>\n",
+      "text": "<b>🆕 Новый кружок на модерации</b>\n",
+      "source": [
+        "app/handlers/publish.py:383"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "🎬 Открыть очередь кружков",
+      "text": "🎬 Открыть очередь кружков",
+      "source": [
+        "app/handlers/publish.py:386"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "<b>✅ КРУЖОК ОТПРАВЛЕН</b>\n",
+      "text": "<b>✅ КРУЖОК ОТПРАВЛЕН</b>\n",
+      "source": [
+        "app/handlers/publish.py:391"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Публикация ожидает модерации. После одобрения она появится в случайной ленте.",
+      "text": "Публикация ожидает модерации. После одобрения она появится в случайной ленте.",
+      "source": [
+        "app/handlers/publish.py:393"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Отправлено на модерацию",
+      "text": "Отправлено на модерацию",
+      "source": [
+        "app/handlers/publish.py:396"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Публикация отменена.",
+      "text": "Публикация отменена.",
+      "source": [
+        "app/handlers/publish.py:403"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Выберите категорию кнопкой или продолжите без категории.",
+      "text": "Выберите категорию кнопкой или продолжите без категории.",
+      "source": [
+        "app/handlers/publish.py:411"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Пожалуйста, отправьте именно видеокружок, а не обычное видео.",
+      "text": "Пожалуйста, отправьте именно видеокружок, а не обычное видео.",
+      "source": [
+        "app/handlers/publish.py:416"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Проверьте предпросмотр и подтвердите отправку кнопкой.",
+      "text": "Проверьте предпросмотр и подтвердите отправку кнопкой.",
+      "source": [
+        "app/handlers/publish.py:421"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "Продолжить без категории",
+      "text": "Продолжить без категории",
+      "source": [
+        "app/handlers/publish.py:51"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "◀️ Назад в ленту",
+      "text": "◀️ Назад в ленту",
+      "source": [
+        "app/handlers/publish.py:55",
+        "app/handlers/start.py:40"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "⌂ Главное меню",
+      "text": "⌂ Главное меню",
+      "source": [
+        "app/handlers/publish.py:56",
+        "app/handlers/start.py:41",
+        "app/handlers/start.py:52"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "✅ Отправить на модерацию",
+      "text": "✅ Отправить на модерацию",
+      "source": [
+        "app/handlers/publish.py:64"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "заголовок:",
+      "text": "заголовок:",
+      "source": [
+        "app/handlers/publish.py:79"
+      ]
+    },
+    {
+      "section": "publishing",
+      "original": "описание:",
+      "text": "описание:",
+      "source": [
+        "app/handlers/publish.py:83",
+        "app/handlers/publish.py:84",
+        "app/handlers/publish.py:85",
+        "app/handlers/publish.py:86"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "<b>🔗 ПРИГЛАСИ ДРУГА</b>\n",
+      "text": "<b>🔗 ПРИГЛАСИ ДРУГА</b>\n",
+      "source": [
+        "app/handlers/start.py:103"
+      ]
+    },
+    {
+      "section": "start",
+      "original": " CC после первой одобренной публикации друга.\n",
+      "text": " CC после первой одобренной публикации друга.\n",
+      "source": [
+        "app/handlers/start.py:105"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "<b>Ваш бонус:</b> ",
+      "text": "<b>Ваш бонус:</b> ",
+      "source": [
+        "app/handlers/start.py:105"
+      ]
+    },
+    {
+      "section": "start",
+      "original": " CC при регистрации по ссылке.\n\n",
+      "text": " CC при регистрации по ссылке.\n\n",
+      "source": [
+        "app/handlers/start.py:106"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "<b>Бонус друга:</b> ",
+      "text": "<b>Бонус друга:</b> ",
+      "source": [
+        "app/handlers/start.py:106"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Поделитесь персональной ссылкой:\n",
+      "text": "Поделитесь персональной ссылкой:\n",
+      "source": [
+        "app/handlers/start.py:107"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "📤 Поделиться ссылкой",
+      "text": "📤 Поделиться ссылкой",
+      "source": [
+        "app/handlers/start.py:110"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "◀️ Назад в меню",
+      "text": "◀️ Назад в меню",
+      "source": [
+        "app/handlers/start.py:111"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "🎉 По вашей ссылке зарегистрировался новый пользователь!\n",
+      "text": "🎉 По вашей ссылке зарегистрировался новый пользователь!\n",
+      "source": [
+        "app/handlers/start.py:142",
+        "app/handlers/start.py:148"
+      ]
+    },
+    {
+      "section": "start",
+      "original": " CC. Ваш бонус ",
+      "text": " CC. Ваш бонус ",
+      "source": [
+        "app/handlers/start.py:143"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Друг получил ",
+      "text": "Друг получил ",
+      "source": [
+        "app/handlers/start.py:143",
+        "app/handlers/start.py:149"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "будет начислен после его первой одобренной публикации.",
+      "text": "будет начислен после его первой одобренной публикации.",
+      "source": [
+        "app/handlers/start.py:144"
+      ]
+    },
+    {
+      "section": "start",
+      "original": " CC за регистрацию.",
+      "text": " CC за регистрацию.",
+      "source": [
+        "app/handlers/start.py:149"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Не удалось проверить подписку. Попробуйте позже или сообщите администратору.",
+      "text": "Не удалось проверить подписку. Попробуйте позже или сообщите администратору.",
+      "source": [
+        "app/handlers/start.py:168"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Чтобы пользоваться ботом, подпишитесь на каналы спонсоров и нажмите «Проверить подписку».",
+      "text": "Чтобы пользоваться ботом, подпишитесь на каналы спонсоров и нажмите «Проверить подписку».",
+      "source": [
+        "app/handlers/start.py:173"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Не удалось проверить. Бот должен быть администратором каналов.",
+      "text": "Не удалось проверить. Бот должен быть администратором каналов.",
+      "source": [
+        "app/handlers/start.py:191"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Подписка пока не найдена",
+      "text": "Подписка пока не найдена",
+      "source": [
+        "app/handlers/start.py:196"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Подпишитесь на все каналы спонсоров и проверьте ещё раз.",
+      "text": "Подпишитесь на все каналы спонсоров и проверьте ещё раз.",
+      "source": [
+        "app/handlers/start.py:198"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "✅ Подписка подтверждена.",
+      "text": "✅ Подписка подтверждена.",
+      "source": [
+        "app/handlers/start.py:209"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Дополнительный раздел удалён",
+      "text": "Дополнительный раздел удалён",
+      "source": [
+        "app/handlers/start.py:235",
+        "app/handlers/start.py:240"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "✨ Ещё",
+      "text": "✨ Ещё",
+      "source": [
+        "app/handlers/start.py:238"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "☰ Ещё",
+      "text": "☰ Ещё",
+      "source": [
+        "app/handlers/start.py:238"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Ещё",
+      "text": "Ещё",
+      "source": [
+        "app/handlers/start.py:238"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "<b>🎁 ЕЖЕДНЕВНЫЙ БОНУС</b>\n",
+      "text": "<b>🎁 ЕЖЕДНЕВНЫЙ БОНУС</b>\n",
+      "source": [
+        "app/handlers/start.py:258"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "</b> Circles Coin получено\n",
+      "text": "</b> Circles Coin получено\n",
+      "source": [
+        "app/handlers/start.py:260"
+      ]
+    },
+    {
+      "section": "start",
+      "original": " дн.</b>\n\n",
+      "text": " дн.</b>\n\n",
+      "source": [
+        "app/handlers/start.py:261"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "🔥 Серия: <b>",
+      "text": "🔥 Серия: <b>",
+      "source": [
+        "app/handlers/start.py:261"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "<i>Возвращайтесь завтра за следующим ежедневным бонусом.</i>",
+      "text": "<i>Возвращайтесь завтра за следующим ежедневным бонусом.</i>",
+      "source": [
+        "app/handlers/start.py:263"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "🔔 Уведомления",
+      "text": "🔔 Уведомления",
+      "source": [
+        "app/handlers/start.py:281"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Напоминания всегда включены.",
+      "text": "Напоминания всегда включены.",
+      "source": [
+        "app/handlers/start.py:299"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "✅ Включить рекламные задания",
+      "text": "✅ Включить рекламные задания",
+      "source": [
+        "app/handlers/start.py:30",
+        "app/handlers/start.py:49"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Неизвестная настройка",
+      "text": "Неизвестная настройка",
+      "source": [
+        "app/handlers/start.py:302"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Напоминания всегда включены",
+      "text": "Напоминания всегда включены",
+      "source": [
+        "app/handlers/start.py:315"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "🚫 Отключить рекламные задания",
+      "text": "🚫 Отключить рекламные задания",
+      "source": [
+        "app/handlers/start.py:32",
+        "app/handlers/start.py:49"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "🎁 Бонус",
+      "text": "🎁 Бонус",
+      "source": [
+        "app/handlers/start.py:332"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "🎁 Бонусы",
+      "text": "🎁 Бонусы",
+      "source": [
+        "app/handlers/start.py:332"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Бонус",
+      "text": "Бонус",
+      "source": [
+        "app/handlers/start.py:332"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Бонусы",
+      "text": "Бонусы",
+      "source": [
+        "app/handlers/start.py:332"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Отключить рекламные задания? Награды за них перестанут быть доступны. ",
+      "text": "Отключить рекламные задания? Награды за них перестанут быть доступны. ",
+      "source": [
+        "app/handlers/start.py:360"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Настройку можно будет включить обратно в любой момент.",
+      "text": "Настройку можно будет включить обратно в любой момент.",
+      "source": [
+        "app/handlers/start.py:361"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "🚫 Да, отключить",
+      "text": "🚫 Да, отключить",
+      "source": [
+        "app/handlers/start.py:364"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "📢 Рекламные задания",
+      "text": "📢 Рекламные задания",
+      "source": [
+        "app/handlers/start.py:37"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Рекламные задания отключены. Их можно включить обратно в любой момент.",
+      "text": "Рекламные задания отключены. Их можно включить обратно в любой момент.",
+      "source": [
+        "app/handlers/start.py:385"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Настройка сохранена",
+      "text": "Настройка сохранена",
+      "source": [
+        "app/handlers/start.py:388",
+        "app/handlers/start.py:406"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "🔔 Настройки уведомлений",
+      "text": "🔔 Настройки уведомлений",
+      "source": [
+        "app/handlers/start.py:39"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Рекламные задания включены. Можно получать CC за доступные задания.",
+      "text": "Рекламные задания включены. Можно получать CC за доступные задания.",
+      "source": [
+        "app/handlers/start.py:403"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Рекламные задания сейчас отключены. Включите их, если хотите получать CC за задания.",
+      "text": "Рекламные задания сейчас отключены. Включите их, если хотите получать CC за задания.",
+      "source": [
+        "app/handlers/start.py:420"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "✅ Включить задания",
+      "text": "✅ Включить задания",
+      "source": [
+        "app/handlers/start.py:423"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "✅ Проверить · ",
+      "text": "✅ Проверить · ",
+      "source": [
+        "app/handlers/start.py:449"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "🚫 Отключить задания",
+      "text": "🚫 Отключить задания",
+      "source": [
+        "app/handlers/start.py:453"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "<b>📢 Рекламные задания</b>\n\n",
+      "text": "<b>📢 Рекламные задания</b>\n\n",
+      "source": [
+        "app/handlers/start.py:457"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Активных заданий пока нет.",
+      "text": "Активных заданий пока нет.",
+      "source": [
+        "app/handlers/start.py:458"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Выберите задание, подпишитесь на канал и нажмите «Проверить».",
+      "text": "Выберите задание, подпишитесь на канал и нажмите «Проверить».",
+      "source": [
+        "app/handlers/start.py:458"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Рекламные задания отключены",
+      "text": "Рекламные задания отключены",
+      "source": [
+        "app/handlers/start.py:479"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Задание недоступно для проверки",
+      "text": "Задание недоступно для проверки",
+      "source": [
+        "app/handlers/start.py:482"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Не удалось проверить подписку. Попробуйте позже.",
+      "text": "Не удалось проверить подписку. Попробуйте позже.",
+      "source": [
+        "app/handlers/start.py:493"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Сначала подпишитесь на канал задания",
+      "text": "Сначала подпишитесь на канал задания",
+      "source": [
+        "app/handlers/start.py:503"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Награда за это задание уже получена",
+      "text": "Награда за это задание уже получена",
+      "source": [
+        "app/handlers/start.py:526"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Начислено ",
+      "text": "Начислено ",
+      "source": [
+        "app/handlers/start.py:528"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "🔗 Пригласить друга",
+      "text": "🔗 Пригласить друга",
+      "source": [
+        "app/handlers/start.py:538"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Пригласить друга",
+      "text": "Пригласить друга",
+      "source": [
+        "app/handlers/start.py:538"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "<b>🔔 НАСТРОЙКИ УВЕДОМЛЕНИЙ</b>\n\n",
+      "text": "<b>🔔 НАСТРОЙКИ УВЕДОМЛЕНИЙ</b>\n\n",
+      "source": [
+        "app/handlers/start.py:55"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Рекламные задания: <b>",
+      "text": "Рекламные задания: <b>",
+      "source": [
+        "app/handlers/start.py:56",
+        "app/handlers/start.py:262"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Напоминания о возвращении: <b>включены</b>.\n\n",
+      "text": "Напоминания о возвращении: <b>включены</b>.\n\n",
+      "source": [
+        "app/handlers/start.py:57"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Напоминания отправляются автоматически после периода отсутствия активности ",
+      "text": "Напоминания отправляются автоматически после периода отсутствия активности ",
+      "source": [
+        "app/handlers/start.py:58"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "и всегда остаются включёнными.",
+      "text": "и всегда остаются включёнными.",
+      "source": [
+        "app/handlers/start.py:59"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "<i>Ваша новая лента ярких моментов</i>\n\n",
+      "text": "<i>Ваша новая лента ярких моментов</i>\n\n",
+      "source": [
+        "app/handlers/start.py:68"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "<b>Смотрите.</b> Каждый новый кружок стоит 1 CC. ",
+      "text": "<b>Смотрите.</b> Каждый новый кружок стоит 1 CC. ",
+      "source": [
+        "app/handlers/start.py:69"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Новым участникам начисляется ",
+      "text": "Новым участникам начисляется ",
+      "source": [
+        "app/handlers/start.py:70"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "<b>Создавайте.</b> Публикуйте свои истории.\n",
+      "text": "<b>Создавайте.</b> Публикуйте свои истории.\n",
+      "source": [
+        "app/handlers/start.py:71"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "<b>Развивайтесь.</b> Забирайте ежедневный бонус, приглашайте друзей и получайте награды.\n\n",
+      "text": "<b>Развивайтесь.</b> Забирайте ежедневный бонус, приглашайте друзей и получайте награды.\n\n",
+      "source": [
+        "app/handlers/start.py:72"
+      ]
+    },
+    {
+      "section": "start",
+      "original": "Выберите раздел ниже ➡️",
+      "text": "Выберите раздел ниже ➡️",
+      "source": [
+        "app/handlers/start.py:73"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Пока нет доступного заработка для вывода",
+      "text": "Пока нет доступного заработка для вывода",
+      "source": [
+        "app/handlers/withdrawals.py:103"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "<b>Вывод через ",
+      "text": "<b>Вывод через ",
+      "source": [
+        "app/handlers/withdrawals.py:109"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Отправьте целое количество VC, которое хотите вывести.",
+      "text": "Отправьте целое количество VC, которое хотите вывести.",
+      "source": [
+        "app/handlers/withdrawals.py:111"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Введите положительное целое число VC.",
+      "text": "Введите положительное целое число VC.",
+      "source": [
+        "app/handlers/withdrawals.py:120"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Сценарий вывода устарел. Откройте профиль и начните заново.",
+      "text": "Сценарий вывода устарел. Откройте профиль и начните заново.",
+      "source": [
+        "app/handlers/withdrawals.py:127",
+        "app/handlers/withdrawals.py:159"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Недостаточно средств. Доступно: ",
+      "text": "Недостаточно средств. Доступно: ",
+      "source": [
+        "app/handlers/withdrawals.py:137"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Отправьте ваш Telegram @username или числовой Telegram ID для выплаты Stars через внешнего поставщика.",
+      "text": "Отправьте ваш Telegram @username или числовой Telegram ID для выплаты Stars через внешнего поставщика.",
+      "source": [
+        "app/handlers/withdrawals.py:142"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Отправьте TON-адрес кошелька. Проверьте его внимательно — выплата будет направлена на него.",
+      "text": "Отправьте TON-адрес кошелька. Проверьте его внимательно — выплата будет направлена на него.",
+      "source": [
+        "app/handlers/withdrawals.py:144"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "<b>Реквизиты для ",
+      "text": "<b>Реквизиты для ",
+      "source": [
+        "app/handlers/withdrawals.py:145"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Реквизиты должны содержать от 1 до 256 символов.",
+      "text": "Реквизиты должны содержать от 1 до 256 символов.",
+      "source": [
+        "app/handlers/withdrawals.py:152"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "</b> отправлена.\n",
+      "text": "</b> отправлена.\n",
+      "source": [
+        "app/handlers/withdrawals.py:177"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "✅ Заявка <b>#",
+      "text": "✅ Заявка <b>#",
+      "source": [
+        "app/handlers/withdrawals.py:177"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Способ: <b>",
+      "text": "Способ: <b>",
+      "source": [
+        "app/handlers/withdrawals.py:179",
+        "app/handlers/withdrawals.py:189",
+        "app/handlers/withdrawals.py:263"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Средства зарезервированы и больше не доступны для повторного вывода. ",
+      "text": "Средства зарезервированы и больше не доступны для повторного вывода. ",
+      "source": [
+        "app/handlers/withdrawals.py:180"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "После проверки администратор подтвердит выплату или вернёт VC при отказе.",
+      "text": "После проверки администратор подтвердит выплату или вернёт VC при отказе.",
+      "source": [
+        "app/handlers/withdrawals.py:181"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "<b>💸 Новая заявка на вывод</b>\n",
+      "text": "<b>💸 Новая заявка на вывод</b>\n",
+      "source": [
+        "app/handlers/withdrawals.py:185"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Заявка: <b>#",
+      "text": "Заявка: <b>#",
+      "source": [
+        "app/handlers/withdrawals.py:186"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Реквизиты: <code>",
+      "text": "Реквизиты: <code>",
+      "source": [
+        "app/handlers/withdrawals.py:190",
+        "app/handlers/withdrawals.py:264"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Открыть заявки на вывод",
+      "text": "Открыть заявки на вывод",
+      "source": [
+        "app/handlers/withdrawals.py:191"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "⏳ Ожидает выплаты",
+      "text": "⏳ Ожидает выплаты",
+      "source": [
+        "app/handlers/withdrawals.py:209"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "✅ Выплачено",
+      "text": "✅ Выплачено",
+      "source": [
+        "app/handlers/withdrawals.py:209"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "❌ Отклонено · VC возвращены",
+      "text": "❌ Отклонено · VC возвращены",
+      "source": [
+        "app/handlers/withdrawals.py:209"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Заявок пока нет.",
+      "text": "Заявок пока нет.",
+      "source": [
+        "app/handlers/withdrawals.py:211"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "<b>📋 История выплат</b>\n\n",
+      "text": "<b>📋 История выплат</b>\n\n",
+      "source": [
+        "app/handlers/withdrawals.py:220"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "◀️ К выводу",
+      "text": "◀️ К выводу",
+      "source": [
+        "app/handlers/withdrawals.py:222"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "<b>💸 Заявки на вывод</b>\n\n",
+      "text": "<b>💸 Заявки на вывод</b>\n\n",
+      "source": [
+        "app/handlers/withdrawals.py:243"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "</b>. Показаны ",
+      "text": "</b>. Показаны ",
+      "source": [
+        "app/handlers/withdrawals.py:244"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Нет заявок, ожидающих обработки.",
+      "text": "Нет заявок, ожидающих обработки.",
+      "source": [
+        "app/handlers/withdrawals.py:244"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Ожидают обработки: <b>",
+      "text": "Ожидают обработки: <b>",
+      "source": [
+        "app/handlers/withdrawals.py:244"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Заявка не найдена",
+      "text": "Заявка не найдена",
+      "source": [
+        "app/handlers/withdrawals.py:255"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "<b>💸 Заявка на вывод</b>\n",
+      "text": "<b>💸 Заявка на вывод</b>\n",
+      "source": [
+        "app/handlers/withdrawals.py:258"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Номер: <b>#",
+      "text": "Номер: <b>#",
+      "source": [
+        "app/handlers/withdrawals.py:259"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Создана: ",
+      "text": "Создана: ",
+      "source": [
+        "app/handlers/withdrawals.py:265"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "<i>Подтверждайте выплату только после фактического перевода вне бота. ",
+      "text": "<i>Подтверждайте выплату только после фактического перевода вне бота. ",
+      "source": [
+        "app/handlers/withdrawals.py:266"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Telegram Stars не переводятся между пользователями через Bot API.</i>",
+      "text": "Telegram Stars не переводятся между пользователями через Bot API.</i>",
+      "source": [
+        "app/handlers/withdrawals.py:267"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Некорректная заявка",
+      "text": "Некорректная заявка",
+      "source": [
+        "app/handlers/withdrawals.py:300",
+        "app/handlers/withdrawals.py:312",
+        "app/handlers/withdrawals.py:333",
+        "app/handlers/withdrawals.py:368"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": " уже фактически оплачена. ",
+      "text": " уже фактически оплачена. ",
+      "source": [
+        "app/handlers/withdrawals.py:316"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Подтвердите, что заявка #",
+      "text": "Подтвердите, что заявка #",
+      "source": [
+        "app/handlers/withdrawals.py:316"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Эта операция окончательная.",
+      "text": "Эта операция окончательная.",
+      "source": [
+        "app/handlers/withdrawals.py:317"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Да, выплата выполнена",
+      "text": "Да, выплата выполнена",
+      "source": [
+        "app/handlers/withdrawals.py:319"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "📋 История заявок",
+      "text": "📋 История заявок",
+      "source": [
+        "app/handlers/withdrawals.py:34"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "◀️ В профиль",
+      "text": "◀️ В профиль",
+      "source": [
+        "app/handlers/withdrawals.py:35"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": " отмечена как выплаченная. Сумма: ",
+      "text": " отмечена как выплаченная. Сумма: ",
+      "source": [
+        "app/handlers/withdrawals.py:354"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "✅ Заявка на вывод #",
+      "text": "✅ Заявка на вывод #",
+      "source": [
+        "app/handlers/withdrawals.py:354"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": " VC возвращены на баланс.</b>",
+      "text": " VC возвращены на баланс.</b>",
+      "source": [
+        "app/handlers/withdrawals.py:389"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": " отклонена. <b>",
+      "text": " отклонена. <b>",
+      "source": [
+        "app/handlers/withdrawals.py:389"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "❌ Заявка на вывод #",
+      "text": "❌ Заявка на вывод #",
+      "source": [
+        "app/handlers/withdrawals.py:389"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "↩️ В раздел пользователей",
+      "text": "↩️ В раздел пользователей",
+      "source": [
+        "app/handlers/withdrawals.py:51"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "✅ Выплата выполнена",
+      "text": "✅ Выплата выполнена",
+      "source": [
+        "app/handlers/withdrawals.py:57"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "❌ Отклонить и вернуть VC",
+      "text": "❌ Отклонить и вернуть VC",
+      "source": [
+        "app/handlers/withdrawals.py:58"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "⬅️ К заявкам",
+      "text": "⬅️ К заявкам",
+      "source": [
+        "app/handlers/withdrawals.py:59"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "<b>💸 Вывод заработка</b>\n\n",
+      "text": "<b>💸 Вывод заработка</b>\n\n",
+      "source": [
+        "app/handlers/withdrawals.py:79"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Доступно: <b>",
+      "text": "Доступно: <b>",
+      "source": [
+        "app/handlers/withdrawals.py:80",
+        "app/handlers/withdrawals.py:110"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Активных заявок: <b>",
+      "text": "Активных заявок: <b>",
+      "source": [
+        "app/handlers/withdrawals.py:81"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Выберите способ выплаты. После отправки заявки указанная сумма VC будет временно зарезервирована. ",
+      "text": "Выберите способ выплаты. После отправки заявки указанная сумма VC будет временно зарезервирована. ",
+      "source": [
+        "app/handlers/withdrawals.py:82"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Сама выплата проводится после проверки администратором.\n\n",
+      "text": "Сама выплата проводится после проверки администратором.\n\n",
+      "source": [
+        "app/handlers/withdrawals.py:83"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "<i>Stars и TON выплачиваются вручную вне Telegram-бота; автоматический перевод Stars ботом не поддерживается.</i>",
+      "text": "<i>Stars и TON выплачиваются вручную вне Telegram-бота; автоматический перевод Stars ботом не поддерживается.</i>",
+      "source": [
+        "app/handlers/withdrawals.py:84"
+      ]
+    },
+    {
+      "section": "withdrawals",
+      "original": "Способ выплаты не поддерживается",
+      "text": "Способ выплаты не поддерживается",
+      "source": [
+        "app/handlers/withdrawals.py:94"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "⭐ МАГАЗИН CC",
+      "text": "⭐ МАГАЗИН CC",
+      "source": [
+        "app/handlers/premium.py:297"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Выбери пакет или введи своё количество. Оплата — Telegram Stars.",
+      "text": "Выбери пакет или введи своё количество. Оплата — Telegram Stars.",
+      "source": [
+        "app/handlers/premium.py:298"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Базовый курс: 2 ⭐ = 1 CC. В пакетах побольше есть скидка.",
+      "text": "Базовый курс: 2 ⭐ = 1 CC. В пакетах побольше есть скидка.",
+      "source": [
+        "app/handlers/premium.py:299"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "1 CC = 1 просмотр. Premium — безлимит.",
+      "text": "1 CC = 1 просмотр. Premium — безлимит.",
+      "source": [
+        "app/handlers/premium.py:300"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "✍️ Своя сумма CC",
+      "text": "✍️ Своя сумма CC",
+      "source": [
+        "app/handlers/premium.py:376"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Введите, сколько CC хотите купить (от 1 до ",
+      "text": "Введите, сколько CC хотите купить (от 1 до ",
+      "source": [
+        "app/handlers/premium.py:377"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Стоимость: ",
+      "text": "Стоимость: ",
+      "source": [
+        "app/handlers/premium.py:378"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": " ⭐ за 1 CC. ",
+      "text": " ⭐ за 1 CC. ",
+      "source": [
+        "app/handlers/premium.py:378"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Сумма к оплате будет рассчитана автоматически.",
+      "text": "Сумма к оплате будет рассчитана автоматически.",
+      "source": [
+        "app/handlers/premium.py:379"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "↩️ Назад в магазин",
+      "text": "↩️ Назад в магазин",
+      "source": [
+        "app/handlers/premium.py:382"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Покупка отменена.",
+      "text": "Покупка отменена.",
+      "source": [
+        "app/handlers/premium.py:398"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Введите целое число CC без букв и знаков.",
+      "text": "Введите целое число CC без букв и знаков.",
+      "source": [
+        "app/handlers/premium.py:401"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Количество должно быть от 1 до ",
+      "text": "Количество должно быть от 1 до ",
+      "source": [
+        "app/handlers/premium.py:407"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Слишком большая сумма для одного платежа.",
+      "text": "Слишком большая сумма для одного платежа.",
+      "source": [
+        "app/handlers/premium.py:413"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Пакет временно настроен некорректно",
+      "text": "Пакет временно настроен некорректно",
+      "source": [
+        "app/handlers/premium.py:442"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": " · выгода ",
+      "text": " · выгода ",
+      "source": [
+        "app/handlers/premium.py:195"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "Недостаточно CC для просмотра. Заработай монеты в бонусах и заданиях или купи CC.",
+      "text": "Недостаточно CC для просмотра. Заработай монеты в бонусах и заданиях или купи CC.",
+      "source": [
+        "app/handlers/feed.py:515",
+        "app/handlers/feed.py:682"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "🎁 Заработать CC",
+      "text": "🎁 Заработать CC",
+      "source": [
+        "app/handlers/feed.py:96"
+      ]
+    },
+    {
+      "section": "feed",
+      "original": "⭐ Купить CC",
+      "text": "⭐ Купить CC",
+      "source": [
+        "app/handlers/feed.py:97"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "✍️ Своя сумма",
+      "text": "✍️ Своя сумма",
+      "source": [
+        "app/handlers/premium.py:208"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Пользовательский пакет: ",
+      "text": "Пользовательский пакет: ",
+      "source": [
+        "app/handlers/premium.py:419"
+      ]
+    },
+    {
+      "section": "premium_balance",
+      "original": "Пакет CC для функций бота.",
+      "text": "Пакет CC для функций бота.",
+      "source": [
+        "app/handlers/premium.py:451"
+      ]
+    }
+  ]
+}
