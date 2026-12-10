@@ -280,7 +280,7 @@ async def apply_preview_action(
     circle_id: int,
     action: str,
     reason: str | None = None,
- ) -> PreviewActionResult:
+) -> PreviewActionResult:
     if not _is_admin(admin_telegram_id):
         raise ValueError("Нет доступа")
     if action not in ACTION_STATUS:
