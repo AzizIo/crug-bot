@@ -9,6 +9,7 @@ from sqlalchemy import and_, delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.handlers.admin_preview import apply_preview_action
+from app.handlers import admin_preview as admin_preview_handlers
 from app.handlers import admin as admin_handlers, categories_admin
 from app.handlers.feed import _get_feed, _record_unique_view
 from app.models import (
@@ -2332,3 +2333,92 @@ async def test_concurrent_moderation_approval_rewards_are_reported_once(pg_db):
         )
     assert author.balance == 6
     assert transactions == 1
+
+
+
+@pytest.mark.asyncio
+async def test_bundle_purchase_waits_for_circle_moderation_before_charging(pg_db, monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "900000001")
+    buyer_id = await pg_db.create_user(balance=100)
+    author_id = await pg_db.create_user(referrer_id=buyer_id)
+    circle_id = await pg_db.create_circle(author_id)
+
+    async with pg_db.sessions.begin() as session:
+        session.add(CreatorProfile(
+            user_id=author_id,
+            nickname="Moderation Race Author",
+            description="",
+            moderation_status="approved",
+        ))
+        bundle = await create_author_bundle(
+            session,
+            author_id,
+            name="Moderation race",
+            description="",
+            cover_file_id=None,
+            circle_ids=[circle_id],
+            price=25,
+        )
+        bundle_id = bundle.id
+
+    author_locked = asyncio.Event()
+    release_moderation = asyncio.Event()
+    purchase_started = asyncio.Event()
+    original_lock_author = admin_preview_handlers.lock_author_for_moderation
+
+    async def pause_after_author_lock(session, locked_author_id):
+        author = await original_lock_author(session, locked_author_id)
+        author_locked.set()
+        await release_moderation.wait()
+        return author
+
+    monkeypatch.setattr(
+        admin_preview_handlers,
+        "lock_author_for_moderation",
+        pause_after_author_lock,
+    )
+
+    async def moderate_circle():
+        async with pg_db.sessions() as session:
+            await apply_preview_action(
+                session,
+                admin_telegram_id=900000001,
+                circle_id=circle_id,
+                action="delete",
+            )
+
+    async def purchase_bundle():
+        async with pg_db.sessions.begin() as session:
+            buyer = await session.get(User, buyer_id)
+            purchase_started.set()
+            return await purchase_author_bundle(
+                session,
+                buyer,
+                bundle_id,
+                expected_price=25,
+            )
+
+    moderation_task = asyncio.create_task(moderate_circle())
+    await asyncio.wait_for(author_locked.wait(), timeout=5)
+    purchase_task = asyncio.create_task(purchase_bundle())
+    await asyncio.wait_for(purchase_started.wait(), timeout=5)
+    await asyncio.sleep(0.05)
+    assert not purchase_task.done()
+
+    release_moderation.set()
+    await asyncio.wait_for(moderation_task, timeout=5)
+    with pytest.raises(ValueError, match="одобренных кружков"):
+        await asyncio.wait_for(purchase_task, timeout=5)
+
+    async with pg_db.sessions() as session:
+        buyer = await session.get(User, buyer_id)
+        circle = await session.get(VideoCircle, circle_id)
+        purchases = await session.scalar(
+            select(func.count()).select_from(AuthorBundlePurchase).where(
+                AuthorBundlePurchase.buyer_id == buyer_id,
+                AuthorBundlePurchase.bundle_id == bundle_id,
+            )
+        )
+    assert buyer.balance == 100
+    assert circle.status == "deleted"
+    assert purchases == 0
