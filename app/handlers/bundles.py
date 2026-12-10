@@ -362,8 +362,7 @@ async def show_public_bundles(callback: types.CallbackQuery) -> None:
     parts = (callback.data or "").split(":")
     author_id = _id(parts[2]) if len(parts) in {3, 4} else None
     offset_text = parts[3] if len(parts) == 4 else "0"
-    offset = _offset(offset_text)
-    if author_id is None or offset is None:
+    if author_id is None or _offset(offset_text) is None:
         await callback.answer("Автор не найден", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
