@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.handlers import categories_admin, premium, profiles, withdrawals
+from app.handlers import admin, categories_admin, premium, profiles, withdrawals
 
 
 @pytest.mark.asyncio
@@ -57,4 +57,34 @@ async def test_category_sort_order_rejects_huge_amount_before_database_access(mo
     await categories_admin.receive_category_order(message, state)
 
     message.answer.assert_awaited_once_with("Число превышает допустимый диапазон.")
+    state.get_data.assert_not_awaited()
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "handler",
+    [
+        admin.receive_admin_coin_pack_amount,
+        admin.receive_admin_star_price,
+    ],
+)
+async def test_admin_pricing_rejects_huge_amount_before_reading_fsm(
+    monkeypatch,
+    handler,
+):
+    monkeypatch.setenv("ADMIN_IDS", "42")
+    message = SimpleNamespace(
+        text="9" * 4096,
+        from_user=SimpleNamespace(id=42),
+        answer=AsyncMock(),
+    )
+    state = SimpleNamespace(
+        clear=AsyncMock(),
+        get_data=AsyncMock(),
+    )
+
+    await handler(message, state)
+
+    message.answer.assert_awaited_once()
     state.get_data.assert_not_awaited()
