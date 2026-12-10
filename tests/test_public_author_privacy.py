@@ -233,3 +233,15 @@ async def test_rating_refresh_does_not_restore_hidden_author_button(
         for button in row
     ]
     assert any(value.startswith("profile_author:") for value in callbacks) is expect_profile_button
+
+
+
+def test_marketplace_admin_filter_uses_strict_bounded_allowlist(monkeypatch):
+    from app.services.marketplace import configured_admin_telegram_ids
+
+    monkeypatch.setenv(
+        "ADMIN_IDS",
+        "42,900000001,²,١,9223372036854775808,-1",
+    )
+
+    assert configured_admin_telegram_ids() == {42, 900000001}
