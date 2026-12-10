@@ -3104,7 +3104,7 @@ async def _moderate_pending_circle(
     if referral_rewarded and inviter_telegram_id:
         from app.services.users import configured_reward
 
-        reward = configured_reward("REFERRAL_BONUS_CC", 25)
+        reward = configured_reward("REFERRAL_BONUS_CC", 3)
         await _notify_referral_reward(
             callback.bot,
             inviter_telegram_id,
