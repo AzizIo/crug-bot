@@ -2193,3 +2193,35 @@ async def test_concurrent_unique_views_preserve_author_xp_and_level(pg_db):
 
     assert author.xp == 101
     assert author.level == 2
+
+
+@pytest.mark.asyncio
+async def test_concurrent_moderation_approval_rewards_are_reported_once(pg_db):
+    from app.models.transaction import Transaction
+    from app.services.moderation import award_circle_approval_rewards
+
+    author_id = await pg_db.create_user()
+    circle_id = await pg_db.create_circle(author_id)
+    barrier = asyncio.Barrier(2)
+
+    async def award():
+        async with pg_db.sessions() as session:
+            author = await session.get(User, author_id)
+            circle = await session.get(VideoCircle, circle_id)
+            await barrier.wait()
+            result = await award_circle_approval_rewards(session, circle, author)
+            await session.commit()
+            return result
+
+    first, second = await asyncio.gather(award(), award())
+
+    assert sorted((first[0], second[0])) == [0, 6]
+    async with pg_db.sessions() as session:
+        author = await session.get(User, author_id)
+        transactions = await session.scalar(
+            select(func.count()).select_from(Transaction).where(
+                Transaction.idempotency_key == f"circle-approval-reward:{circle_id}"
+            )
+        )
+    assert author.balance == 6
+    assert transactions == 1
