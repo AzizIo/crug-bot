@@ -32,4 +32,6 @@ class CoinCheckRedemption(Base):
     coin_check_id: Mapped[int] = mapped_column(Integer, ForeignKey("coin_checks.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     amount: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    remaining_amount: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"), nullable=False)
     redeemed_at: Mapped[DateTime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    expires_at: Mapped[DateTime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
