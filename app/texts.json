@@ -8890,28 +8890,28 @@
       "original": "✍️ Своя сумма",
       "text": "✍️ Своя сумма",
       "used_in": [
-        "app/handlers/premium.py:205"
+        "app/handlers/premium.py:208"
       ]
     },
     {
       "original": " CC · ",
       "text": " CC · ",
       "used_in": [
-        "app/handlers/premium.py:194"
+        "app/handlers/premium.py:196"
       ]
     },
     {
       "original": "Пользовательский пакет: ",
       "text": "Пользовательский пакет: ",
       "used_in": [
-        "app/handlers/premium.py:426"
+        "app/handlers/premium.py:419"
       ]
     },
     {
       "original": "Пакет CC для функций бота.",
       "text": "Пакет CC для функций бота.",
       "used_in": [
-        "app/handlers/premium.py:452"
+        "app/handlers/premium.py:451"
       ]
     }
   ]
