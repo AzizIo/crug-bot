@@ -249,7 +249,11 @@ def _balance_text(balance: int, transactions: list[Transaction]) -> str:
         "🎁 CC: бонусы, задания, приглашения и чеки.",
     ]
     if balance <= 0:
-        lines.append("CC закончились? Забери бонус или пополни баланс в магазине.")
+        lines.extend([
+            "⚠️ <b>Баланс пуст</b>",
+            "🎁 Получи ежедневный бонус или выполни задание, чтобы заработать CC.",
+            "⭐ Пополни баланс в магазине или оформи 💎 Premium для безлимитных просмотров.",
+        ])
     if transactions:
         lines.extend(["", "<b>История</b>"])
         for transaction in transactions[:2]:
