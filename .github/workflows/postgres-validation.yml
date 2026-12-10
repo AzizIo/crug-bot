@@ -8,6 +8,9 @@ on:
       - "tests/**"
       - "scripts/seed_feed_migration_test.py"
       - "requirements.txt"
+      - "Dockerfile"
+      - "docker-compose.yml"
+      - ".dockerignore"
       - ".github/workflows/postgres-validation.yml"
   push:
     branches: ["**"]
@@ -17,6 +20,9 @@ on:
       - "tests/**"
       - "scripts/seed_feed_migration_test.py"
       - "requirements.txt"
+      - "Dockerfile"
+      - "docker-compose.yml"
+      - ".dockerignore"
       - ".github/workflows/postgres-validation.yml"
   workflow_dispatch:
 
@@ -59,6 +65,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+
+      - name: Build production container image
+        run: docker build --tag crug-bot:ci .
 
       - name: Apply schema through revision 0006
         run: alembic upgrade 0006_admin_action_log
