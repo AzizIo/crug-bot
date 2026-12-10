@@ -124,3 +124,11 @@ def test_category_creation_messages_recheck_admin_permission(monkeypatch):
 
     state.clear.assert_awaited_once()
     message.answer.assert_awaited_once_with("⛔ Доступ запрещён.")
+
+
+
+def test_category_admin_id_parser_rejects_malformed_and_out_of_range_ids(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "42,900000001,²,٢,9223372036854775808,-1")
+    assert categories_admin._is_admin(42)
+    assert categories_admin._is_admin(900000001)
+    assert not categories_admin._is_admin(2)
