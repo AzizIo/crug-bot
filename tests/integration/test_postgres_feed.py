@@ -2101,8 +2101,8 @@ async def test_concurrent_circle_ratings_keep_counters_and_unique_rows(pg_db, mo
 
     monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", pg_db.sessions)
     author_id = await pg_db.create_user(telegram_id=700000101)
-    first_viewer_id = await pg_db.create_user(telegram_id=700000102)
-    second_viewer_id = await pg_db.create_user(telegram_id=700000103)
+    await pg_db.create_user(telegram_id=700000102)
+    await pg_db.create_user(telegram_id=700000103)
     circle_id = await pg_db.create_circle(author_id)
 
     async def submit_rating(telegram_id):
@@ -2118,9 +2118,9 @@ async def test_concurrent_circle_ratings_keep_counters_and_unique_rows(pg_db, mo
         await feed_handlers.rate(callback, state)
 
     await asyncio.gather(
-        submit_rating(first_viewer_id),
-        submit_rating(first_viewer_id),
-        submit_rating(second_viewer_id),
+        submit_rating(700000102),
+        submit_rating(700000102),
+        submit_rating(700000103),
     )
 
     async with pg_db.sessions() as session:
