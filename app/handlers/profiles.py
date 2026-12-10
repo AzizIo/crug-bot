@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-import os
 from html import escape
 
 from aiogram import F, Router, types
