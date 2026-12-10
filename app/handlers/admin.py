@@ -92,7 +92,7 @@ ADMIN_QUEUE_PAGE_SIZE = 25
 
 MAX_ADMIN_CALLBACK_INTEGER = 2_147_483_647
 
-def _parse_admin_callback_int(value: str, *, allow_zero: bool = false) -> int | None:
+def _parse_admin_callback_int(value: str, *, allow_zero: bool = False) -> int | None:
     """Parse bounded ASCII integer values from admin callback data."""
     if (
         not isinstance(value, str)
