@@ -355,7 +355,7 @@ async def admin_withdrawal_paid(callback: types.CallbackQuery) -> None:
         try:
             await callback.bot.send_message(
                 recipient_id,
-                f"✅ Заявка на вывод #{value} отмечена как выплаченная. Сумма: {amount} VC.",
+                f"✅ Заявка на вывод #{request_id} отмечена как выплаченная. Сумма: {amount} VC.",
             )
         except Exception:
             pass
@@ -391,7 +391,7 @@ async def admin_withdrawal_reject(callback: types.CallbackQuery) -> None:
         try:
             await callback.bot.send_message(
                 recipient_id,
-                f"❌ Заявка на вывод #{value} отклонена. <b>{amount} VC возвращены на баланс.</b>",
+                f"❌ Заявка на вывод #{request_id} отклонена. <b>{amount} VC возвращены на баланс.</b>",
             )
         except Exception:
             pass
