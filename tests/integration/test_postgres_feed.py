@@ -2159,3 +2159,37 @@ async def test_rate_handler_rejects_malformed_or_unknown_reactions_without_datab
         )
         await feed_handlers.rate(callback, SimpleNamespace())
         callback.answer.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_unique_views_preserve_author_xp_and_level(pg_db):
+    author_id = await pg_db.create_user()
+    first_viewer_id = await pg_db.create_user()
+    second_viewer_id = await pg_db.create_user()
+    first_circle_id = await pg_db.create_circle(author_id)
+    second_circle_id = await pg_db.create_circle(author_id)
+    start_together = asyncio.Barrier(2)
+
+    async with pg_db.sessions.begin() as session:
+        author = await session.get(User, author_id)
+        author.xp = 99
+        author.level = 1
+
+    async def record_unique_view(viewer_id, circle_id):
+        async with pg_db.sessions.begin() as session:
+            viewer = await session.get(User, viewer_id)
+            circle = await session.get(VideoCircle, circle_id)
+            await start_together.wait()
+            return await _record_unique_view(session, viewer, circle)
+
+    outcomes = await asyncio.gather(
+        record_unique_view(first_viewer_id, first_circle_id),
+        record_unique_view(second_viewer_id, second_circle_id),
+    )
+
+    assert outcomes == [True, True]
+    async with pg_db.sessions() as session:
+        author = await session.get(User, author_id)
+
+    assert author.xp == 101
+    assert author.level == 2
