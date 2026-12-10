@@ -8,6 +8,9 @@ on:
       - "tests/**"
       - "scripts/seed_feed_migration_test.py"
       - "requirements.txt"
+      - "Dockerfile"
+      - "docker-compose.yml"
+      - ".dockerignore"
       - ".github/workflows/postgres-validation.yml"
   push:
     branches: ["**"]
@@ -17,6 +20,9 @@ on:
       - "tests/**"
       - "scripts/seed_feed_migration_test.py"
       - "requirements.txt"
+      - "Dockerfile"
+      - "docker-compose.yml"
+      - ".dockerignore"
       - ".github/workflows/postgres-validation.yml"
   workflow_dispatch:
 
@@ -59,6 +65,16 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+
+      - name: Build production container image
+        run: docker build --tag crug-bot:ci .
+
+      - name: Verify container user and Compose security settings
+        run: |
+          docker run --rm --entrypoint python crug-bot:ci -c "import os; assert os.getuid() == 10001"
+          touch .env
+          POSTGRES_DB=ci_db POSTGRES_USER=ci_user POSTGRES_PASSWORD=ci_password docker compose config --quiet
+          rm .env
 
       - name: Apply schema through revision 0006
         run: alembic upgrade 0006_admin_action_log
