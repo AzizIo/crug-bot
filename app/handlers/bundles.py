@@ -684,8 +684,32 @@ async def open_purchased_item(callback: types.CallbackQuery) -> None:
                 .offset(item_index)
                 .limit(1)
             )
+        if (
+            buyer
+            and purchase
+            and item
+            and item.videocircle_id is not None
+        ):
+            # A purchased bundle stores a snapshot of Telegram's file_id, but
+            # moderation must still revoke access to content removed later.
+            available_circle_id = await session.scalar(
+                select(VideoCircle.id).where(
+                    VideoCircle.id == item.videocircle_id,
+                    VideoCircle.author_id == purchase.author_id,
+                    VideoCircle.status == "approved",
+                    VideoCircle.is_moderated.is_(True),
+                )
+            )
+        else:
+            available_circle_id = None
         if not buyer or not purchase or not item:
             await callback.answer("Покупка или кружок не найдены", show_alert=True)
+            return
+        if not available_circle_id:
+            await callback.answer(
+                "Этот кружок больше недоступен после проверки модерацией.",
+                show_alert=True,
+            )
             return
     await callback.message.answer_video_note(item.file_id)
     label = escape(item.title or f"Кружок из коллекции #{purchase_id}")
