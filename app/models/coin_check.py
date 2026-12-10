@@ -26,6 +26,7 @@ class CoinCheckRedemption(Base):
     __tablename__ = "coin_check_redemptions"
     __table_args__ = (
         UniqueConstraint("coin_check_id", "user_id", name="uq_coin_check_redemption_user"),
+        CheckConstraint("remaining_amount BETWEEN 0 AND amount", name="ck_coin_check_redemptions_remaining"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -34,4 +35,4 @@ class CoinCheckRedemption(Base):
     amount: Mapped[int] = mapped_column(BigInteger, nullable=False)
     remaining_amount: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"), nullable=False)
     redeemed_at: Mapped[DateTime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    expires_at: Mapped[DateTime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    expires_at: Mapped[DateTime] = mapped_column(DateTime(timezone=True), nullable=False)
