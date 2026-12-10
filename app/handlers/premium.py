@@ -32,6 +32,7 @@ from app.services.star_pricing import (
     get_star_prices,
 )
 from app.utils.ui import BALANCE_BUTTON_TEXT, format_number, main_menu, premium_button
+from app.utils.callbacks import parse_bounded_int
 
 router = Router(name="premium")
 BALANCE_BUTTON_LABELS = {BALANCE_BUTTON_TEXT, "Баланс"}
@@ -397,15 +398,18 @@ async def receive_custom_coin_amount(
         await state.clear()
         await message.answer("Покупка отменена.")
         return
-    if not raw_value.isascii() or not raw_value.isdecimal():
-        await message.answer("Введите целое число CC без букв и знаков.")
-        return
-
-    coins = int(raw_value)
-    if not 1 <= coins <= MAX_COIN_PACK_AMOUNT:
-        await message.answer(
-            f"Количество должно быть от 1 до {MAX_COIN_PACK_AMOUNT:,} CC.".replace(",", " ")
-        )
+    coins = parse_bounded_int(
+        raw_value,
+        minimum=1,
+        maximum=MAX_COIN_PACK_AMOUNT,
+    )
+    if coins is None:
+        if raw_value and raw_value.isascii() and raw_value.isdecimal():
+            await message.answer(
+                f"Количество должно быть от 1 до {MAX_COIN_PACK_AMOUNT:,} CC.".replace(",", " ")
+            )
+        else:
+            await message.answer("Введите целое число CC без букв и знаков.")
         return
 
     stars = coins * CUSTOM_COINS_STARS_RATE

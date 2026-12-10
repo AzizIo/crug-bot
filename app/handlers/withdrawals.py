@@ -117,10 +117,10 @@ async def choose_withdrawal_method(callback: types.CallbackQuery, state: FSMCont
 @router.message(CreatorWithdrawalFlow.amount, F.text)
 async def receive_withdrawal_amount(message: types.Message, state: FSMContext) -> None:
     raw = (message.text or "").strip()
-    if not raw.isascii() or not raw.isdecimal() or int(raw) <= 0:
-        await message.answer("Введите положительное целое число VC.")
+    amount = parse_bounded_int(raw, minimum=1, maximum=2**63 - 1)
+    if amount is None:
+        await message.answer("Введите положительное целое число VC в допустимом диапазоне.")
         return
-    amount = int(raw)
     data = await state.get_data()
     method = data.get("withdrawal_method")
     if method not in METHOD_LABELS:

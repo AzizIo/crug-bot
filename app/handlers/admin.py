@@ -83,6 +83,7 @@ from app.services.star_pricing import (
 )
 from app.services.reactivation import get_reactivation_config, send_reactivation_test
 from app.services.moderation import award_circle_approval_rewards
+from app.utils.callbacks import parse_bounded_int
 
 logger = logging.getLogger(__name__)
 router = Router(name="admin")
@@ -1630,11 +1631,8 @@ async def receive_admin_coin_pack_amount(message: Message, state: FSMContext) ->
     if await _cancel_admin_flow_if_requested(message, state):
         return
     raw_value = (message.text or "").strip()
-    if not raw_value.isascii() or not raw_value.isdecimal():
-        await message.answer(f"Введите целое число от 1 до {MAX_COIN_PACK_AMOUNT}.")
-        return
-    value = int(raw_value)
-    if not 1 <= value <= MAX_COIN_PACK_AMOUNT:
+    value = parse_bounded_int(raw_value, minimum=1, maximum=MAX_COIN_PACK_AMOUNT)
+    if value is None:
         await message.answer(f"Введите целое число от 1 до {MAX_COIN_PACK_AMOUNT}.")
         return
 
@@ -1670,11 +1668,8 @@ async def receive_admin_star_price(message: Message, state: FSMContext) -> None:
     if await _cancel_admin_flow_if_requested(message, state):
         return
     raw_value = (message.text or "").strip()
-    if not raw_value.isascii() or not raw_value.isdecimal():
-        await message.answer(f"Введите целое число от 1 до {MAX_STAR_PRICE}.")
-        return
-    value = int(raw_value)
-    if not 1 <= value <= MAX_STAR_PRICE:
+    value = parse_bounded_int(raw_value, minimum=1, maximum=MAX_STAR_PRICE)
+    if value is None:
         await message.answer(f"Введите целое число от 1 до {MAX_STAR_PRICE}.")
         return
 
