@@ -2,6 +2,7 @@ import os
 from datetime import datetime, timezone
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from aiogram.types import User as TelegramUser
 
@@ -58,8 +59,31 @@ async def get_or_create_user(
         full_name=telegram_user.full_name,
         referrer_id=referrer.id if referrer else None,
     )
-    session.add(user)
-    await session.flush()
+    try:
+        # A concurrent /start can pass the initial SELECT before the other
+        # request commits its new user. Keep the unique-key race inside a
+        # savepoint so we can recover without aborting the caller's session.
+        async with session.begin_nested():
+            session.add(user)
+            await session.flush()
+    except IntegrityError:
+        existing = await session.scalar(
+            select(User).where(User.telegram_id == telegram_user.id)
+        )
+        if existing is None:
+            raise
+        changed = False
+        if existing.username != telegram_user.username:
+            existing.username = telegram_user.username
+            changed = True
+        if existing.full_name != telegram_user.full_name:
+            existing.full_name = telegram_user.full_name
+            changed = True
+        if changed:
+            await session.flush()
+        # The competing request already owns welcome/referral bonuses.
+        # Never grant them a second time from this losing registration path.
+        return existing
 
     from app.services.economy import change_balance
 

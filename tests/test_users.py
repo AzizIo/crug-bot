@@ -1,6 +1,7 @@
 import pytest
 from aiogram.types import User as TelegramUser
 from unittest.mock import AsyncMock
+from sqlalchemy.exc import IntegrityError
 
 from app.handlers.start import _parse_referrer_id
 from app.models.user import User
@@ -26,10 +27,20 @@ def test_referrer_start_parameter_is_bounded(parameter, expected):
 
 
 class RegistrationSession:
+    class Savepoint:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
     def __init__(self, referrer: User | None = None):
         self.referrer = referrer
         self.items = []
         self.scalar_calls = 0
+
+    def begin_nested(self):
+        return self.Savepoint()
 
     async def scalar(self, _statement):
         self.scalar_calls += 1
@@ -163,3 +174,70 @@ async def test_start_notifies_inviter_when_new_referral_registers(monkeypatch):
     assert "110 CC" in bot.send_message.await_args.args[1]
     assert "25 CC" in bot.send_message.await_args.args[1]
     message.answer.assert_awaited_once()
+
+
+
+@pytest.mark.asyncio
+async def test_concurrent_start_recovers_existing_user_without_duplicate_bonuses(monkeypatch):
+    existing = User(
+        id=2,
+        telegram_id=20,
+        username="new_name",
+        full_name="Updated Name",
+        balance=5,
+    )
+
+    class RaceSession:
+        scalar_calls = 0
+        added = None
+        savepoint_rolled_back = False
+
+        class Savepoint:
+            def __init__(self, session):
+                self.session = session
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, _exc, _tb):
+                self.session.savepoint_rolled_back = exc_type is not None
+                return False
+
+        def begin_nested(self):
+            return self.Savepoint(self)
+
+        async def scalar(self, _statement):
+            self.scalar_calls += 1
+            return None if self.scalar_calls == 1 else existing
+
+        def add(self, user):
+            self.added = user
+
+        async def flush(self):
+            raise IntegrityError(
+                "INSERT INTO users",
+                {},
+                RuntimeError("duplicate telegram_id from concurrent /start"),
+            )
+
+    session = RaceSession()
+    unexpected_bonus = AsyncMock(
+        side_effect=AssertionError("Concurrent registration must not duplicate bonuses")
+    )
+    monkeypatch.setattr("app.services.economy.change_balance", unexpected_bonus)
+
+    telegram_user = TelegramUser(
+        id=20,
+        is_bot=False,
+        first_name="Updated",
+        last_name="Name",
+        username="new_name",
+    )
+    user = await get_or_create_user(session, telegram_user)
+
+    assert user is existing
+    assert user.username == "new_name"
+    assert user.full_name == "Updated Name"
+    assert session.savepoint_rolled_back is True
+    assert session.scalar_calls == 2
+    unexpected_bonus.assert_not_awaited()
