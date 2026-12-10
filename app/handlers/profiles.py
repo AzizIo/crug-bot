@@ -18,6 +18,7 @@ from app.services.marketplace import (
     author_activity_stats,
     claim_next_creator_profile,
     get_or_create_profile,
+    is_public_author,
     purchase_contact,
     profile_is_public,
     submit_profile_for_moderation,
@@ -608,7 +609,7 @@ async def buy_contact(callback: types.CallbackQuery):
     async with AsyncSessionLocal() as session:
         buyer = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         target = await session.scalar(select(User).where(User.id == author_id))
-        if not target or getattr(target, "is_anonymous", False) or _is_admin_user(target.telegram_id):
+        if not is_public_author(target):
             await callback.answer("Автор скрыл Telegram-контакт", show_alert=True)
             return
         try:
