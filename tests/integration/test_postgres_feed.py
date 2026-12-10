@@ -2032,7 +2032,7 @@ async def test_reactivation_honors_user_opt_out(
         now=now + timedelta(minutes=30),
     )
     assert second["delivered"] == 0
-    assert len(bot.sent) == 2
+    assert len(bot.sent) == 1
 
     # A fresh visit restarts the inactivity clock for the opted-in recipient.
     async with pg_db.sessions.begin() as session:
