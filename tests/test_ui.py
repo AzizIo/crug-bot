@@ -1310,7 +1310,7 @@ def test_semantic_button_styles_and_premium_emoji_fallback():
     premium_buttons = [button for row in premium.inline_keyboard for button in row]
     assert premium_buttons[0].style == ButtonStyle.SUCCESS
     assert premium_buttons[0].icon_custom_emoji_id == EMOJI_IDS["🎁"]
-    assert premium_buttons[1].style == ButtonStyle.PRIMARY
+    assert premium_buttons[1].style == ButtonStyle.SUCCESS
     assert premium_buttons[2].style == ButtonStyle.PRIMARY
     assert premium_buttons[3].style == ButtonStyle.DANGER
     assert premium_buttons[4].style is None
@@ -1330,7 +1330,7 @@ def test_insufficient_feed_balance_message_is_actionable():
 
     text = _insufficient_balance_text(required=1, available=0)
 
-    assert "⚠️ <b>Не хватает CC для просмотра</b>" in text
+    assert "⚠️ <b>Недостаточно CC для просмотра</b>" in text
     assert "\\n\\n🎬" not in text
     assert "\n\n🎬" in text
     assert "🎬 Этот просмотр стоит <b>1 CC</b>." in text
