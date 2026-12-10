@@ -11,6 +11,7 @@ from app.db import AsyncSessionLocal
 from app.handlers.states import AdminCategory
 from app.models.content_category import ContentCategory
 from app.models.videocircle import VideoCircle
+from app.utils.callbacks import parse_bounded_int
 
 router = Router(name="categories_admin")
 PAGE_SIZE = 10
@@ -20,7 +21,7 @@ def _is_admin(telegram_id: int) -> bool:
     return telegram_id in {
         int(value.strip())
         for value in os.getenv("ADMIN_IDS", "").split(",")
-        if value.strip().isdigit()
+        if value.strip().isascii() and value.strip().isdecimal()
     }
 
 
@@ -111,10 +112,7 @@ def _detail_keyboard(category_id: int) -> types.InlineKeyboardMarkup:
 
 
 def _parse_category_id(value: str) -> int | None:
-    if not value.isascii() or not value.isdecimal():
-        return None
-    category_id = int(value)
-    return category_id if category_id > 0 else None
+    return parse_bounded_int(value, minimum=1)
 
 
 async def _show_category_page(
@@ -238,15 +236,19 @@ async def category_admin_page(callback: types.CallbackQuery) -> None:
         await callback.answer("Нет доступа", show_alert=True)
         return
     parts = (callback.data or "").split(":")
+    offset = (
+        parse_bounded_int(parts[4], minimum=0)
+        if len(parts) == 5
+        else None
+    )
     if (
         len(parts) != 5
         or parts[3] not in {"list", "edit", "order", "toggle", "delete", "stats"}
-        or not parts[4].isascii()
-        or not parts[4].isdecimal()
+        or offset is None
     ):
         await callback.answer("Некорректная страница", show_alert=True)
         return
-    await _show_category_page(callback, parts[3], int(parts[4]))
+    await _show_category_page(callback, parts[3], offset)
 
 
 @router.callback_query(

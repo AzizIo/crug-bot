@@ -278,3 +278,154 @@ async def test_privacy_callbacks_handle_missing_user(monkeypatch, handler):
         show_alert=True,
     )
     callback.message.edit_text.assert_not_awaited()
+
+
+
+def test_bounded_callback_integer_rejects_non_ascii_and_out_of_range_values():
+    from app.utils.callbacks import parse_bounded_int
+
+    assert parse_bounded_int("1", minimum=1) == 1
+    assert parse_bounded_int("0", minimum=0) == 0
+    assert parse_bounded_int("2147483647", minimum=1) == 2_147_483_647
+    for value in ("", "-1", "+1", " 1", "1.0", "١", "９", "2147483648", "9" * 11, None):
+        assert parse_bounded_int(value, minimum=1) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("handler", "data"),
+    [
+        (feed.circle_tags, "circle_tags:not-an-id"),
+        (feed.circle_tags, "circle_tags:1:extra"),
+        (feed.circle_tags, "circle_tags:2147483648"),
+        (feed.complain, "complain:abc:0"),
+        (feed.complain, "complain:1"),
+        (feed.complain, "complain:1:99999999999"),
+        (feed.submit_complaint, "complain_reason:1"),
+        (feed.submit_complaint, "complain_reason:١:spam"),
+        (feed.submit_complaint, "complain_reason:2147483648:spam"),
+        (feed.submit_complaint, "complain_reason:1:unknown"),
+    ],
+)
+async def test_malformed_feed_callbacks_are_rejected_before_database_access(
+    monkeypatch,
+    handler,
+    data,
+):
+    monkeypatch.setattr(
+        feed,
+        "AsyncSessionLocal",
+        lambda: pytest.fail("Malformed callback must not open a database session"),
+    )
+    callback = SimpleNamespace(data=data, answer=AsyncMock())
+
+    await handler(callback)
+
+    callback.answer.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("handler", "data"),
+    [
+        (profiles.show_public_profile, "profile_author:not-an-id"),
+        (profiles.show_public_profile, "profile_author:1:extra"),
+        (profiles.show_public_profile, "profile_author:2147483648"),
+        (profiles.complain_profile, "profile_complain:"),
+        (profiles.complain_profile, "profile_complain:١"),
+        (profiles.complain_profile, "profile_complain:1:extra"),
+        (profiles.buy_contact, "contact_buy:not-an-id"),
+        (profiles.buy_contact, "contact_buy:1:extra"),
+        (profiles.buy_contact, "contact_buy:2147483648"),
+        (profiles.show_my_circle, "profile_my_circle:²"),
+        (profiles.show_my_circle, "profile_my_circle:2147483648"),
+        (profiles.show_my_circle, "profile_my_circle:1:extra"),
+    ],
+)
+async def test_malformed_profile_callbacks_are_rejected_before_database_access(
+    monkeypatch,
+    handler,
+    data,
+):
+    monkeypatch.setattr(
+        profiles,
+        "AsyncSessionLocal",
+        lambda: pytest.fail("Malformed callback must not open a database session"),
+    )
+    callback = SimpleNamespace(data=data, answer=AsyncMock())
+
+    await handler(callback)
+
+    callback.answer.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_public_profile_lookup_does_not_create_missing_profile(monkeypatch):
+    user = SimpleNamespace(
+        id=12,
+        telegram_id=1200,
+        is_anonymous=False,
+        is_blocked=False,
+    )
+
+    class Session:
+        scalar_calls = 0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            self.scalar_calls += 1
+            return user if self.scalar_calls == 1 else None
+
+    session = Session()
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", lambda: session)
+    monkeypatch.setattr(
+        profiles,
+        "get_or_create_profile",
+        AsyncMock(side_effect=AssertionError("Public lookup must not create profiles")),
+    )
+    callback = SimpleNamespace(
+        data="profile_author:12",
+        answer=AsyncMock(),
+    )
+
+    await profiles.show_public_profile(callback)
+
+    assert session.scalar_calls == 2
+    callback.answer.assert_awaited_once_with(
+        "Профиль ещё не одобрен",
+        show_alert=True,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "data",
+    [
+        "feed:open:2147483648",
+        "feed:open:12:extra",
+        "feed:open:²",
+        "feed:next:²:new",
+        "feed:prev:99999999999:new",
+        "feed:next:1:unknown:extra",
+        "feed:unknown",
+    ],
+)
+async def test_malformed_feed_navigation_callbacks_are_rejected_before_render(
+    monkeypatch,
+    data,
+):
+    monkeypatch.setattr(
+        feed,
+        "AsyncSessionLocal",
+        lambda: pytest.fail("Malformed callback must not open a database session"),
+    )
+    callback = SimpleNamespace(data=data, answer=AsyncMock())
+
+    await feed.show_feed(callback, SimpleNamespace())
+
+    callback.answer.assert_awaited_once()

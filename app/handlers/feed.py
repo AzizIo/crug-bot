@@ -25,6 +25,7 @@ from app.services.economy import (
     premium_is_active,
 )
 from app.utils.ui import FEED_BUTTON_TEXT, format_number
+from app.utils.callbacks import parse_bounded_int
 
 router = Router(name="feed")
 FEED_BUTTON_LABELS = {FEED_BUTTON_TEXT, "👀 Смотреть кружки", "Смотреть кружки"}
@@ -300,30 +301,50 @@ async def _random_feed_candidate(session, filters: list) -> VideoCircle | None:
 
 @router.callback_query(F.data.startswith("feed:"))
 async def show_feed(callback: types.CallbackQuery, state: FSMContext):
-    parts = callback.data.split(":")
-    action = parts[1] if len(parts) > 1 else "new"
+    parts = (callback.data or "").split(":")
+    if len(parts) < 2 or parts[0] != "feed":
+        await callback.answer("Некорректное действие", show_alert=True)
+        return
+    action = parts[1]
     if action == "open":
-        circle_id_text = parts[2] if len(parts) > 2 else ""
-        if not circle_id_text.isascii() or not circle_id_text.isdecimal():
+        circle_id = (
+            parse_bounded_int(parts[2], minimum=1)
+            if len(parts) == 3
+            else None
+        )
+        if circle_id is None:
             await callback.answer("Кружок не найден", show_alert=True)
             return
-        await open_feed_circle(callback, state, int(circle_id_text))
+        await open_feed_circle(callback, state, circle_id)
         return
     navigation_action = None
     reset_session = True
     if action in {"next", "prev"}:
-        index = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
-        requested_mode = parts[3] if len(parts) > 3 else "new"
+        index = (
+            parse_bounded_int(parts[2], minimum=0)
+            if len(parts) in {3, 4}
+            else None
+        )
+        if index is None:
+            await callback.answer("Некорректная позиция в ленте", show_alert=True)
+            return
+        requested_mode = parts[3] if len(parts) == 4 else "new"
         mode = requested_mode if _feed_mode_is_valid(requested_mode) else "new"
         navigation_action = action
         reset_session = False
     elif action == "refresh":
-        requested_mode = parts[2] if len(parts) > 2 else "new"
+        if len(parts) not in {2, 3}:
+            await callback.answer("Некорректное действие", show_alert=True)
+            return
+        requested_mode = parts[2] if len(parts) == 3 else "new"
         mode = requested_mode if _feed_mode_is_valid(requested_mode) else "new"
         index = 0
-    else:
+    elif action == "new" and len(parts) == 2:
         mode = "new"
         index = 0
+    else:
+        await callback.answer("Некорректное действие", show_alert=True)
+        return
 
     shown = await _render_feed(
         callback.message,
@@ -932,7 +953,15 @@ async def _refresh_card_keyboard(
 
 @router.callback_query(F.data.startswith("circle_tags:"))
 async def circle_tags(callback: types.CallbackQuery):
-    circle_id = int(callback.data.rsplit(":", 1)[1])
+    parts = (callback.data or "").split(":")
+    circle_id = (
+        parse_bounded_int(parts[1], minimum=1)
+        if len(parts) == 2 and parts[0] == "circle_tags"
+        else None
+    )
+    if circle_id is None:
+        await callback.answer("Некорректный кружок", show_alert=True)
+        return
     async with AsyncSessionLocal() as session:
         circle = await session.scalar(select(VideoCircle).where(VideoCircle.id == circle_id))
     if not circle:
@@ -950,11 +979,16 @@ async def circle_tags(callback: types.CallbackQuery):
 
 @router.callback_query(F.data.startswith("complain:"))
 async def complain(callback: types.CallbackQuery):
-    parts = callback.data.split(":")
-    if len(parts) < 2 or not parts[1].isdigit():
+    parts = (callback.data or "").split(":")
+    circle_id = (
+        parse_bounded_int(parts[1], minimum=1)
+        if len(parts) == 3 and parts[0] == "complain"
+        and parse_bounded_int(parts[2], minimum=0) is not None
+        else None
+    )
+    if circle_id is None:
         await callback.answer("Кружок не найден", show_alert=True)
         return
-    circle_id = int(parts[1])
     await callback.message.answer(
         "Почему вы хотите пожаловаться на этот кружок?",
         reply_markup=_complaint_reason_keyboard(circle_id),
@@ -988,14 +1022,20 @@ async def submit_complaint(callback: types.CallbackQuery):
     from sqlalchemy import func
 
     from app.models.complaint import Complaint
-    _, circle_id_text, reason = callback.data.split(":", 2)
+    parts = (callback.data or "").split(":")
     reasons = {
         "spam": "Спам",
         "content": "Неприемлемый контент",
         "rights": "Нарушение прав",
         "other": "Другое",
     }
-    if not circle_id_text.isdigit() or reason not in reasons:
+    circle_id = (
+        parse_bounded_int(parts[1], minimum=1)
+        if len(parts) == 3 and parts[0] == "complain_reason"
+        else None
+    )
+    reason = parts[2] if len(parts) == 3 else ""
+    if circle_id is None or reason not in reasons:
         await callback.answer("Некорректная жалоба", show_alert=True)
         return
 
@@ -1003,7 +1043,7 @@ async def submit_complaint(callback: types.CallbackQuery):
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         circle = await session.scalar(
             select(VideoCircle).where(
-                VideoCircle.id == int(circle_id_text),
+                VideoCircle.id == circle_id,
                 VideoCircle.status == "approved",
                 VideoCircle.is_moderated.is_(True),
             )
@@ -1015,28 +1055,32 @@ async def submit_complaint(callback: types.CallbackQuery):
             await callback.answer("Нельзя пожаловаться на свой кружок", show_alert=True)
             return
 
-        complaint = await session.scalar(
-            select(Complaint).where(
-                Complaint.user_id == user.id,
-                Complaint.videocircle_id == circle.id,
-            )
-        )
-        if complaint and complaint.status == "open":
-            await callback.answer("Ваша жалоба уже отправлена", show_alert=True)
-            return
-        if complaint:
-            complaint.reason = reasons[reason]
-            complaint.status = "open"
-            complaint.created_at = func.now()
-        else:
-            complaint = Complaint(
+        # Insert/reopen a complaint atomically. Concurrent repeated clicks must
+        # not race the unique (user_id, videocircle_id) constraint.
+        complaint_result = await session.execute(
+            pg_insert(Complaint)
+            .values(
                 user_id=user.id,
                 videocircle_id=circle.id,
                 reason=reasons[reason],
+                status="open",
+                created_at=func.now(),
             )
-            session.add(complaint)
-        await session.flush()
-        complaint_id = complaint.id
+            .on_conflict_do_update(
+                constraint="uq_complaints_user_circle",
+                set_={
+                    "reason": reasons[reason],
+                    "status": "open",
+                    "created_at": func.now(),
+                },
+                where=Complaint.status != "open",
+            )
+            .returning(Complaint.id)
+        )
+        complaint_id = complaint_result.scalar_one_or_none()
+        if complaint_id is None:
+            await callback.answer("Ваша жалоба уже отправлена", show_alert=True)
+            return
         circle_title = circle.title or f"Кружок #{circle.id}"
         reporter_name = user.full_name or f"User {user.id}"
         await session.commit()
@@ -1044,7 +1088,7 @@ async def submit_complaint(callback: types.CallbackQuery):
     await notify_admins(
         callback.bot,
         "<b>⚠️ Новая жалоба на кружок</b>\n"
-        f"Жалоба #{complaint_id} · кружок #{circle_id_text}\n"
+        f"Жалоба #{complaint_id} · кружок #{circle_id}\n"
         f"Название: <b>{escape(circle_title)}</b>\n"
         f"Отправитель: {escape(reporter_name)}\n"
         f"Причина: {escape(reasons[reason])}",

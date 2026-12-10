@@ -12,6 +12,7 @@ from app.models.videocircle import VideoCircle
 from app.services.admin_notifications import notify_admins
 from app.services.marketplace import get_or_create_profile
 from app.utils.ui import back_menu
+from app.utils.callbacks import parse_bounded_int
 
 router = Router(name="publish")
 
@@ -158,10 +159,10 @@ async def change_category_page(callback: types.CallbackQuery, state: FSMContext)
         await callback.answer("Сначала начните публикацию заново", show_alert=True)
         return
     offset_text = (callback.data or "").rsplit(":", 1)[-1]
-    if not offset_text.isascii() or not offset_text.isdecimal():
+    offset = parse_bounded_int(offset_text, minimum=0)
+    if offset is None:
         await callback.answer("Некорректная страница", show_alert=True)
         return
-    offset = int(offset_text)
     async with AsyncSessionLocal() as session:
         categories = list((await session.scalars(
             select(ContentCategory)
@@ -213,8 +214,7 @@ async def select_category(callback: types.CallbackQuery, state: FSMContext) -> N
             return
         category_id = None
         await state.update_data(publish_category_name=None)
-    elif category_value.isascii() and category_value.isdecimal() and int(category_value) > 0:
-        category_id = int(category_value)
+    elif (category_id := parse_bounded_int(category_value, minimum=1)) is not None:
         async with AsyncSessionLocal() as session:
             category = await session.scalar(
                 select(ContentCategory).where(

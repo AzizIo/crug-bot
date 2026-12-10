@@ -111,3 +111,32 @@ async def test_owned_bundle_screen_does_not_promise_disabled_creator_payouts(mon
     assert "выплаты авторам за наборы сейчас отключены" in text
     assert "Ваша доля с каждой продажи" not in text
     assert "не зачисляются на ваш баланс" in text
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("1", 1),
+        ("2147483647", 2_147_483_647),
+        ("0", None),
+        ("2147483648", None),
+        ("²", None),
+        ("1" * 11, None),
+    ],
+)
+def test_bundle_database_ids_are_bounded(value, expected):
+    assert bundles._id(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("0", 0),
+        ("2147483647", 2_147_483_647),
+        ("2147483648", None),
+        ("²", None),
+        ("1" * 11, None),
+    ],
+)
+def test_bundle_offsets_are_bounded(value, expected):
+    assert bundles._offset(value) == expected
