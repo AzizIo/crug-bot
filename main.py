@@ -20,6 +20,9 @@ from app.middleware import (
     RequiredSponsorsMiddleware,
 )
 from app.services.reactivation import run_reactivation_scheduler
+from app.services.economy import expire_due_coin_check_credits
+from app.db import AsyncSessionLocal
+import logging
 
 
 def setup_routers():
@@ -45,18 +48,46 @@ def setup_routers():
     dp.callback_query.outer_middleware(RequiredSponsorsMiddleware())
 
 
+logger = logging.getLogger(__name__)
+
+
+async def run_coin_check_expiration_scheduler():
+    """Expire promotional check credits once per minute; balance operations also enforce expiry."""
+    while True:
+        try:
+            async with AsyncSessionLocal() as session:
+                expired = await expire_due_coin_check_credits(session)
+                await session.commit()
+                if expired:
+                    logger.info("Expired %s unused promotional Circle Coin", expired)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Coin-check expiration scheduler failed")
+        await asyncio.sleep(60)
+
+
 async def main():
     setup_routers()
     reactivation_task = asyncio.create_task(
         run_reactivation_scheduler(bot),
         name="circle-nova-reactivation",
     )
+    coin_expiration_task = asyncio.create_task(
+        run_coin_check_expiration_scheduler(),
+        name="circle-nova-coin-check-expiration",
+    )
     try:
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
         reactivation_task.cancel()
+        coin_expiration_task.cancel()
         try:
             await reactivation_task
+        except asyncio.CancelledError:
+            pass
+        try:
+            await coin_expiration_task
         except asyncio.CancelledError:
             pass
 
