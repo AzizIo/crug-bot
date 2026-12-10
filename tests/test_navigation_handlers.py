@@ -337,6 +337,9 @@ async def test_malformed_feed_callbacks_are_rejected_before_database_access(
         (profiles.buy_contact, "contact_buy:not-an-id"),
         (profiles.buy_contact, "contact_buy:1:extra"),
         (profiles.buy_contact, "contact_buy:2147483648"),
+        (profiles.show_my_circle, "profile_my_circle:²"),
+        (profiles.show_my_circle, "profile_my_circle:2147483648"),
+        (profiles.show_my_circle, "profile_my_circle:1:extra"),
     ],
 )
 async def test_malformed_profile_callbacks_are_rejected_before_database_access(
@@ -397,3 +400,32 @@ async def test_public_profile_lookup_does_not_create_missing_profile(monkeypatch
         "Профиль ещё не одобрен",
         show_alert=True,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "data",
+    [
+        "feed:open:2147483648",
+        "feed:open:12:extra",
+        "feed:open:²",
+        "feed:next:²:new",
+        "feed:prev:99999999999:new",
+        "feed:next:1:unknown:extra",
+        "feed:unknown",
+    ],
+)
+async def test_malformed_feed_navigation_callbacks_are_rejected_before_render(
+    monkeypatch,
+    data,
+):
+    monkeypatch.setattr(
+        feed,
+        "AsyncSessionLocal",
+        lambda: pytest.fail("Malformed callback must not open a database session"),
+    )
+    callback = SimpleNamespace(data=data, answer=AsyncMock())
+
+    await feed.show_feed(callback, SimpleNamespace())
+
+    callback.answer.assert_awaited_once()
