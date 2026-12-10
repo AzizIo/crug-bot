@@ -511,3 +511,31 @@ def test_preview_section_is_wired_into_moderation_group():
         for button in row
     ]
     assert "admin:preview:filters" in callbacks
+
+
+
+@pytest.mark.asyncio
+async def test_preview_approval_returns_the_same_creator_and_referral_rewards(
+    monkeypatch,
+):
+    monkeypatch.setenv("ADMIN_IDS", "42")
+    author = SimpleNamespace(id=5, telegram_id=55, referrer_id=7)
+    circle = _circle()
+    circle.author = author
+    database = PreviewDatabase(circle, author)
+    _install_database(monkeypatch, database)
+    award = AsyncMock(return_value=(6, 77, 3))
+    monkeypatch.setattr(preview, "award_circle_approval_rewards", award)
+
+    result = await preview.apply_preview_action(
+        PreviewSession(database),
+        admin_telegram_id=42,
+        circle_id=17,
+        action="approve",
+    )
+
+    assert result.circle.status == "approved"
+    assert result.creator_reward == 6
+    assert result.inviter_telegram_id == 77
+    assert result.referral_reward == 3
+    award.assert_awaited_once()
