@@ -29,6 +29,7 @@ from app.services.sponsors import (
     check_sponsor_membership,
     sponsor_keyboard,
 )
+from app.utils.telegram_ids import parse_telegram_id_list
 
 
 _PUBLISH_NAVIGATION_LABELS = {
@@ -273,8 +274,7 @@ class RequiredSponsorsMiddleware(BaseMiddleware):
 
     @staticmethod
     def _admin_ids() -> set[int]:
-        raw = os.getenv("ADMIN_IDS", "")
-        return {int(item.strip()) for item in raw.split(",") if item.strip().isdigit()}
+        return parse_telegram_id_list(os.getenv("ADMIN_IDS", ""))
 
     @staticmethod
     def _is_allowed_entry(event: TelegramObject) -> bool:
