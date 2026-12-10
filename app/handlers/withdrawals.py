@@ -11,6 +11,7 @@ from app.handlers.states import CreatorWithdrawalFlow
 from app.models.creator_withdrawal import CreatorWithdrawal
 from app.models.user import User
 from app.services.admin_notifications import notify_admins
+from app.utils.callbacks import parse_bounded_int
 from app.services.withdrawals import (
     complete_withdrawal,
     create_withdrawal_request,
@@ -283,11 +284,12 @@ async def admin_withdrawals_page(callback: types.CallbackQuery) -> None:
     if callback.from_user.id not in _admin_ids():
         await callback.answer("Нет доступа", show_alert=True)
         return
-    page = (callback.data or "").rsplit(":", 1)[-1]
-    if not page.isascii() or not page.isdecimal():
+    page_text = (callback.data or "").rsplit(":", 1)[-1]
+    page = parse_bounded_int(page_text, minimum=0)
+    if page is None:
         await callback.answer("Некорректная страница", show_alert=True)
         return
-    await _show_admin_withdrawal_queue(callback, int(page))
+    await _show_admin_withdrawal_queue(callback, page)
 
 
 @router.callback_query(F.data.startswith("admin:withdrawal:view:"))
@@ -295,11 +297,12 @@ async def admin_withdrawal_view(callback: types.CallbackQuery) -> None:
     if callback.from_user.id not in _admin_ids():
         await callback.answer("Нет доступа", show_alert=True)
         return
-    value = (callback.data or "").rsplit(":", 1)[-1]
-    if not value.isascii() or not value.isdecimal():
+    value_text = (callback.data or "").rsplit(":", 1)[-1]
+    request_id = parse_bounded_int(value_text, minimum=1)
+    if request_id is None:
         await callback.answer("Некорректная заявка", show_alert=True)
         return
-    await _show_admin_withdrawal(callback, int(value))
+    await _show_admin_withdrawal(callback, request_id)
 
 
 @router.callback_query(F.data.startswith("admin:withdrawal:paid-confirm:"))
@@ -307,11 +310,11 @@ async def admin_withdrawal_paid_confirm(callback: types.CallbackQuery) -> None:
     if callback.from_user.id not in _admin_ids():
         await callback.answer("Нет доступа", show_alert=True)
         return
-    value = (callback.data or "").rsplit(":", 1)[-1]
-    if not value.isascii() or not value.isdecimal():
+    value_text = (callback.data or "").rsplit(":", 1)[-1]
+    request_id = parse_bounded_int(value_text, minimum=1)
+    if request_id is None:
         await callback.answer("Некорректная заявка", show_alert=True)
         return
-    request_id = int(value)
     await callback.message.edit_text(
         f"Подтвердите, что заявка #{request_id} уже фактически оплачена. "
         "Эта операция окончательная.",
@@ -328,8 +331,9 @@ async def admin_withdrawal_paid(callback: types.CallbackQuery) -> None:
     if callback.from_user.id not in _admin_ids():
         await callback.answer("Нет доступа", show_alert=True)
         return
-    value = (callback.data or "").rsplit(":", 1)[-1]
-    if not value.isascii() or not value.isdecimal():
+    value_text = (callback.data or "").rsplit(":", 1)[-1]
+    request_id = parse_bounded_int(value_text, minimum=1)
+    if request_id is None:
         await callback.answer("Некорректная заявка", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
@@ -338,7 +342,7 @@ async def admin_withdrawal_paid(callback: types.CallbackQuery) -> None:
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
         try:
-            request = await complete_withdrawal(session, int(value), admin_user)
+            request = await complete_withdrawal(session, request_id, admin_user)
             user = await session.get(User, request.user_id)
             recipient_id = user.telegram_id if user else None
             amount = request.amount_vc
@@ -363,8 +367,9 @@ async def admin_withdrawal_reject(callback: types.CallbackQuery) -> None:
     if callback.from_user.id not in _admin_ids():
         await callback.answer("Нет доступа", show_alert=True)
         return
-    value = (callback.data or "").rsplit(":", 1)[-1]
-    if not value.isascii() or not value.isdecimal():
+    value_text = (callback.data or "").rsplit(":", 1)[-1]
+    request_id = parse_bounded_int(value_text, minimum=1)
+    if request_id is None:
         await callback.answer("Некорректная заявка", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
@@ -373,7 +378,7 @@ async def admin_withdrawal_reject(callback: types.CallbackQuery) -> None:
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
         try:
-            request = await reject_withdrawal(session, int(value), admin_user)
+            request = await reject_withdrawal(session, request_id, admin_user)
             user = await session.get(User, request.user_id)
             recipient_id = user.telegram_id if user else None
             amount = request.amount_vc
