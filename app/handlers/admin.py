@@ -82,7 +82,10 @@ from app.services.star_pricing import (
     set_star_price,
 )
 from app.services.reactivation import get_reactivation_config, send_reactivation_test
-from app.services.moderation import award_circle_approval_rewards
+from app.services.moderation import (
+    award_circle_approval_rewards,
+    lock_author_for_moderation,
+)
 from app.utils.callbacks import parse_bounded_int
 
 logger = logging.getLogger(__name__)
@@ -2285,10 +2288,24 @@ async def _delete_admin_circle(
         await callback.answer("Некорректный кружок", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
-        circle = await session.scalar(
-            select(VideoCircle).where(VideoCircle.id == int(circle_id_text))
+        author_id = await session.scalar(
+            select(VideoCircle.author_id).where(VideoCircle.id == int(circle_id_text))
         )
-        if not circle or circle.status != "approved" or not circle.is_moderated:
+        author = (
+            await lock_author_for_moderation(session, author_id)
+            if author_id is not None
+            else None
+        )
+        if author is None:
+            await callback.answer("Кружок уже удалён или не найден", show_alert=True)
+            return
+        circle = await session.scalar(
+            select(VideoCircle)
+            .where(VideoCircle.id == int(circle_id_text))
+            .with_for_update(of=VideoCircle)
+            .execution_options(populate_existing=True)
+        )
+        if not circle or circle.author_id != author.id or circle.status != "approved" or not circle.is_moderated:
             await callback.answer("Кружок уже удалён или не найден", show_alert=True)
             return
         circle.status = "rejected"
@@ -3065,13 +3082,29 @@ async def _moderate_pending_circle(
         await callback.answer("Некорректный кружок", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
+        author_id = await session.scalar(
+            select(VideoCircle.author_id).where(VideoCircle.id == int(circle_id_text))
+        )
+        author = (
+            await lock_author_for_moderation(session, author_id)
+            if author_id is not None
+            else None
+        )
+        if author is None:
+            await callback.answer("Кружок уже обработан или не найден", show_alert=True)
+            return
         circle = await session.scalar(
             select(VideoCircle)
-            .options(selectinload(VideoCircle.author))
             .where(VideoCircle.id == int(circle_id_text))
             .with_for_update(of=VideoCircle)
+            .execution_options(populate_existing=True)
         )
-        if not circle or circle.status != "pending" or circle.is_moderated:
+        if (
+            not circle
+            or circle.author_id != author.id
+            or circle.status != "pending"
+            or circle.is_moderated
+        ):
             await callback.answer("Кружок уже обработан или не найден", show_alert=True)
             return
         circle.status = "approved" if approve else "rejected"
@@ -3087,7 +3120,7 @@ async def _moderate_pending_circle(
             ) = await award_circle_approval_rewards(
                 session,
                 circle,
-                circle.author,
+                author,
             )
         session.add(AdminActionLog(
             admin_telegram_id=callback.from_user.id,
@@ -3101,7 +3134,6 @@ async def _moderate_pending_circle(
                 .values(status="actioned")
             )
         await session.commit()
-        author = circle.author
         circle_id = circle.id
 
     if inviter_telegram_id and referral_reward:
@@ -3136,13 +3168,29 @@ async def _remove_reported_circle(callback: CallbackQuery, circle_id_text: str) 
         await callback.answer("Некорректный кружок", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
+        author_id = await session.scalar(
+            select(VideoCircle.author_id).where(VideoCircle.id == int(circle_id_text))
+        )
+        author = (
+            await lock_author_for_moderation(session, author_id)
+            if author_id is not None
+            else None
+        )
+        if author is None:
+            await callback.answer("Кружок уже обработан или не найден", show_alert=True)
+            return
         circle = await session.scalar(
             select(VideoCircle)
-            .options(selectinload(VideoCircle.author))
             .where(VideoCircle.id == int(circle_id_text))
             .with_for_update(of=VideoCircle)
+            .execution_options(populate_existing=True)
         )
-        if not circle or circle.status != "approved" or not circle.is_moderated:
+        if (
+            not circle
+            or circle.author_id != author.id
+            or circle.status != "approved"
+            or not circle.is_moderated
+        ):
             await callback.answer("Кружок уже обработан или не найден", show_alert=True)
             return
         circle.status = "rejected"
@@ -3158,7 +3206,6 @@ async def _remove_reported_circle(callback: CallbackQuery, circle_id_text: str) 
             .values(status="actioned")
         )
         await session.commit()
-        author = circle.author
         circle_id = circle.id
 
     await _notify_author(callback, author, "⚠️ Ваш кружок удалён из ленты после проверки жалоб.")

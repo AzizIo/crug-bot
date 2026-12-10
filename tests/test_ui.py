@@ -778,8 +778,15 @@ def test_admin_circle_delete_removes_from_feed_without_dropping_history(monkeypa
     from types import SimpleNamespace
 
     from app.handlers import admin as admin_handlers
+    from app.models import User, VideoCircle
 
-    circle = SimpleNamespace(id=27, status="approved", is_moderated=True)
+    circle = SimpleNamespace(
+        id=27,
+        author_id=9,
+        status="approved",
+        is_moderated=True,
+    )
+    author = SimpleNamespace(id=9, referrer_id=None)
     session_calls = []
 
     class Session:
@@ -789,8 +796,20 @@ def test_admin_circle_delete_removes_from_feed_without_dropping_history(monkeypa
         async def __aexit__(self, *_args):
             return None
 
-        async def scalar(self, _query):
-            return circle
+        async def scalar(self, query):
+            description = query.column_descriptions[0]
+            entity = description.get("entity")
+            name = description.get("name")
+            if entity is VideoCircle and name == "author_id":
+                return circle.author_id
+            if entity is VideoCircle:
+                return circle
+            if entity is User:
+                return author
+            return None
+
+        async def scalars(self, _query):
+            return [author]
 
         async def execute(self, _query):
             session_calls.append("close_reports")

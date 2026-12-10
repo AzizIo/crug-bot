@@ -44,9 +44,19 @@ class FakeState:
 class PreviewDatabase:
     def __init__(self, circle, author=None):
         self.circle = circle
-        self.author = author
+        self.author = author or SimpleNamespace(
+            id=circle.author_id,
+            telegram_id=55,
+            referrer_id=None,
+            balance=0,
+        )
         self.lock = asyncio.Lock()
         self.logs = []
+
+
+class FakeScalarResult(list):
+    def all(self):
+        return list(self)
 
 
 class PreviewSession:
@@ -62,10 +72,14 @@ class PreviewSession:
             self.database.lock.release()
 
     async def scalar(self, statement):
-        entity = statement.column_descriptions[0].get("entity")
+        description = statement.column_descriptions[0]
+        entity = description.get("entity")
+        name = description.get("name")
         if entity is VideoCircle:
-            if statement.column_descriptions[0].get("name") == "id":
+            if name == "id":
                 return self.database.circle.id
+            if name == "author_id":
+                return self.database.circle.author_id
             if statement._for_update_arg is not None:
                 await self.database.lock.acquire()
                 self.locked = True
@@ -85,8 +99,13 @@ class PreviewSession:
             self.database.lock.release()
             self.locked = False
 
-    async def scalars(self, _statement):
-        return SimpleNamespace(all=lambda: [self.database.circle])
+    async def scalars(self, statement):
+        entity = statement.column_descriptions[0].get("entity")
+        rows = [self.database.author] if entity is User else [self.database.circle]
+        return FakeScalarResult(rows)
+
+    async def flush(self):
+        return None
 
 
 def _circle(*, circle_id=17, status="pending", moderated=False, file_id="stored-file"):
@@ -199,7 +218,19 @@ async def test_legacy_moderation_route_locks_publication_and_writes_same_audit_l
         "app.services.users.reward_referrer_for_first_publication",
         AsyncMock(return_value=False),
     )
+    monkeypatch.setattr(
+        admin,
+        "award_circle_approval_rewards",
+        AsyncMock(return_value=(0, None, 0)),
+    )
     circle = _circle()
+
+    author = SimpleNamespace(
+        id=circle.author_id,
+        telegram_id=55,
+        referrer_id=None,
+        balance=0,
+    )
 
     class LegacySession:
         lock_statement = None
@@ -212,8 +243,21 @@ async def test_legacy_moderation_route_locks_publication_and_writes_same_audit_l
             return None
 
         async def scalar(self, statement):
-            self.lock_statement = statement
-            return circle
+            description = statement.column_descriptions[0]
+            entity = description.get("entity")
+            name = description.get("name")
+            if entity is VideoCircle and name == "author_id":
+                return circle.author_id
+            if entity is VideoCircle and statement._for_update_arg is not None:
+                self.lock_statement = statement
+                return circle
+            if entity is User:
+                return author
+            return 0
+
+        async def scalars(self, statement):
+            entity = statement.column_descriptions[0].get("entity")
+            return FakeScalarResult([author] if entity is User else [circle])
 
         def add(self, entry):
             self.logs.append(entry)
@@ -337,6 +381,11 @@ async def test_moderation_action_is_transactional_and_logged(
     reason,
 ):
     monkeypatch.setenv("ADMIN_IDS", "42")
+    monkeypatch.setattr(
+        preview,
+        "award_circle_approval_rewards",
+        AsyncMock(return_value=(0, None, 0)),
+    )
     circle = _circle()
     database = PreviewDatabase(circle)
     session = PreviewSession(database)
@@ -351,7 +400,7 @@ async def test_moderation_action_is_transactional_and_logged(
 
     assert changed_circle.status == expected_status
     assert changed_circle.is_moderated
-    assert author is None
+    assert author.id == 5
     assert len(database.logs) == 1
     log_entry = database.logs[0]
     assert isinstance(log_entry, AdminActionLog)
@@ -435,6 +484,11 @@ async def test_reason_message_handler_saves_reason_and_refreshes_card(monkeypatc
 @pytest.mark.asyncio
 async def test_two_admin_actions_serialize_and_only_one_decision_succeeds(monkeypatch):
     monkeypatch.setenv("ADMIN_IDS", "42,43")
+    monkeypatch.setattr(
+        preview,
+        "award_circle_approval_rewards",
+        AsyncMock(return_value=(0, None, 0)),
+    )
     database = PreviewDatabase(_circle())
 
     async def decide(admin_id, action):

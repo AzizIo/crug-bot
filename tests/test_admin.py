@@ -7,6 +7,7 @@ from app.handlers import admin
 from app.handlers.states import AdminBalanceChange
 from app.models.payment import Payment
 from app.models.user import User
+from app.models.videocircle import VideoCircle
 
 
 class FakeState:
@@ -420,13 +421,23 @@ async def test_approved_circle_awards_author_six_cc_once(monkeypatch):
         async def __aexit__(self, *_args):
             return None
 
-        async def scalar(self, _statement):
-            self.scalar_calls += 1
-            if self.scalar_calls == 1:
+        async def scalar(self, statement):
+            description = statement.column_descriptions[0]
+            entity = description.get("entity")
+            name = description.get("name")
+            if entity is VideoCircle and name == "author_id":
+                return circle.author_id
+            if entity is VideoCircle:
                 return circle
-            if self.scalar_calls == 2:
+            if entity is User:
+                if name == "telegram_id":
+                    return 90099
                 return author
             return None
+
+        async def scalars(self, statement):
+            entity = statement.column_descriptions[0].get("entity")
+            return [author] if entity is User else []
 
         def add(self, _record):
             pass
@@ -501,15 +512,23 @@ async def test_referral_notification_uses_actual_default_reward(monkeypatch):
         async def __aexit__(self, *_args):
             return None
 
-        async def scalar(self, _statement):
-            self.scalar_calls += 1
-            if self.scalar_calls == 1:
+        async def scalar(self, statement):
+            description = statement.column_descriptions[0]
+            entity = description.get("entity")
+            name = description.get("name")
+            if entity is VideoCircle and name == "author_id":
+                return circle.author_id
+            if entity is VideoCircle:
                 return circle
-            if self.scalar_calls == 2:
+            if entity is User:
+                if name == "telegram_id":
+                    return 90099
                 return author
-            if self.scalar_calls == 3:
-                return None
-            return 90099
+            return None
+
+        async def scalars(self, statement):
+            entity = statement.column_descriptions[0].get("entity")
+            return [author] if entity is User else []
 
         def add(self, _record):
             pass

@@ -26,7 +26,10 @@ from app.models.complaint import Complaint
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.models.videocircle_purchase import VideoCirclePurchase
-from app.services.moderation import award_circle_approval_rewards
+from app.services.moderation import (
+    award_circle_approval_rewards,
+    lock_author_for_moderation,
+)
 from app.utils.callbacks import parse_bounded_int
 from app.utils.telegram_ids import parse_telegram_id_list
 
@@ -286,12 +289,25 @@ async def apply_preview_action(
         raise ValueError("Нет доступа")
     if action not in ACTION_STATUS:
         raise ValueError("Неизвестное действие")
+    author_id = await session.scalar(
+        select(VideoCircle.author_id).where(VideoCircle.id == circle_id)
+    )
+    if author_id is None:
+        raise ValueError("Публикация не найдена")
+    author = await lock_author_for_moderation(session, author_id)
+    if author is None:
+        raise ValueError("Автор не найден")
+
+    # Lock author/referrer rows before the circle. Bundle purchases lock the
+    # same user rows first, so either the purchase finishes before moderation
+    # or sees the publication's final moderated status.
     circle = await session.scalar(
         select(VideoCircle)
         .where(VideoCircle.id == circle_id)
         .with_for_update(of=VideoCircle)
+        .execution_options(populate_existing=True)
     )
-    if not circle:
+    if not circle or circle.author_id != author.id:
         raise ValueError("Публикация не найдена")
     expected, new_status, is_moderated = ACTION_STATUS[action]
     allowed_statuses = (expected,) if isinstance(expected, str) else expected
@@ -304,7 +320,6 @@ async def apply_preview_action(
     if action == "resubmit" and not circle.is_moderated:
         raise ValueError("Публикация не проходила модерацию")
 
-    author = await session.scalar(select(User).where(User.id == circle.author_id))
     creator_reward = 0
     inviter_telegram_id = None
     referral_reward = 0
