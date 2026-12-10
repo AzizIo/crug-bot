@@ -466,8 +466,13 @@ async def show_my_circles(callback: types.CallbackQuery):
 
 @router.callback_query(F.data.startswith("profile_my_circle:"))
 async def show_my_circle(callback: types.CallbackQuery):
-    circle_id_text = callback.data.rsplit(":", 1)[1]
-    if not circle_id_text.isdigit():
+    parts = (callback.data or "").split(":")
+    circle_id = (
+        parse_bounded_int(parts[1], minimum=1)
+        if len(parts) == 2 and parts[0] == "profile_my_circle"
+        else None
+    )
+    if circle_id is None:
         await callback.answer("Кружок не найден", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
@@ -479,7 +484,7 @@ async def show_my_circle(callback: types.CallbackQuery):
             return
         circle = await session.scalar(
             select(VideoCircle).where(
-                VideoCircle.id == int(circle_id_text),
+                VideoCircle.id == circle_id,
                 VideoCircle.author_id == user.id,
             )
         )
