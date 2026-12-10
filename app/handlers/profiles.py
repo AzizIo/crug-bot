@@ -14,6 +14,7 @@ from app.models.creator_profile import CreatorProfile
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.services.admin_notifications import notify_admins
+from app.utils.callbacks import parse_bounded_int
 from app.services.marketplace import (
     author_activity_stats,
     claim_next_creator_profile,
@@ -201,13 +202,26 @@ async def show_own_profile_message(message: types.Message):
 
 @router.callback_query(F.data.startswith("profile_author:"))
 async def show_public_profile(callback: types.CallbackQuery):
-    author_id = int(callback.data.rsplit(":", 1)[1])
+    parts = (callback.data or "").split(":")
+    author_id = (
+        parse_bounded_int(parts[1], minimum=1)
+        if len(parts) == 2 and parts[0] == "profile_author"
+        else None
+    )
+    if author_id is None:
+        await callback.answer("Автор не найден", show_alert=True)
+        return
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.id == author_id))
         if not user:
             await callback.answer("Автор не найден", show_alert=True)
             return
-        profile = await get_or_create_profile(session, user)
+        profile = await session.scalar(
+            select(CreatorProfile).where(CreatorProfile.user_id == user.id)
+        )
+        if not profile:
+            await callback.answer("Профиль ещё не одобрен", show_alert=True)
+            return
         if (
             getattr(user, "is_anonymous", False)
             or _is_admin_user(user.telegram_id)
@@ -558,15 +572,31 @@ async def reject_legacy_collection_callbacks(callback: types.CallbackQuery) -> N
 
 @router.callback_query(F.data.startswith("profile_complain:"))
 async def complain_profile(callback: types.CallbackQuery):
-    profile_id = int(callback.data.rsplit(":", 1)[1])
+    parts = (callback.data or "").split(":")
+    profile_id = (
+        parse_bounded_int(parts[1], minimum=1)
+        if len(parts) == 2 and parts[0] == "profile_complain"
+        else None
+    )
+    if profile_id is None:
+        await callback.answer("Анкета не найдена", show_alert=True)
+        return
     async with AsyncSessionLocal() as session:
         complainer = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         if not complainer:
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
-        profile = await session.scalar(select(CreatorProfile).where(CreatorProfile.id == profile_id))
+        profile = await session.scalar(
+            select(CreatorProfile).where(CreatorProfile.id == profile_id)
+        )
+        profile_author = (
+            await session.scalar(select(User).where(User.id == profile.user_id))
+            if profile
+            else None
+        )
         if (
             not profile
+            or not is_public_author(profile_author)
             or profile.user_id == complainer.id
             or profile.moderation_status != "approved"
             or profile.is_hidden
@@ -605,9 +635,20 @@ async def complain_profile(callback: types.CallbackQuery):
 
 @router.callback_query(F.data.startswith("contact_buy:"))
 async def buy_contact(callback: types.CallbackQuery):
-    author_id = int(callback.data.rsplit(":", 1)[1])
+    parts = (callback.data or "").split(":")
+    author_id = (
+        parse_bounded_int(parts[1], minimum=1)
+        if len(parts) == 2 and parts[0] == "contact_buy"
+        else None
+    )
+    if author_id is None:
+        await callback.answer("Автор не найден", show_alert=True)
+        return
     async with AsyncSessionLocal() as session:
         buyer = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        if not buyer:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
         target = await session.scalar(select(User).where(User.id == author_id))
         if not is_public_author(target):
             await callback.answer("Автор скрыл Telegram-контакт", show_alert=True)
