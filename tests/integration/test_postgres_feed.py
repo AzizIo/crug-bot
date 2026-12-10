@@ -1961,14 +1961,14 @@ async def test_admin_advertising_tasks_are_paginated(pg_db, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_reactivation_targets_all_inactive_users_and_cannot_be_opted_out(
+async def test_reactivation_honors_user_opt_out(
     pg_db,
     monkeypatch,
 ):
     from app.services import reactivation
 
     due_id = await pg_db.create_user(disable_ads=True)
-    legacy_disabled_id = await pg_db.create_user(disable_reactivation=True)
+    opted_out_id = await pg_db.create_user(disable_reactivation=True)
     blocked_id = await pg_db.create_user(is_blocked=True)
     active_id = await pg_db.create_user()
 
@@ -1976,7 +1976,7 @@ async def test_reactivation_targets_all_inactive_users_and_cannot_be_opted_out(
     # explicitly aged recipients can enter the notification batch.
     now = datetime.now(timezone.utc) - timedelta(hours=10)
     async with pg_db.sessions.begin() as session:
-        for user_id in (due_id, legacy_disabled_id, blocked_id):
+        for user_id in (due_id, opted_out_id, blocked_id):
             user = await session.get(User, user_id)
             user.last_activity_at = now - timedelta(hours=8)
         active = await session.get(User, active_id)
@@ -1984,9 +1984,9 @@ async def test_reactivation_targets_all_inactive_users_and_cannot_be_opted_out(
 
     async with pg_db.sessions() as session:
         due_user = await session.get(User, due_id)
-        legacy_disabled_user = await session.get(User, legacy_disabled_id)
+        opted_out_user = await session.get(User, opted_out_id)
         due_telegram_id = due_user.telegram_id
-        legacy_disabled_telegram_id = legacy_disabled_user.telegram_id
+        opted_out_telegram_id = opted_out_user.telegram_id
 
     monkeypatch.setattr(reactivation, "AsyncSessionLocal", pg_db.sessions)
     monkeypatch.setenv("REACTIVATION_ENABLED", "true")
@@ -2002,11 +2002,9 @@ async def test_reactivation_targets_all_inactive_users_and_cannot_be_opted_out(
 
     bot = Bot()
     first = await reactivation.send_due_reactivation_notifications(bot, now=now)
-    assert first == {"claimed": 2, "delivered": 2, "blocked": 0, "failed": 0}
-    assert {item[0] for item in bot.sent} == {
-        due_telegram_id,
-        legacy_disabled_telegram_id,
-    }
+    assert first == {"claimed": 1, "delivered": 1, "blocked": 0, "failed": 0}
+    assert {item[0] for item in bot.sent} == {due_telegram_id}
+    assert opted_out_telegram_id not in {item[0] for item in bot.sent}
     assert all(item[1] == "Кружки ждут тебя 😘" for item in bot.sent)
     callbacks = [
         button.callback_data
@@ -2014,22 +2012,21 @@ async def test_reactivation_targets_all_inactive_users_and_cannot_be_opted_out(
         for button in row
     ]
     assert "feed:new" in callbacks
-    assert "notifications:reactivation:disable" not in callbacks
+    assert "notifications:reactivation:disable" in callbacks
 
     async with pg_db.sessions() as session:
         due_user = await session.get(User, due_id)
-        legacy_disabled = await session.get(User, legacy_disabled_id)
+        opted_out_user = await session.get(User, opted_out_id)
         blocked = await session.get(User, blocked_id)
         assert due_user.last_reactivation_at == now
         assert due_user.reactivation_claimed_at is None
-        assert legacy_disabled.last_reactivation_at == now
-        assert legacy_disabled.reactivation_claimed_at is None
+        assert opted_out_user.last_reactivation_at is None
+        assert opted_out_user.reactivation_claimed_at is None
         assert blocked.last_reactivation_at is None
         assert due_user.disable_ads is True
-        # The legacy flag is ignored by the scheduler; the migration clears it.
-        assert legacy_disabled.disable_reactivation is True
+        assert opted_out_user.disable_reactivation is True
 
-    # Neither inactive recipient is sent again before the one-hour repeat window.
+    # The opted-in recipient is not sent again before the repeat window; opted-out users stay excluded.
     second = await reactivation.send_due_reactivation_notifications(
         bot,
         now=now + timedelta(minutes=30),
@@ -2037,12 +2034,10 @@ async def test_reactivation_targets_all_inactive_users_and_cannot_be_opted_out(
     assert second["delivered"] == 0
     assert len(bot.sent) == 2
 
-    # Fresh visits restart the inactivity clock for both recipients.
+    # A fresh visit restarts the inactivity clock for the opted-in recipient.
     async with pg_db.sessions.begin() as session:
         due_user = await session.get(User, due_id)
         due_user.last_activity_at = now + timedelta(minutes=30)
-        legacy_disabled = await session.get(User, legacy_disabled_id)
-        legacy_disabled.last_activity_at = now + timedelta(minutes=30)
         active_user = await session.get(User, active_id)
         active_user.last_activity_at = now + timedelta(hours=8, minutes=30)
 
@@ -2055,8 +2050,8 @@ async def test_reactivation_targets_all_inactive_users_and_cannot_be_opted_out(
         bot,
         now=now + timedelta(minutes=90),
     )
-    assert after_new_idle_period["delivered"] == 2
-    assert len(bot.sent) == 4
+    assert after_new_idle_period["delivered"] == 1
+    assert len(bot.sent) == 2
 
 
 @pytest.mark.asyncio
