@@ -439,6 +439,10 @@ async def _render_feed(
             await session.commit()
             return False
 
+        # Keep the scalar ID before rollback: rollback expires ORM instances,
+        # and reading circle.id afterwards can trigger async IO outside greenlet_spawn.
+        selected_circle_id = circle.id
+
         await lock_user_balances(session, (user.id, circle.author_id))
         premium_active = premium_is_active(user)
         has_access = await has_videocircle_access(session, user, circle.id)
@@ -491,7 +495,7 @@ async def _render_feed(
             )
 
         if reuse_circle_id is None or navigation_action is None:
-            sequence.append(circle.id)
+            sequence.append(selected_circle_id)
             cursor = len(sequence) - 1
         if insufficient_balance is None:
             await state.update_data(
