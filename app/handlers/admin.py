@@ -2786,12 +2786,9 @@ async def receive_advertising_task_reward(message: Message, state: FSMContext) -
     if await _cancel_admin_flow_if_requested(message, state):
         return
     raw_reward = (message.text or "").strip()
-    if not raw_reward.isascii() or not raw_reward.isdecimal():
-        await message.answer("Введите целое число от 1 до 1000000.")
-        return
-    reward = int(raw_reward)
-    if not 1 <= reward <= 1_000_000:
-        await message.answer("Награда должна быть от 1 до 1000000 CC.")
+    reward = parse_bounded_int(raw_reward, minimum=1, maximum=1_000_000)
+    if reward is None:
+        await message.answer("Введите целое число от 1 до 1000000 CC.")
         return
     data = await state.get_data()
     async with AsyncSessionLocal() as session:
