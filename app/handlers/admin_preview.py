@@ -772,8 +772,8 @@ async def handle_preview_callback(
         return True
     if len(parts) == 5 and parts[:3] == ["admin", "preview", "list"]:
         filter_key, offset_text = parts[3], parts[4]
-        if parse_bounded_int(offset_text, minimum=0) is None:
-            await callback.answer("Некорректная страница", show_alert=True)
+        if filter_key not in FILTERS or parse_bounded_int(offset_text, minimum=0) is None:
+            await callback.answer("Некорректная страница или фильтр", show_alert=True)
             return True
         await _show_list(callback, state, filter_key, int(offset_text))
         return True
