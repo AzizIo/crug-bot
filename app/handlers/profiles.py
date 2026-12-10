@@ -804,12 +804,12 @@ async def creator_onboarding_nickname(message: types.Message, state: FSMContext)
 @router.message(CreatorOnboarding.price, F.text)
 async def creator_onboarding_price(message: types.Message, state: FSMContext) -> None:
     raw = (message.text or "").strip()
-    if not raw.isascii() or not raw.isdecimal():
-        await message.answer("Цена должна быть целым неотрицательным числом.")
-        return
-    price = int(raw)
-    if price > 2_147_483_647:
-        await message.answer("Максимальная цена — 2147483647 CC.")
+    price = parse_bounded_int(raw, minimum=0)
+    if price is None:
+        if raw and raw.isascii() and raw.isdecimal():
+            await message.answer("Максимальная цена — 2147483647 CC.")
+        else:
+            await message.answer("Цена должна быть целым неотрицательным числом.")
         return
     data = await state.get_data()
     photo_file_id = data.get("creator_photo_file_id")
