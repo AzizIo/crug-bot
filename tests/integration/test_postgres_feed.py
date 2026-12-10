@@ -2302,6 +2302,7 @@ async def test_resubmitting_closed_circle_complaint_reopens_existing_record(
     notify_admins.assert_awaited_once()
 
 
+@pytest.mark.asyncio
 async def test_concurrent_moderation_approval_rewards_are_reported_once(pg_db):
     from app.models.transaction import Transaction
     from app.services.moderation import award_circle_approval_rewards
