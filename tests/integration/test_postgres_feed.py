@@ -2193,3 +2193,58 @@ async def test_concurrent_unique_views_preserve_author_xp_and_level(pg_db):
 
     assert author.xp == 101
     assert author.level == 2
+
+
+@pytest.mark.asyncio
+async def test_concurrent_duplicate_circle_complaints_are_idempotent(pg_db, monkeypatch):
+    from app.handlers import feed as feed_handlers
+    from app.models.complaint import Complaint
+
+    author_id = await pg_db.create_user()
+    reporter_id = await pg_db.create_user()
+    circle_id = await pg_db.create_circle(author_id)
+    async with pg_db.sessions() as session:
+        reporter = await session.get(User, reporter_id)
+        reporter_telegram_id = reporter.telegram_id
+
+    monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", pg_db.sessions)
+    notify_admins = AsyncMock()
+    monkeypatch.setattr(feed_handlers, "notify_admins", notify_admins)
+
+    def callback():
+        return SimpleNamespace(
+            data=f"complain_reason:{circle_id}:spam",
+            from_user=SimpleNamespace(id=reporter_telegram_id),
+            bot=SimpleNamespace(),
+            message=SimpleNamespace(edit_text=AsyncMock()),
+            answer=AsyncMock(),
+        )
+
+    first = callback()
+    second = callback()
+    await asyncio.gather(
+        feed_handlers.submit_complaint(first),
+        feed_handlers.submit_complaint(second),
+    )
+
+    async with pg_db.sessions() as session:
+        complaint_count = await session.scalar(
+            select(func.count()).select_from(Complaint).where(
+                Complaint.user_id == reporter_id,
+                Complaint.videocircle_id == circle_id,
+            )
+        )
+        complaint = await session.scalar(
+            select(Complaint).where(
+                Complaint.user_id == reporter_id,
+                Complaint.videocircle_id == circle_id,
+            )
+        )
+
+    assert complaint_count == 1
+    assert complaint.status == "open"
+    assert notify_admins.await_count == 1
+    assert sorted(
+        callback.answer.await_args.args[0]
+        for callback in (first, second)
+    ) == ["Ваша жалоба уже отправлена", "Жалоба отправлена"]
