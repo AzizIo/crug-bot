@@ -5,6 +5,7 @@ from sqlalchemy import case, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.payment import Payment
+from app.models.coin_check import CoinCheckRedemption
 from app.models.premium import PremiumSubscription
 from app.models.promotion import FirstPurchaseBonusGrant, FirstPurchaseCampaign
 from app.models.transaction import Transaction
@@ -101,6 +102,97 @@ async def lock_user_balances(
     )
 
 
+async def _expire_user_coin_check_credits(
+    session: AsyncSession,
+    user: User,
+    now: datetime,
+) -> int:
+    """Expire only the unspent remainder of this user's promotional check lots."""
+    lots = list((await session.scalars(
+        select(CoinCheckRedemption)
+        .where(
+            CoinCheckRedemption.user_id == user.id,
+            CoinCheckRedemption.expires_at <= now,
+            CoinCheckRedemption.remaining_amount > 0,
+        )
+        .order_by(CoinCheckRedemption.expires_at, CoinCheckRedemption.id)
+        .with_for_update()
+    )).all())
+    available = max(0, user.balance)
+    expired_total = 0
+    for lot in lots:
+        lot_amount = int(lot.remaining_amount)
+        lot.remaining_amount = 0
+        expired = min(lot_amount, max(0, available - expired_total))
+        if expired:
+            session.add(Transaction(
+                user_id=user.id,
+                amount=-expired,
+                type="coin_check_expired",
+                description=f"Сгорание остатка промо-чека #{lot.coin_check_id}",
+                idempotency_key=f"coin-check-expiry:{lot.id}",
+            ))
+            expired_total += expired
+    if expired_total:
+        user.balance -= expired_total
+        await session.flush()
+    return expired_total
+
+
+async def expire_due_coin_check_credits(
+    session: AsyncSession,
+    *,
+    now: datetime | None = None,
+    batch_size: int = 500,
+) -> int:
+    """Expire a bounded batch of due promotional check balances."""
+    now = _utc(now or datetime.now(timezone.utc))
+    user_ids = list((await session.scalars(
+        select(CoinCheckRedemption.user_id)
+        .where(
+            CoinCheckRedemption.expires_at <= now,
+            CoinCheckRedemption.remaining_amount > 0,
+        )
+        .order_by(CoinCheckRedemption.expires_at, CoinCheckRedemption.id)
+        .limit(max(1, min(int(batch_size), 5000)))
+    )).all())
+    expired = 0
+    for user_id in dict.fromkeys(user_ids):
+        user = await session.scalar(
+            select(User).where(User.id == user_id).with_for_update()
+        )
+        if user is not None:
+            expired += await _expire_user_coin_check_credits(session, user, now)
+    return expired
+
+
+async def _consume_active_coin_check_credits(
+    session: AsyncSession,
+    user: User,
+    amount: int,
+    now: datetime,
+) -> None:
+    """Spend expiring check coins before permanent balance credits (earliest expiry first)."""
+    remaining_to_consume = amount
+    lots = await session.scalars(
+        select(CoinCheckRedemption)
+        .where(
+            CoinCheckRedemption.user_id == user.id,
+            CoinCheckRedemption.expires_at > now,
+            CoinCheckRedemption.remaining_amount > 0,
+        )
+        .order_by(CoinCheckRedemption.expires_at, CoinCheckRedemption.id)
+        .with_for_update()
+    )
+    for lot in lots:
+        consumed = min(int(lot.remaining_amount), remaining_to_consume)
+        if consumed:
+            lot.remaining_amount -= consumed
+            remaining_to_consume -= consumed
+        if remaining_to_consume == 0:
+            break
+
+
 async def change_balance(
     session: AsyncSession,
     user: User,
@@ -127,6 +219,12 @@ async def change_balance(
             ):
                 raise ValueError("Ключ идемпотентности уже использован для другой операции")
             return existing
+
+    now = datetime.now(timezone.utc)
+    if amount < 0:
+        await _expire_user_coin_check_credits(session, user, now)
+        if not allow_negative:
+            await _consume_active_coin_check_credits(session, user, -amount, now)
 
     if amount < MIN_BALANCE or amount > MAX_BALANCE:
         raise ValueError("Сумма выходит за пределы хранения Circles Coin")
