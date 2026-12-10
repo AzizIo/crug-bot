@@ -82,6 +82,7 @@ from app.services.star_pricing import (
     set_star_price,
 )
 from app.services.reactivation import get_reactivation_config, send_reactivation_test
+from app.services.moderation import award_circle_approval_rewards
 
 logger = logging.getLogger(__name__)
 router = Router(name="admin")
@@ -3058,33 +3059,18 @@ async def _moderate_pending_circle(
             return
         circle.status = "approved" if approve else "rejected"
         circle.is_moderated = True
+        creator_reward = 0
         inviter_telegram_id = None
-        referral_rewarded = False
-        # Pay a one-time 6 CC reward for this circle's first successful approval.
-        # The idempotency key prevents duplicate credits if the callback is retried.
-        creator_reward = 6 if approve else 0
+        referral_reward = 0
         if approve:
-            if circle.author:
-                await change_balance(
-                    session,
-                    circle.author,
-                    creator_reward,
-                    "circle_approval_reward",
-                    f"Награда за одобрение кружка #{circle.id}",
-                    idempotency_key=f"circle-approval-reward:{circle.id}",
-                )
-
-            from app.services.users import reward_referrer_for_first_publication
-
-            if circle.author and circle.author.referrer_id:
-                inviter_telegram_id = await session.scalar(
-                    select(User.telegram_id).where(
-                        User.id == circle.author.referrer_id
-                    )
-                )
-            referral_rewarded = await reward_referrer_for_first_publication(
+            (
+                creator_reward,
+                inviter_telegram_id,
+                referral_reward,
+            ) = await award_circle_approval_rewards(
                 session,
-                circle.author_id,
+                circle,
+                circle.author,
             )
         session.add(AdminActionLog(
             admin_telegram_id=callback.from_user.id,
@@ -3101,14 +3087,11 @@ async def _moderate_pending_circle(
         author = circle.author
         circle_id = circle.id
 
-    if referral_rewarded and inviter_telegram_id:
-        from app.services.users import configured_reward
-
-        reward = configured_reward("REFERRAL_BONUS_CC", 3)
+    if inviter_telegram_id and referral_reward:
         await _notify_referral_reward(
             callback.bot,
             inviter_telegram_id,
-            reward,
+            referral_reward,
         )
 
     await _notify_author(
