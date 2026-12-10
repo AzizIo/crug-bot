@@ -9,9 +9,16 @@ from app.services import moderation
 class RewardSession:
     def __init__(self, scalar_values):
         self.scalar_values = list(scalar_values)
+        self.author = self.scalar_values[0]
 
     async def scalar(self, _statement):
         return self.scalar_values.pop(0)
+
+    async def scalars(self, _statement):
+        users = [self.author]
+        if self.author.referrer_id is not None:
+            users.append(SimpleNamespace(id=self.author.referrer_id))
+        return users
 
 
 @pytest.mark.asyncio
