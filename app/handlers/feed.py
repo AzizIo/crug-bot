@@ -25,6 +25,7 @@ from app.services.economy import (
     premium_is_active,
 )
 from app.utils.ui import FEED_BUTTON_TEXT, format_number
+from app.utils.callbacks import parse_bounded_int
 
 router = Router(name="feed")
 FEED_BUTTON_LABELS = {FEED_BUTTON_TEXT, "👀 Смотреть кружки", "Смотреть кружки"}
@@ -932,7 +933,15 @@ async def _refresh_card_keyboard(
 
 @router.callback_query(F.data.startswith("circle_tags:"))
 async def circle_tags(callback: types.CallbackQuery):
-    circle_id = int(callback.data.rsplit(":", 1)[1])
+    parts = (callback.data or "").split(":")
+    circle_id = (
+        parse_bounded_int(parts[1], minimum=1)
+        if len(parts) == 2 and parts[0] == "circle_tags"
+        else None
+    )
+    if circle_id is None:
+        await callback.answer("Некорректный кружок", show_alert=True)
+        return
     async with AsyncSessionLocal() as session:
         circle = await session.scalar(select(VideoCircle).where(VideoCircle.id == circle_id))
     if not circle:
@@ -950,11 +959,16 @@ async def circle_tags(callback: types.CallbackQuery):
 
 @router.callback_query(F.data.startswith("complain:"))
 async def complain(callback: types.CallbackQuery):
-    parts = callback.data.split(":")
-    if len(parts) < 2 or not parts[1].isdigit():
+    parts = (callback.data or "").split(":")
+    circle_id = (
+        parse_bounded_int(parts[1], minimum=1)
+        if len(parts) == 3 and parts[0] == "complain"
+        and parse_bounded_int(parts[2], minimum=0) is not None
+        else None
+    )
+    if circle_id is None:
         await callback.answer("Кружок не найден", show_alert=True)
         return
-    circle_id = int(parts[1])
     await callback.message.answer(
         "Почему вы хотите пожаловаться на этот кружок?",
         reply_markup=_complaint_reason_keyboard(circle_id),
@@ -988,14 +1002,20 @@ async def submit_complaint(callback: types.CallbackQuery):
     from sqlalchemy import func
 
     from app.models.complaint import Complaint
-    _, circle_id_text, reason = callback.data.split(":", 2)
+    parts = (callback.data or "").split(":")
     reasons = {
         "spam": "Спам",
         "content": "Неприемлемый контент",
         "rights": "Нарушение прав",
         "other": "Другое",
     }
-    if not circle_id_text.isdigit() or reason not in reasons:
+    circle_id = (
+        parse_bounded_int(parts[1], minimum=1)
+        if len(parts) == 3 and parts[0] == "complain_reason"
+        else None
+    )
+    reason = parts[2] if len(parts) == 3 else ""
+    if circle_id is None or reason not in reasons:
         await callback.answer("Некорректная жалоба", show_alert=True)
         return
 
@@ -1003,7 +1023,7 @@ async def submit_complaint(callback: types.CallbackQuery):
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         circle = await session.scalar(
             select(VideoCircle).where(
-                VideoCircle.id == int(circle_id_text),
+                VideoCircle.id == circle_id,
                 VideoCircle.status == "approved",
                 VideoCircle.is_moderated.is_(True),
             )
@@ -1044,7 +1064,7 @@ async def submit_complaint(callback: types.CallbackQuery):
     await notify_admins(
         callback.bot,
         "<b>⚠️ Новая жалоба на кружок</b>\n"
-        f"Жалоба #{complaint_id} · кружок #{circle_id_text}\n"
+        f"Жалоба #{complaint_id} · кружок #{circle_id}\n"
         f"Название: <b>{escape(circle_title)}</b>\n"
         f"Отправитель: {escape(reporter_name)}\n"
         f"Причина: {escape(reasons[reason])}",
