@@ -1286,3 +1286,78 @@ def test_notification_settings_keep_reactivation_reminders_enabled(monkeypatch):
         callback.startswith("notifications:reactivation:")
         for callback in callbacks
     )
+
+
+def test_semantic_button_styles_and_premium_emoji_fallback():
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+    from app.utils.premium_emoji import EMOJI_IDS, plain_markup, premiumize_markup
+
+    original = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎁 Заработать CC", callback_data="daily")],
+        [InlineKeyboardButton(text="⭐ Купить CC", callback_data="coins")],
+        [InlineKeyboardButton(text="🔗 Пригласить", callback_data="referral")],
+        [InlineKeyboardButton(text="🗑 Удалить", callback_data="admin:delete:10")],
+        [InlineKeyboardButton(text="Фильтр", callback_data="filter:all")],
+        [InlineKeyboardButton(
+            text="Открыть профиль",
+            callback_data="profile",
+            style=ButtonStyle.DANGER,
+        )],
+    ])
+
+    premium, changed = premiumize_markup(original)
+    assert changed is True
+    premium_buttons = [button for row in premium.inline_keyboard for button in row]
+    assert premium_buttons[0].style == ButtonStyle.SUCCESS
+    assert premium_buttons[0].icon_custom_emoji_id == EMOJI_IDS["🎁"]
+    assert premium_buttons[1].style == ButtonStyle.PRIMARY
+    assert premium_buttons[2].style == ButtonStyle.PRIMARY
+    assert premium_buttons[3].style == ButtonStyle.DANGER
+    assert premium_buttons[4].style is None
+    assert premium_buttons[5].style == ButtonStyle.DANGER
+
+    fallback = plain_markup(original)
+    fallback_buttons = [button for row in fallback.inline_keyboard for button in row]
+    assert fallback_buttons[0].text == "🎁 Заработать CC"
+    assert fallback_buttons[0].icon_custom_emoji_id is None
+    assert fallback_buttons[0].style == ButtonStyle.SUCCESS
+    assert fallback_buttons[3].text == "🗑 Удалить"
+    assert fallback_buttons[3].style == ButtonStyle.DANGER
+
+
+def test_insufficient_feed_balance_message_is_actionable():
+    from app.handlers.feed import _insufficient_balance_text
+
+    text = _insufficient_balance_text(required=1, available=0)
+
+    assert "⚠️ <b>Не хватает CC для просмотра</b>" in text
+    assert "🎬 Этот просмотр стоит <b>1 CC</b>." in text
+    assert "💰 На балансе: <b>0 CC</b>." in text
+    assert "🎁 Получи CC в бонусах и заданиях" in text
+    assert "💎 С Premium просмотры доступны без ограничений." in text
+
+
+def test_zero_balance_screen_explains_how_to_get_more_coins():
+    from app.handlers.premium import _balance_text
+
+    text = _balance_text(0, [])
+
+    assert "⚠️ <b>Баланс пуст</b>" in text
+    assert "🎁 Получи ежедневный бонус" in text
+    assert "⭐ Пополни баланс в магазине" in text
+    assert "💎 Premium" in text
+
+
+def test_insufficient_balance_keyboard_has_clear_action_colors():
+    from app.handlers.feed import _insufficient_balance_keyboard
+
+    buttons = {
+        button.callback_data: button
+        for row in _insufficient_balance_keyboard().inline_keyboard
+        for button in row
+    }
+    assert buttons["daily"].style == ButtonStyle.SUCCESS
+    assert buttons["coins"].style == ButtonStyle.PRIMARY
+    assert buttons["referral"].style == ButtonStyle.PRIMARY
+    assert buttons["premium"].style == ButtonStyle.SUCCESS
+    assert buttons["menu"].style == ButtonStyle.PRIMARY
