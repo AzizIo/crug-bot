@@ -16,6 +16,7 @@ from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.models.viewrecord import ViewRecord
 from app.services.admin_notifications import notify_admins
+from app.services.marketplace import is_public_author
 from app.services.economy import (
     charge_feed_view,
     configured_feed_view_cost,
@@ -845,6 +846,15 @@ async def _refresh_card_keyboard(
     rating: int = 0,
 ) -> None:
     data = await state.get_data()
+    async with AsyncSessionLocal() as session:
+        author = await session.scalar(
+            select(User).where(User.id == circle.author_id)
+        )
+    public_author_id = (
+        circle.author_id
+        if not getattr(circle, "is_anonymous", False) and is_public_author(author)
+        else None
+    )
     await callback.message.edit_reply_markup(
         reply_markup=feed_keyboard(
             circle.id,
@@ -853,7 +863,7 @@ async def _refresh_card_keyboard(
             likes=circle.likes,
             dislikes=circle.dislikes,
             rating=rating,
-            author_id=circle.author_id,
+            author_id=public_author_id,
             allow_contact=False,
         )
     )

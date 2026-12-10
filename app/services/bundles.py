@@ -11,7 +11,7 @@ from app.models.creator_profile import CreatorProfile
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.services.economy import MAX_BALANCE, change_balance, lock_user_balances
-from app.services.marketplace import profile_is_public
+from app.services.marketplace import is_public_author, profile_is_public
 
 
 def validate_bundle_price(value: int) -> int:
@@ -288,7 +288,7 @@ async def purchase_author_bundle(
         raise ValueError("Цена набора изменилась. Проверьте стоимость и подтвердите покупку снова.")
     if buyer.id == author.id:
         raise ValueError("Нельзя купить собственный набор")
-    if not bundle.is_active or author.is_blocked:
+    if not bundle.is_active or not is_public_author(author):
         raise ValueError("Набор автора недоступен")
     profile = await session.scalar(
         select(CreatorProfile).where(CreatorProfile.user_id == author.id)
