@@ -1,5 +1,4 @@
 from html import escape
-import os
 import random
 
 from aiogram import F, Router, types
