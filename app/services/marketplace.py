@@ -19,6 +19,25 @@ NICKNAME_RE = re.compile(r"^[^<>@/\n\r]{2,32}$")
 URL_RE = re.compile(r"(?i)(https?://|t\.me/|www\.)")
 
 
+def configured_admin_telegram_ids() -> set[int]:
+    raw = os.getenv("ADMIN_IDS", "")
+    return {
+        int(item.strip())
+        for item in raw.split(",")
+        if item.strip().isascii() and item.strip().isdecimal()
+    }
+
+
+def is_public_author(user: User | None) -> bool:
+    """Whether an author may be discovered or sold to in public surfaces."""
+    return bool(
+        user
+        and not user.is_blocked
+        and not user.is_anonymous
+        and user.telegram_id not in configured_admin_telegram_ids()
+    )
+
+
 def configured_int(name: str, default: int, *, minimum: int = 0, maximum: int = 1_000_000) -> int:
     raw = os.getenv(name)
     if raw is None:
@@ -216,7 +235,7 @@ async def claim_next_creator_profile(
     if not viewer:
         return None, 0, 0
 
-    profile = await session.scalar(
+    profile_query = (
         select(CreatorProfile)
         .join(User, User.id == CreatorProfile.user_id)
         .where(
@@ -230,6 +249,7 @@ async def claim_next_creator_profile(
             ),
             CreatorProfile.is_hidden.is_(False),
             User.is_blocked.is_(False),
+            User.is_anonymous.is_(False),
             ~select(ProfileView.id).where(
                 ProfileView.viewer_id == viewer.id,
                 ProfileView.profile_id == CreatorProfile.id,
@@ -238,6 +258,10 @@ async def claim_next_creator_profile(
         .order_by(CreatorProfile.updated_at.desc(), CreatorProfile.id.asc())
         .limit(1)
     )
+    admin_ids = configured_admin_telegram_ids()
+    if admin_ids:
+        query = query.where(User.telegram_id.not_in(admin_ids))
+    profile = await session.scalar(query)
     if not profile:
         return None, 0, 0
 
