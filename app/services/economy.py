@@ -223,8 +223,6 @@ async def change_balance(
     now = datetime.now(timezone.utc)
     if amount < 0:
         await _expire_user_coin_check_credits(session, user, now)
-        if not allow_negative:
-            await _consume_active_coin_check_credits(session, user, -amount, now)
 
     if amount < MIN_BALANCE or amount > MAX_BALANCE:
         raise ValueError("Сумма выходит за пределы хранения Circles Coin")
@@ -234,6 +232,8 @@ async def change_balance(
         raise ValueError("Недостаточно Circles Coin")
     if new_balance < MIN_BALANCE or new_balance > MAX_BALANCE:
         raise ValueError("Баланс выходит за пределы хранения Circles Coin")
+    if amount < 0 and not allow_negative:
+        await _consume_active_coin_check_credits(session, user, -amount, now)
 
     user.balance = new_balance
     transaction = Transaction(
