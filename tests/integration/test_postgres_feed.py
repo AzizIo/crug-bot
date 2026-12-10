@@ -2092,3 +2092,70 @@ async def test_reactivation_marks_telegram_forbidden_users_as_blocked(
         assert user.is_blocked is False
         assert user.last_reactivation_at == now
         assert user.reactivation_claimed_at is None
+
+
+@pytest.mark.asyncio
+async def test_concurrent_circle_ratings_keep_counters_and_unique_rows(pg_db, monkeypatch):
+    from app.handlers import feed as feed_handlers
+    from app.models.rating import Rating
+
+    monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", pg_db.sessions)
+    author_id = await pg_db.create_user(telegram_id=700000101)
+    first_viewer_id = await pg_db.create_user(telegram_id=700000102)
+    second_viewer_id = await pg_db.create_user(telegram_id=700000103)
+    circle_id = await pg_db.create_circle(author_id)
+
+    async def submit_rating(telegram_id):
+        callback = SimpleNamespace(
+            data=f"rate:like:{circle_id}:0",
+            from_user=SimpleNamespace(id=telegram_id),
+            message=SimpleNamespace(edit_reply_markup=AsyncMock()),
+            answer=AsyncMock(),
+        )
+        state = SimpleNamespace(
+            get_data=AsyncMock(return_value={"feed_index": 0, "feed_mode": "new"})
+        )
+        await feed_handlers.rate(callback, state)
+
+    await asyncio.gather(
+        submit_rating(first_viewer_id),
+        submit_rating(first_viewer_id),
+        submit_rating(second_viewer_id),
+    )
+
+    async with pg_db.sessions() as session:
+        circle = await session.get(VideoCircle, circle_id)
+        rating_count = await session.scalar(
+            select(func.count()).select_from(Rating).where(
+                Rating.videocircle_id == circle_id
+            )
+        )
+    assert circle.likes == 2
+    assert circle.dislikes == 0
+    assert rating_count == 2
+
+
+@pytest.mark.asyncio
+async def test_rate_handler_rejects_malformed_or_unknown_reactions_without_database_access(
+    monkeypatch,
+):
+    from app.handlers import feed as feed_handlers
+
+    class UnexpectedSession:
+        def __call__(self):
+            pytest.fail("Malformed reaction must not access the database")
+
+    monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", UnexpectedSession())
+    for data in (
+        "rate:other:1:0",
+        "rate:like:-1:0",
+        "rate:like:1:٠",
+        "rate:like:999999999999999999999:0",
+        "rate:like:1",
+    ):
+        callback = SimpleNamespace(
+            data=data,
+            answer=AsyncMock(),
+        )
+        await feed_handlers.rate(callback, SimpleNamespace())
+        callback.answer.assert_awaited_once()
