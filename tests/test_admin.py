@@ -82,6 +82,35 @@ def test_parse_balance_amount(value, expected):
     assert admin._parse_balance_amount(value) == expected
 
 
+@pytest.mark.parametrize(
+    ("value", "allow_zero", "expected"),
+    [
+        ("1", False, 1),
+        ("0", False, None),
+        ("0", True, 0),
+        ("00025", True, 25),
+        ("2147483647", False, 2_147_483_647),
+        ("2147483648", False, None),
+        ("99999999999", False, None),
+        ("²", False, None),
+        ("٢", False, None),
+        ("", False, None),
+        (" 1", False, None),
+        ("+1", False, None),
+    ],
+)
+def test_parse_admin_callback_int(value, allow_zero, expected):
+    assert admin._parse_admin_callback_int(value, allow_zero=allow_zero) == expected
+
+
+def test_admin_ids_ignore_malformed_environment_values(monkeypatch):
+    monkeypatch.setenv(
+        "ADMIN_IDS",
+        "42,900000001,²,9223372036854775808,-1,,",
+    )
+    assert admin._admin_ids() == {42, 900000001}
+
+
 @pytest.mark.asyncio
 async def test_admin_balance_change_uses_reasoned_ledger_entry(monkeypatch):
     monkeypatch.setenv("ADMIN_IDS", "42")

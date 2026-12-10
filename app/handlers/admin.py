@@ -90,9 +90,34 @@ CAMPAIGN_RECIPIENT_BATCH_SIZE = 500
 ADMIN_QUEUE_PAGE_SIZE = 25
 
 
+MAX_ADMIN_CALLBACK_INTEGER = 2_147_483_647
+
+def _parse_admin_callback_int(value: str, *, allow_zero: bool = False) -> int | None:
+    """Parse bounded ASCII integer values from admin callback data."""
+    if (
+        not isinstance(value, str)
+        or not value
+        or len(value) > 10
+        or not value.isascii()
+        or not value.isdecimal()
+    ):
+        return None
+    parsed = int(value)
+    minimum = 0 if allow_zero else 1
+    return parsed if minimum <= parsed <= MAX_ADMIN_CALLBACK_INTEGER else None
+
+
 def _admin_ids() -> set[int]:
     raw = os.getenv("ADMIN_IDS", "")
-    return {int(item.strip()) for item in raw.split(",") if item.strip().isdigit()}
+    ids: set[int] = set()
+    for item in raw.split(","):
+        value = item.strip()
+        if not value or len(value) > 19 or not value.isascii() or not value.isdecimal():
+            continue
+        telegram_id = int(value)
+        if 0 < telegram_id <= 9_223_372_036_854_775_807:
+            ids.add(telegram_id)
+    return ids
 
 
 def _admin_keyboard() -> InlineKeyboardMarkup:
@@ -810,7 +835,7 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         return
     if data.startswith("admin:delete_page:"):
         page_offset = data.rsplit(":", 1)[1]
-        if not page_offset.isdigit():
+        if _parse_admin_callback_int(page_offset, allow_zero=True) is None:
             await callback.answer("Некорректная страница", show_alert=True)
             return
         await _show_admin_delete_queue(callback, offset=int(page_offset))
@@ -885,7 +910,7 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
             await callback.answer("Некорректная команда профиля", show_alert=True)
             return
         action, profile_id_text = parts[2], parts[3]
-        if not profile_id_text.isdigit() or action not in {"approve", "reject", "suspend", "pending"}:
+        if _parse_admin_callback_int(profile_id_text) is None or action not in {"approve", "reject", "suspend", "pending"}:
             await callback.answer("Некорректный статус профиля", show_alert=True)
             return
         status = {"approve": "approved", "reject": "rejected", "suspend": "suspended", "pending": "pending"}[action]
@@ -915,7 +940,7 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         return
     if data.startswith("admin:profile_queue:page:"):
         page_text = data.rsplit(":", 1)[1]
-        if not page_text.isascii() or not page_text.isdecimal():
+        if _parse_admin_callback_int(page_text, allow_zero=True) is None:
             await callback.answer("Некорректная страница", show_alert=True)
             return
         await _show_profile_queue(callback, offset=int(page_text))
@@ -925,7 +950,7 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         return
     if data.startswith("admin:advertising_tasks:page:"):
         page_text = data.rsplit(":", 1)[1]
-        if not page_text.isascii() or not page_text.isdecimal():
+        if _parse_admin_callback_int(page_text, allow_zero=True) is None:
             await callback.answer("Некорректная страница", show_alert=True)
             return
         await _show_advertising_tasks(callback, offset=int(page_text))
@@ -955,7 +980,7 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         return
     if data.startswith("admin:profile_complaints:page:"):
         page_text = data.rsplit(":", 1)[1]
-        if not page_text.isascii() or not page_text.isdecimal():
+        if _parse_admin_callback_int(page_text, allow_zero=True) is None:
             await callback.answer("Некорректная страница", show_alert=True)
             return
         await _show_profile_complaints(callback, offset=int(page_text))
@@ -989,7 +1014,7 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         return
     if data.startswith("admin:moderation:page:"):
         page_text = data.rsplit(":", 1)[1]
-        if not page_text.isascii() or not page_text.isdecimal():
+        if _parse_admin_callback_int(page_text, allow_zero=True) is None:
             await callback.answer("Некорректная страница", show_alert=True)
             return
         await _show_pending_queue(callback, offset=int(page_text))
@@ -999,7 +1024,7 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         return
     if data.startswith("admin:complaints:page:"):
         page_text = data.rsplit(":", 1)[1]
-        if not page_text.isascii() or not page_text.isdecimal():
+        if _parse_admin_callback_int(page_text, allow_zero=True) is None:
             await callback.answer("Некорректная страница", show_alert=True)
             return
         await _show_complaint_queue(callback, offset=int(page_text))
@@ -1053,7 +1078,7 @@ async def _show_admin_user_profile(
     *,
     answer_callback: bool = True,
 ) -> None:
-    if not user_id_text.isdigit():
+    if _parse_admin_callback_int(user_id_text) is None:
         await callback.answer("Некорректный пользователь", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
@@ -1144,7 +1169,7 @@ async def _show_admin_user_payments(
     callback: CallbackQuery,
     user_id_text: str,
 ) -> None:
-    if not user_id_text.isdigit():
+    if _parse_admin_callback_int(user_id_text) is None:
         await callback.answer("Некорректный пользователь", show_alert=True)
         return
     user_id = int(user_id_text)
@@ -1185,7 +1210,7 @@ async def _show_admin_refund_confirmation(
     user_id_text: str,
     payment_id_text: str,
 ) -> None:
-    if not user_id_text.isdigit() or not payment_id_text.isdigit():
+    if _parse_admin_callback_int(user_id_text) is None or _parse_admin_callback_int(payment_id_text) is None:
         await callback.answer("Некорректный платёж", show_alert=True)
         return
     user_id = int(user_id_text)
@@ -1277,8 +1302,8 @@ async def _reconcile_admin_payment_refund(
         await callback.answer("Нет доступа", show_alert=True)
         return
     if (
-        not user_id_text.isdigit()
-        or not payment_id_text.isdigit()
+        _parse_admin_callback_int(user_id_text) is None
+        or _parse_admin_callback_int(payment_id_text) is None
         or external_result not in {"confirmed", "not_refunded"}
     ):
         await callback.answer("Некорректная сверка платежа", show_alert=True)
@@ -1359,7 +1384,7 @@ async def _confirm_admin_payment_refund(
     if callback.from_user.id not in _admin_ids():
         await callback.answer("Нет доступа", show_alert=True)
         return
-    if not user_id_text.isdigit() or not payment_id_text.isdigit():
+    if _parse_admin_callback_int(user_id_text) is None or _parse_admin_callback_int(payment_id_text) is None:
         await callback.answer("Некорректный платёж", show_alert=True)
         return
     user_id = int(user_id_text)
@@ -1430,7 +1455,7 @@ async def _begin_admin_balance_change(
     user_id_text: str,
     direction: str,
 ) -> None:
-    if not user_id_text.isdigit() or direction not in {"add", "remove"}:
+    if _parse_admin_callback_int(user_id_text) is None or direction not in {"add", "remove"}:
         await callback.answer("Некорректная операция", show_alert=True)
         return
     user_id = int(user_id_text)
@@ -1492,7 +1517,7 @@ async def _show_admin_balance_audit(callback: CallbackQuery) -> None:
 
 
 async def _toggle_admin_user_block(callback: CallbackQuery, user_id_text: str) -> None:
-    if not user_id_text.isdigit():
+    if _parse_admin_callback_int(user_id_text) is None:
         await callback.answer("Некорректный пользователь", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
@@ -1520,7 +1545,7 @@ async def _show_toggle_block_confirmation(
     callback: CallbackQuery,
     user_id_text: str,
 ) -> None:
-    if not user_id_text.isascii() or not user_id_text.isdecimal():
+    if _parse_admin_callback_int(user_id_text) is None:
         await callback.answer("Некорректный пользователь", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
@@ -2049,7 +2074,7 @@ async def _show_sponsor_remove_confirmation(
     callback: CallbackQuery,
     sponsor_id_text: str,
 ) -> None:
-    if not sponsor_id_text.isascii() or not sponsor_id_text.isdecimal():
+    if _parse_admin_callback_int(sponsor_id_text) is None:
         await callback.answer("Некорректный канал", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
@@ -2138,7 +2163,7 @@ async def _remove_sponsor_channel(
     callback: CallbackQuery,
     sponsor_id_text: str,
 ) -> None:
-    if not sponsor_id_text.isdigit():
+    if _parse_admin_callback_int(sponsor_id_text) is None:
         await callback.answer("Некорректный канал", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
@@ -2236,7 +2261,7 @@ async def _show_admin_delete_confirmation(
     callback: CallbackQuery,
     circle_id_text: str,
 ) -> None:
-    if not circle_id_text.isdigit():
+    if _parse_admin_callback_int(circle_id_text) is None:
         await callback.answer("Некорректный кружок", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
@@ -2261,7 +2286,7 @@ async def _delete_admin_circle(
     callback: CallbackQuery,
     circle_id_text: str,
 ) -> None:
-    if not circle_id_text.isdigit():
+    if _parse_admin_callback_int(circle_id_text) is None:
         await callback.answer("Некорректный кружок", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
@@ -2393,7 +2418,7 @@ async def _show_profile_queue(
 
 
 async def _show_profile_review(callback: CallbackQuery, profile_id_text: str) -> None:
-    if not profile_id_text.isdigit():
+    if _parse_admin_callback_int(profile_id_text) is None:
         await callback.answer("Некорректная анкета", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
@@ -2656,7 +2681,7 @@ async def _toggle_first_purchase_bonus(callback: CallbackQuery) -> None:
 
 
 async def _toggle_advertising_task(callback: CallbackQuery, task_id_text: str) -> None:
-    if not task_id_text.isdigit():
+    if _parse_admin_callback_int(task_id_text) is None:
         await callback.answer("Некорректное задание", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
@@ -2803,7 +2828,7 @@ async def receive_advertising_task_reward(message: Message, state: FSMContext) -
 
 
 async def _show_profile_complaint(callback: CallbackQuery, complaint_id_text: str) -> None:
-    if not complaint_id_text.isdigit():
+    if _parse_admin_callback_int(complaint_id_text) is None:
         await callback.answer("Некорректная жалоба", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
@@ -2852,7 +2877,7 @@ async def _act_on_profile_complaint(
     *,
     suspend: bool,
 ) -> None:
-    if not complaint_id_text.isdigit():
+    if _parse_admin_callback_int(complaint_id_text) is None:
         await callback.answer("Некорректная жалоба", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
@@ -2944,7 +2969,7 @@ async def _show_complaint_queue(
 
 
 async def _show_pending_circle(callback: CallbackQuery, circle_id_text: str) -> None:
-    if not circle_id_text.isdigit():
+    if _parse_admin_callback_int(circle_id_text) is None:
         await callback.answer("Некорректный кружок", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
@@ -2974,7 +2999,7 @@ async def _show_pending_circle(callback: CallbackQuery, circle_id_text: str) -> 
 
 
 async def _show_reported_circle(callback: CallbackQuery, circle_id_text: str) -> None:
-    if not circle_id_text.isdigit():
+    if _parse_admin_callback_int(circle_id_text) is None:
         await callback.answer("Некорректный кружок", show_alert=True)
         return
     circle_id = int(circle_id_text)
@@ -3044,7 +3069,7 @@ async def _moderate_pending_circle(
     *,
     approve: bool,
 ) -> None:
-    if not circle_id_text.isdigit():
+    if _parse_admin_callback_int(circle_id_text) is None:
         await callback.answer("Некорректный кружок", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
@@ -3115,7 +3140,7 @@ async def _moderate_pending_circle(
 
 
 async def _remove_reported_circle(callback: CallbackQuery, circle_id_text: str) -> None:
-    if not circle_id_text.isdigit():
+    if _parse_admin_callback_int(circle_id_text) is None:
         await callback.answer("Некорректный кружок", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
@@ -3154,7 +3179,7 @@ async def _remove_reported_circle(callback: CallbackQuery, circle_id_text: str) 
 
 
 async def _dismiss_complaints(callback: CallbackQuery, circle_id_text: str) -> None:
-    if not circle_id_text.isdigit():
+    if _parse_admin_callback_int(circle_id_text) is None:
         await callback.answer("Некорректный кружок", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
