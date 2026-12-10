@@ -197,7 +197,7 @@ async def _redeem_coin_check(bot: Bot, telegram_id: int, code: str, state: FSMCo
             await session.rollback()
             return f"🎟 {exc}"
         await session.commit()
-    return f"🎉 Чек активирован! Вам начислено <b>+{amount} CC</b>."
+    return f"🎉 Чек активирован! Вам начислено <b>+{amount} CC</b>.\n⏳ Используйте монеты в течение 2 часов — затем остаток сгорит."
 
 
 @router.callback_query(F.data == "sponsors:check")
