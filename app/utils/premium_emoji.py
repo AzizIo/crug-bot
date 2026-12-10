@@ -4,7 +4,7 @@ from typing import Any
 from aiogram import Bot
 from aiogram.client.default import Default
 from aiogram.client.session.middlewares.manager import NextRequestMiddlewareType
-from aiogram.enums import ParseMode
+from aiogram.enums import ButtonStyle, ParseMode
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import TelegramMethod
 from aiogram.types import InlineKeyboardMarkup, ReplyKeyboardMarkup
@@ -126,12 +126,78 @@ def _buttons(markup: Any) -> list[Any]:
     return []
 
 
+def _infer_button_style(button: Any) -> ButtonStyle | None:
+    if getattr(button, "style", None) is not None:
+        return None
+
+    label = (getattr(button, "text", "") or "").casefold()
+    callback = (getattr(button, "callback_data", None) or "").casefold()
+
+    danger_labels = (
+        "удалить", "отклонить", "отмена", "отменить", "отключить",
+        "заблокировать", "списать", "отозвать", "запретить", "убрать",
+    )
+    success_labels = (
+        "одобрить", "подтвердить", "купить", "пополнить", "заработать",
+        "получить", "начислить", "оплатить", "опубликовать", "создать",
+        "добавить", "сохранить", "отправить", "включить", "выплата выполнена",
+    )
+    primary_labels = (
+        "меню", "назад", "в профиль", "к профилю", "в панель", "к очереди",
+        "к списку", "следующий", "следующая", "предыдущий", "предыдущие",
+        "смотреть", "открыть", "профиль", "баланс", "пригласить", "настройки",
+        "история", "аналитика", "статистика", "управление", "очередь",
+        "анкеты", "кружки", "в раздел", "поделиться", "обновить", "страница",
+        "магазин", "категории", "список", "проверить", "показать", "найти",
+    )
+
+    if any(word in label for word in danger_labels):
+        return ButtonStyle.DANGER
+    if any(word in label for word in success_labels):
+        return ButtonStyle.SUCCESS
+
+    danger_actions = (
+        "delete", "remove", "block", "ban", "reject", "decline",
+        "cancel", "disable", "deactivate", "complain", "refund",
+    )
+    success_actions = (
+        "approve", "confirm", "purchase", "buy", "pay", "publish",
+        "send", "save", "create", "add", "activate", "claim", "earn",
+        "enable", "paid",
+    )
+    primary_actions = (
+        "menu", "back", "feed", "profile", "referral", "balance",
+        "settings", "page", "list", "queue", "stats", "preview",
+        "history", "coins", "premium", "category", "group", "audit",
+    )
+
+    if any(action in callback for action in danger_actions):
+        return ButtonStyle.DANGER
+    if any(action in callback for action in success_actions):
+        return ButtonStyle.SUCCESS
+    if any(word in label for word in primary_labels):
+        return ButtonStyle.PRIMARY
+    if any(action in callback for action in primary_actions):
+        return ButtonStyle.PRIMARY
+    return None
+
+
+def _apply_semantic_button_styles(markup: Any) -> bool:
+    changed = False
+    for button in _buttons(markup):
+        style = _infer_button_style(button)
+        if style is not None:
+            button.style = style
+            changed = True
+    return changed
+
+
 def premiumize_markup(markup: Any) -> tuple[Any, bool]:
     if not isinstance(markup, (InlineKeyboardMarkup, ReplyKeyboardMarkup)):
         return markup, False
 
     updated = markup.model_copy(deep=True)
-    changed = False
+    changed = _apply_semantic_button_styles(updated)
     for button in _buttons(updated):
         text = button.text
         first = _EMOJI_PATTERN.search(text)
@@ -164,6 +230,7 @@ def plain_markup(markup: Any) -> Any:
     updated = markup.model_copy(deep=True)
     for button in _buttons(updated):
         button.icon_custom_emoji_id = None
+    _apply_semantic_button_styles(updated)
     return updated
 
 
