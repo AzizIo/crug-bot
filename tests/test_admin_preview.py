@@ -165,13 +165,14 @@ async def test_preview_callbacks_reject_malformed_numeric_fields_without_databas
     for data in (
         "admin:preview:list:all:²",
         "admin:preview:list:all:2147483648",
+        "admin:preview:list:unknown-filter:0",
         "admin:preview:item:all:²:0",
         "admin:preview:author:99999999999:all:0:0",
     ):
         callback = _callback(data)
         assert await preview.handle_preview_callback(callback, FakeState())
         callback.answer.assert_awaited_once_with(
-            "Некорректная страница" if ":list:" in data else (
+            "Некорректная страница или фильтр" if ":list:" in data else (
                 "Некорректный автор" if ":author:" in data else "Некорректная публикация"
             ),
             show_alert=True,
