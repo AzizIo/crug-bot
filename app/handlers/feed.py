@@ -90,12 +90,42 @@ def _feed_mode_is_valid(mode: str) -> bool:
 
 def _insufficient_balance_keyboard() -> types.InlineKeyboardMarkup:
     return types.InlineKeyboardMarkup(inline_keyboard=[
-        [types.InlineKeyboardButton(text="🎁 Заработать CC", callback_data="daily")],
-        [types.InlineKeyboardButton(text="⭐ Купить CC", callback_data="coins")],
-        [types.InlineKeyboardButton(text="🔗 Пригласить", callback_data="referral")],
-        [types.InlineKeyboardButton(text="💎 Premium · безлимит", callback_data="premium")],
-        [types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")],
+        [types.InlineKeyboardButton(
+            text="🎁 Заработать CC",
+            callback_data="daily",
+            style=ButtonStyle.SUCCESS,
+        )],
+        [types.InlineKeyboardButton(
+            text="⭐ Купить CC",
+            callback_data="coins",
+            style=ButtonStyle.PRIMARY,
+        )],
+        [types.InlineKeyboardButton(
+            text="🔗 Пригласить",
+            callback_data="referral",
+            style=ButtonStyle.PRIMARY,
+        )],
+        [types.InlineKeyboardButton(
+            text="💎 Premium · безлимит",
+            callback_data="premium",
+            style=ButtonStyle.SUCCESS,
+        )],
+        [types.InlineKeyboardButton(
+            text="🏠 Меню",
+            callback_data="menu",
+            style=ButtonStyle.PRIMARY,
+        )],
     ])
+
+
+def _insufficient_balance_text(required: int, available: int) -> str:
+    return (
+        "⚠️ <b>Не хватает CC для просмотра</b>\\n\\n"
+        f"🎬 Этот просмотр стоит <b>{format_number(required)} CC</b>.\\n"
+        f"💰 На балансе: <b>{format_number(available)} CC</b>.\\n\\n"
+        "🎁 Получи CC в бонусах и заданиях или пополни баланс в магазине.\\n"
+        "💎 С Premium просмотры доступны без ограничений."
+    )
 
 
 def _feed_browse_keyboard() -> types.InlineKeyboardMarkup:
@@ -477,14 +507,14 @@ async def _render_feed(
         rating = 0
         allow_contact = False
         public_author_id = None
-        insufficient_balance: int | None = None
+        insufficient_balance: tuple[int, int] | None = None
         if not has_access:
             try:
                 charge_amount, _ = await charge_feed_view(session, user, circle.id)
             except ValueError as error:
                 if "Недостаточно" not in str(error):
                     raise
-                insufficient_balance = user.balance
+                insufficient_balance = (configured_feed_view_cost(), user.balance)
 
         if insufficient_balance is not None:
             await session.rollback()
@@ -541,8 +571,9 @@ async def _render_feed(
             delete_current=delete_current,
             preserve_cards=navigation_action is not None,
         )
+        required, available = insufficient_balance
         await message.answer(
-            "Недостаточно CC для просмотра. Заработай монеты в бонусах и заданиях или купи CC.",
+            _insufficient_balance_text(required, available),
             reply_markup=_insufficient_balance_keyboard(),
         )
         return True
@@ -709,7 +740,7 @@ async def open_feed_circle(
             show_alert=True,
         )
         await callback.message.answer(
-            "Недостаточно CC для просмотра. Заработай монеты в бонусах и заданиях или купи CC.",
+            _insufficient_balance_text(required, available),
             reply_markup=_insufficient_balance_keyboard(),
         )
         return
