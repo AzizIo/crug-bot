@@ -21,6 +21,18 @@ async def award_circle_approval_rewards(
     if author is None:
         return 0, None, 0
 
+    # Serialize approvals for one author before inspecting the idempotency
+    # transaction. Otherwise two admins can both observe no reward and the
+    # second call may report a reward that change_balance did not credit.
+    locked_author = await session.scalar(
+        select(User)
+        .where(User.id == author.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked_author is None:
+        return 0, None, 0
+
     creator_key = f"circle-approval-reward:{circle.id}"
     existing_creator_reward = await session.scalar(
         select(Transaction.id).where(Transaction.idempotency_key == creator_key)
@@ -30,17 +42,17 @@ async def award_circle_approval_rewards(
         creator_reward = 6
         await change_balance(
             session,
-            author,
+            locked_author,
             creator_reward,
             "circle_approval_reward",
             f"Награда за одобрение кружка #{circle.id}",
             idempotency_key=creator_key,
         )
 
-    referrer_id = author.referrer_id
+    referrer_id = locked_author.referrer_id
     referral_rewarded = await reward_referrer_for_first_publication(
         session,
-        author.id,
+        locked_author.id,
     )
     if not referral_rewarded or referrer_id is None:
         return creator_reward, None, 0
