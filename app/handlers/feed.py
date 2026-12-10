@@ -26,6 +26,7 @@ from app.services.economy import (
 )
 from app.utils.ui import FEED_BUTTON_TEXT, format_number
 from app.utils.callbacks import parse_bounded_int
+from app.utils.telegram_ids import parse_telegram_id_list
 
 router = Router(name="feed")
 FEED_BUTTON_LABELS = {FEED_BUTTON_TEXT, "👀 Смотреть кружки", "Смотреть кружки"}
@@ -37,13 +38,7 @@ FRESH_POOL_SIZE = 24
 
 
 def _is_admin_telegram_user(telegram_id: int) -> bool:
-    raw = os.getenv("ADMIN_IDS", "")
-    admin_ids = {
-        int(item.strip())
-        for item in raw.split(",")
-        if item.strip().isdigit()
-    }
-    return telegram_id in admin_ids
+    return telegram_id in parse_telegram_id_list(os.getenv("ADMIN_IDS", ""))
 
 
 def feed_keyboard(
