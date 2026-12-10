@@ -120,7 +120,7 @@ def _insufficient_balance_keyboard() -> types.InlineKeyboardMarkup:
 
 def _insufficient_balance_text(required: int, available: int) -> str:
     return (
-        "⚠️ <b>Не хватает CC для просмотра</b>\n\n"
+        "⚠️ <b>Недостаточно CC для просмотра</b>\n\n"
         f"🎬 Этот просмотр стоит <b>{format_number(required)} CC</b>.\n"
         f"💰 На балансе: <b>{format_number(available)} CC</b>.\n\n"
         "🎁 Получи CC в бонусах и заданиях или пополни баланс в магазине.\n"
