@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from sqlalchemy import select
 
 from app.models.coin_check import CoinCheck, CoinCheckRedemption
@@ -28,6 +30,7 @@ async def redeem_coin_check(session, user: User, code: str) -> int:
     if check.activations_used >= check.max_activations:
         raise ValueError("все активации этого чека уже использованы.")
 
+    redeemed_at = datetime.now(timezone.utc)
     await change_balance(
         session,
         user,
@@ -41,6 +44,9 @@ async def redeem_coin_check(session, user: User, code: str) -> int:
         coin_check_id=check.id,
         user_id=user.id,
         amount=check.amount,
+        remaining_amount=check.amount,
+        redeemed_at=redeemed_at,
+        expires_at=redeemed_at + timedelta(hours=2),
     ))
     await session.flush()
     return int(check.amount)
