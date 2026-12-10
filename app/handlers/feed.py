@@ -6,7 +6,7 @@ from aiogram import F, Router, types
 from aiogram.enums import ButtonStyle
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
-from sqlalchemy import exists, func, or_, select, update
+from sqlalchemy import case, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.db import AsyncSessionLocal
@@ -185,12 +185,21 @@ async def _record_unique_view(session, user: User, circle: VideoCircle) -> bool:
     if user.id == circle.author_id:
         return True
 
-    author = await session.scalar(select(User).where(User.id == circle.author_id))
-    if author:
-        # Keep non-monetary XP progression; unique views no longer credit CC.
-        author.xp += 1
-        if author.xp >= author.level * 100:
-            author.level += 1
+    # Apply XP and level progression in one SQL UPDATE. ORM read/modify/write
+    # could lose one of two concurrent unique views by the same author.
+    next_xp = User.xp + 1
+    await session.execute(
+        update(User)
+        .where(User.id == circle.author_id)
+        .values(
+            xp=next_xp,
+            level=case(
+                (next_xp >= User.level * 100, User.level + 1),
+                else_=User.level,
+            ),
+        )
+        .execution_options(synchronize_session=False)
+    )
     return True
 
 
