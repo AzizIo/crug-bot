@@ -72,3 +72,42 @@ async def test_open_purchased_item_requires_original_circle_to_remain_approved(
             "Этот кружок больше недоступен после проверки модерацией.",
             show_alert=True,
         )
+
+
+
+@pytest.mark.asyncio
+async def test_owned_bundle_screen_does_not_promise_disabled_creator_payouts(monkeypatch):
+    from app.handlers import bundles
+
+    user = SimpleNamespace(id=1)
+    bundle = SimpleNamespace(id=5, price=25, is_active=True)
+
+    class Session:
+        scalar_calls = 0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            self.scalar_calls += 1
+            return user if self.scalar_calls == 1 else 0
+
+        async def commit(self):
+            return None
+
+    async def get_bundle(_session, _author_id):
+        return bundle, [SimpleNamespace(id=10)]
+
+    monkeypatch.setattr(bundles, "AsyncSessionLocal", Session)
+    monkeypatch.setattr(bundles, "get_or_create_full_author_bundle", get_bundle)
+    message = SimpleNamespace(answer=AsyncMock())
+
+    await bundles._show_owned_bundle(message, telegram_id=123)
+
+    text = message.answer.await_args.args[0]
+    assert "выплаты авторам за наборы сейчас отключены" in text
+    assert "Ваша доля с каждой продажи" not in text
+    assert "не зачисляются на ваш баланс" in text

@@ -16,7 +16,7 @@ from app.services.bundles import (
     update_author_bundle,
     validate_bundle_price,
 )
-from app.services.marketplace import is_public_author, platform_commission_percent, profile_is_public
+from app.services.marketplace import is_public_author, profile_is_public
 
 router = Router(name="author_bundles")
 PAGE_SIZE = 20
@@ -154,8 +154,8 @@ async def _show_owned_bundle(message: types.Message, telegram_id: int) -> None:
         f"💰 Ваша цена за весь набор: <b>{_price_text(price)}</b>\n"
         f"🛒 Покупок: <b>{purchase_count or 0}</b>\n"
         f"Статус продаж: <b>{'открыты' if active else 'выключены'}</b>\n\n"
-        f"Ваша доля с каждой продажи: <b>{100 - platform_commission_percent()}%</b>. "
-        "Доход зачисляется в отдельную валюту VC для вывода и не попадает в баланс CC.\n"
+        "Продажи доступны покупателям, но выплаты авторам за наборы сейчас отключены. "
+        "Списанные CC не зачисляются на ваш баланс.\n"
         "Отдельный просмотр кружка по-прежнему стоит 1 CC."
     )
     bundle_for_keyboard = AuthorBundle(
