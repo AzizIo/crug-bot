@@ -1331,6 +1331,8 @@ def test_insufficient_feed_balance_message_is_actionable():
     text = _insufficient_balance_text(required=1, available=0)
 
     assert "⚠️ <b>Не хватает CC для просмотра</b>" in text
+    assert "\\n\\n🎬" not in text
+    assert "\n\n🎬" in text
     assert "🎬 Этот просмотр стоит <b>1 CC</b>." in text
     assert "💰 На балансе: <b>0 CC</b>." in text
     assert "🎁 Получи CC в бонусах и заданиях" in text
