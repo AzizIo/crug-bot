@@ -18,7 +18,7 @@ class RewardSession:
 async def test_first_circle_approval_grants_creator_and_referral_rewards_once(monkeypatch):
     author = SimpleNamespace(id=5, referrer_id=7)
     circle = SimpleNamespace(id=88)
-    session = RewardSession([None, 777])
+    session = RewardSession([author, None, 777])
 
     change_balance = AsyncMock()
     reward_referrer = AsyncMock(return_value=True)
@@ -49,7 +49,7 @@ async def test_first_circle_approval_grants_creator_and_referral_rewards_once(mo
 async def test_resubmitted_circle_does_not_repeat_creator_or_referral_rewards(monkeypatch):
     author = SimpleNamespace(id=5, referrer_id=7)
     circle = SimpleNamespace(id=88)
-    session = RewardSession([123])
+    session = RewardSession([author, 123])
 
     change_balance = AsyncMock()
     reward_referrer = AsyncMock(return_value=False)
