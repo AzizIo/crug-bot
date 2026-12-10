@@ -301,30 +301,50 @@ async def _random_feed_candidate(session, filters: list) -> VideoCircle | None:
 
 @router.callback_query(F.data.startswith("feed:"))
 async def show_feed(callback: types.CallbackQuery, state: FSMContext):
-    parts = callback.data.split(":")
-    action = parts[1] if len(parts) > 1 else "new"
+    parts = (callback.data or "").split(":")
+    if len(parts) < 2 or parts[0] != "feed":
+        await callback.answer("Некорректное действие", show_alert=True)
+        return
+    action = parts[1]
     if action == "open":
-        circle_id_text = parts[2] if len(parts) > 2 else ""
-        if not circle_id_text.isascii() or not circle_id_text.isdecimal():
+        circle_id = (
+            parse_bounded_int(parts[2], minimum=1)
+            if len(parts) == 3
+            else None
+        )
+        if circle_id is None:
             await callback.answer("Кружок не найден", show_alert=True)
             return
-        await open_feed_circle(callback, state, int(circle_id_text))
+        await open_feed_circle(callback, state, circle_id)
         return
     navigation_action = None
     reset_session = True
     if action in {"next", "prev"}:
-        index = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
-        requested_mode = parts[3] if len(parts) > 3 else "new"
+        index = (
+            parse_bounded_int(parts[2], minimum=0)
+            if len(parts) in {3, 4}
+            else None
+        )
+        if index is None:
+            await callback.answer("Некорректная позиция в ленте", show_alert=True)
+            return
+        requested_mode = parts[3] if len(parts) == 4 else "new"
         mode = requested_mode if _feed_mode_is_valid(requested_mode) else "new"
         navigation_action = action
         reset_session = False
     elif action == "refresh":
-        requested_mode = parts[2] if len(parts) > 2 else "new"
+        if len(parts) not in {2, 3}:
+            await callback.answer("Некорректное действие", show_alert=True)
+            return
+        requested_mode = parts[2] if len(parts) == 3 else "new"
         mode = requested_mode if _feed_mode_is_valid(requested_mode) else "new"
         index = 0
-    else:
+    elif action == "new" and len(parts) == 2:
         mode = "new"
         index = 0
+    else:
+        await callback.answer("Некорректное действие", show_alert=True)
+        return
 
     shown = await _render_feed(
         callback.message,
