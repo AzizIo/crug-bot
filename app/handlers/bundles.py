@@ -362,7 +362,8 @@ async def show_public_bundles(callback: types.CallbackQuery) -> None:
     parts = (callback.data or "").split(":")
     author_id = _id(parts[2]) if len(parts) in {3, 4} else None
     offset_text = parts[3] if len(parts) == 4 else "0"
-    if author_id is None or not offset_text.isascii() or not offset_text.isdecimal():
+    offset = _offset(offset_text)
+    if author_id is None or offset is None:
         await callback.answer("Автор не найден", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
@@ -564,10 +565,11 @@ async def show_bundle_purchases(callback: types.CallbackQuery) -> None:
 @router.callback_query(F.data.startswith("author_bundle:purchases:page:"))
 async def show_bundle_purchases_page(callback: types.CallbackQuery) -> None:
     page_text = (callback.data or "").rsplit(":", 1)[-1]
-    if not page_text.isascii() or not page_text.isdecimal():
+    offset = _offset(page_text)
+    if offset is None:
         await callback.answer("Некорректная страница", show_alert=True)
         return
-    await _show_bundle_purchases_page(callback, int(page_text), edit=True)
+    await _show_bundle_purchases_page(callback, offset, edit=True)
 
 
 async def _show_bundle_purchases_page(
