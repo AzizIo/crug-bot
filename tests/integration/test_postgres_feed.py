@@ -2248,3 +2248,55 @@ async def test_concurrent_duplicate_circle_complaints_are_idempotent(pg_db, monk
         callback.answer.await_args.args[0]
         for callback in (first, second)
     ) == ["Ваша жалоба уже отправлена", "Жалоба отправлена"]
+
+
+@pytest.mark.asyncio
+async def test_resubmitting_closed_circle_complaint_reopens_existing_record(
+    pg_db,
+    monkeypatch,
+):
+    from app.handlers import feed as feed_handlers
+    from app.models.complaint import Complaint
+
+    author_id = await pg_db.create_user()
+    reporter_id = await pg_db.create_user()
+    circle_id = await pg_db.create_circle(author_id)
+    async with pg_db.sessions() as session:
+        reporter = await session.get(User, reporter_id)
+        reporter_telegram_id = reporter.telegram_id
+    async with pg_db.sessions.begin() as session:
+        old = Complaint(
+            user_id=reporter_id,
+            videocircle_id=circle_id,
+            reason="Спам",
+            status="closed",
+        )
+        session.add(old)
+        await session.flush()
+        old_id = old.id
+
+    monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", pg_db.sessions)
+    notify_admins = AsyncMock()
+    monkeypatch.setattr(feed_handlers, "notify_admins", notify_admins)
+    callback = SimpleNamespace(
+        data=f"complain_reason:{circle_id}:rights",
+        from_user=SimpleNamespace(id=reporter_telegram_id),
+        bot=SimpleNamespace(),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+        answer=AsyncMock(),
+    )
+
+    await feed_handlers.submit_complaint(callback)
+
+    async with pg_db.sessions() as session:
+        complaint = await session.get(Complaint, old_id)
+        count = await session.scalar(
+            select(func.count()).select_from(Complaint).where(
+                Complaint.user_id == reporter_id,
+                Complaint.videocircle_id == circle_id,
+            )
+        )
+    assert count == 1
+    assert complaint.status == "open"
+    assert complaint.reason == "Нарушение прав"
+    notify_admins.assert_awaited_once()
