@@ -220,12 +220,12 @@ async def change_balance(
                 raise ValueError("Ключ идемпотентности уже использован для другой операции")
             return existing
 
+    if amount < MIN_BALANCE or amount > MAX_BALANCE:
+        raise ValueError("Сумма выходит за пределы хранения Circles Coin")
+
     now = datetime.now(timezone.utc)
     if amount < 0:
         await _expire_user_coin_check_credits(session, user, now)
-
-    if amount < MIN_BALANCE or amount > MAX_BALANCE:
-        raise ValueError("Сумма выходит за пределы хранения Circles Coin")
 
     new_balance = user.balance + amount
     if new_balance < 0 and not allow_negative:
