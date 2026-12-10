@@ -16,7 +16,7 @@ from app.services.bundles import (
     update_author_bundle,
     validate_bundle_price,
 )
-from app.services.marketplace import platform_commission_percent, profile_is_public
+from app.services.marketplace import is_public_author, platform_commission_percent, profile_is_public
 
 router = Router(name="author_bundles")
 PAGE_SIZE = 20
@@ -382,8 +382,7 @@ async def show_public_bundles(callback: types.CallbackQuery) -> None:
             )
         )
         if (
-            not author
-            or author.is_blocked
+            not is_public_author(author)
             or not profile
             or profile.is_hidden
             or not profile_is_public(profile)
@@ -461,8 +460,7 @@ async def confirm_bundle_purchase(callback: types.CallbackQuery) -> None:
             select(CreatorProfile).where(CreatorProfile.user_id == bundle.author_id)
         )
         if (
-            not author
-            or author.is_blocked
+            not is_public_author(author)
             or not profile
             or profile.is_hidden
             or not profile_is_public(profile)
