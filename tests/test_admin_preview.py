@@ -154,6 +154,31 @@ async def test_preview_callbacks_reject_non_admin_without_database_access(monkey
 
 
 @pytest.mark.asyncio
+async def test_preview_callbacks_reject_malformed_numeric_fields_without_database_access(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "42,²,9223372036854775808")
+    monkeypatch.setattr(
+        preview,
+        "AsyncSessionLocal",
+        lambda: pytest.fail("Malformed preview callback must not open a session"),
+    )
+
+    for data in (
+        "admin:preview:list:all:²",
+        "admin:preview:list:all:2147483648",
+        "admin:preview:item:all:²:0",
+        "admin:preview:author:99999999999:all:0:0",
+    ):
+        callback = _callback(data)
+        assert await preview.handle_preview_callback(callback, FakeState())
+        callback.answer.assert_awaited_once_with(
+            "Некорректная страница" if ":list:" in data else (
+                "Некорректный автор" if ":author:" in data else "Некорректная публикация"
+            ),
+            show_alert=True,
+        )
+
+
+@pytest.mark.asyncio
 async def test_existing_admin_callback_dispatches_preview_actions(monkeypatch):
     monkeypatch.setenv("ADMIN_IDS", "42")
     dispatch = AsyncMock()
