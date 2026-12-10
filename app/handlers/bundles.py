@@ -17,22 +17,18 @@ from app.services.bundles import (
     validate_bundle_price,
 )
 from app.services.marketplace import is_public_author, profile_is_public
+from app.utils.callbacks import parse_bounded_int
 
 router = Router(name="author_bundles")
 PAGE_SIZE = 20
 
 
 def _id(value: str) -> int | None:
-    if not value.isascii() or not value.isdecimal():
-        return None
-    result = int(value)
-    return result if result > 0 else None
+    return parse_bounded_int(value, minimum=1)
 
 
 def _offset(value: str) -> int | None:
-    if not value.isascii() or not value.isdecimal():
-        return None
-    return int(value)
+    return parse_bounded_int(value, minimum=0)
 
 
 def _price_text(price: int) -> str:
