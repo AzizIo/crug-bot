@@ -383,6 +383,7 @@ async def test_approved_circle_awards_author_six_cc_once(monkeypatch):
 
     class ModerationSession:
         committed = False
+        scalar_calls = 0
 
         async def __aenter__(self):
             return self
@@ -391,7 +392,8 @@ async def test_approved_circle_awards_author_six_cc_once(monkeypatch):
             return None
 
         async def scalar(self, _statement):
-            return circle
+            self.scalar_calls += 1
+            return circle if self.scalar_calls == 1 else None
 
         def add(self, _record):
             pass
@@ -408,9 +410,9 @@ async def test_approved_circle_awards_author_six_cc_once(monkeypatch):
         return SimpleNamespace(id=777)
 
     credit.side_effect = apply_credit
-    monkeypatch.setattr(admin, "change_balance", credit)
+    monkeypatch.setattr("app.services.moderation.change_balance", credit)
     monkeypatch.setattr(
-        "app.services.users.reward_referrer_for_first_publication",
+        "app.services.moderation.reward_referrer_for_first_publication",
         AsyncMock(return_value=False),
     )
     callback = SimpleNamespace(
@@ -468,7 +470,11 @@ async def test_referral_notification_uses_actual_default_reward(monkeypatch):
 
         async def scalar(self, _statement):
             self.scalar_calls += 1
-            return circle if self.scalar_calls == 1 else 90099
+            if self.scalar_calls == 1:
+                return circle
+            if self.scalar_calls == 2:
+                return None
+            return 90099
 
         def add(self, _record):
             pass
@@ -483,9 +489,9 @@ async def test_referral_notification_uses_actual_default_reward(monkeypatch):
         user.balance += amount
         return SimpleNamespace(id=778)
 
-    monkeypatch.setattr(admin, "change_balance", AsyncMock(side_effect=apply_credit))
+    monkeypatch.setattr("app.services.moderation.change_balance", AsyncMock(side_effect=apply_credit))
     monkeypatch.setattr(
-        "app.services.users.reward_referrer_for_first_publication",
+        "app.services.moderation.reward_referrer_for_first_publication",
         AsyncMock(return_value=True),
     )
 

@@ -26,6 +26,7 @@ from app.models.complaint import Complaint
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.models.videocircle_purchase import VideoCirclePurchase
+from app.services.moderation import award_circle_approval_rewards
 
 logger = logging.getLogger(__name__)
 router = Router(name="admin_preview")
@@ -51,6 +52,20 @@ ACTION_STATUS = {
     "resubmit": (("approved", "rejected"), "pending", False),
     "delete": (("pending", "approved", "rejected"), "deleted", True),
 }
+
+
+@dataclass(frozen=True)
+class PreviewActionResult:
+    circle: VideoCircle
+    author: User | None
+    creator_reward: int = 0
+    inviter_telegram_id: int | None = None
+    referral_reward: int = 0
+
+    def __iter__(self):
+        # Keep the existing two-value unpacking contract for callers/tests.
+        yield self.circle
+        yield self.author
 
 
 @dataclass(frozen=True)
@@ -265,7 +280,7 @@ async def apply_preview_action(
     circle_id: int,
     action: str,
     reason: str | None = None,
-) -> tuple[VideoCircle, User | None]:
+) -> PreviewActionResult:
     if not _is_admin(admin_telegram_id):
         raise ValueError("Нет доступа")
     if action not in ACTION_STATUS:
@@ -289,6 +304,15 @@ async def apply_preview_action(
         raise ValueError("Публикация не проходила модерацию")
 
     author = await session.scalar(select(User).where(User.id == circle.author_id))
+    creator_reward = 0
+    inviter_telegram_id = None
+    referral_reward = 0
+    if action == "approve":
+        (
+            creator_reward,
+            inviter_telegram_id,
+            referral_reward,
+        ) = await award_circle_approval_rewards(session, circle, author)
     circle.status = new_status
     circle.is_moderated = is_moderated
     session.add(AdminActionLog(
@@ -307,7 +331,13 @@ async def apply_preview_action(
             .values(status="actioned")
         )
     await session.commit()
-    return circle, author
+    return PreviewActionResult(
+        circle=circle,
+        author=author,
+        creator_reward=creator_reward,
+        inviter_telegram_id=inviter_telegram_id,
+        referral_reward=referral_reward,
+    )
 
 
 async def _load_card(session, circle_id: int) -> PreviewCard | None:
@@ -658,13 +688,14 @@ async def _perform_action(
         return
     try:
         async with AsyncSessionLocal() as session:
-            circle, author = await apply_preview_action(
+            result = await apply_preview_action(
                 session,
                 admin_telegram_id=callback.from_user.id,
                 circle_id=circle_id,
                 action=action,
                 reason=reason,
             )
+            circle, author = result.circle, result.author
     except ValueError as error:
         await callback.answer(str(error), show_alert=True)
         return
@@ -672,7 +703,12 @@ async def _perform_action(
     notification = None
     if author:
         if action == "approve":
-            notification = f"✅ Ваш кружок #{circle.id} одобрен и опубликован."
+            notification = (
+                f"✅ Ваш кружок #{circle.id} одобрен и опубликован! Вам начислено "
+                f"<b>{result.creator_reward} CC</b> на баланс."
+                if result.creator_reward
+                else f"✅ Ваш кружок #{circle.id} одобрен и опубликован."
+            )
         elif action in {"reject", "reject_reason"}:
             notification = f"❌ Ваш кружок #{circle.id} отклонён."
             if reason:
@@ -696,6 +732,18 @@ async def _perform_action(
             await callback.bot.send_message(author.telegram_id, notification)
         except TelegramForbiddenError:
             logger.info("Could not notify author %s about moderation", author.telegram_id)
+    if result.inviter_telegram_id and result.referral_reward:
+        try:
+            await callback.bot.send_message(
+                result.inviter_telegram_id,
+                "🎉 Ваш приглашённый пользователь впервые опубликовал кружок. "
+                f"Вам начислено <b>{result.referral_reward} CC</b>.",
+            )
+        except TelegramForbiddenError:
+            logger.info(
+                "Could not notify referrer %s about approval reward",
+                result.inviter_telegram_id,
+            )
 
 
 async def handle_preview_callback(
@@ -996,13 +1044,14 @@ async def receive_rejection_reason(message: Message, state: FSMContext) -> None:
         return
     try:
         async with AsyncSessionLocal() as session:
-            circle, author = await apply_preview_action(
+            result = await apply_preview_action(
                 session,
                 admin_telegram_id=message.from_user.id,
                 circle_id=circle_id,
                 action="reject_reason",
                 reason=reason,
             )
+            circle, author = result.circle, result.author
     except ValueError as error:
         await state.clear()
         await message.answer(str(error))
