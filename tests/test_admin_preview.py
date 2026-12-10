@@ -521,7 +521,6 @@ async def test_preview_approval_returns_the_same_creator_and_referral_rewards(
     monkeypatch.setenv("ADMIN_IDS", "42")
     author = SimpleNamespace(id=5, telegram_id=55, referrer_id=7)
     circle = _circle()
-    circle.author = author
     database = PreviewDatabase(circle, author)
     _install_database(monkeypatch, database)
     award = AsyncMock(return_value=(6, 77, 3))
