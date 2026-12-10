@@ -82,11 +82,6 @@ def profile_keyboard(
                 text="💸 Вывести старый баланс VC",
                 callback_data="creator:withdrawal:start",
             )])
-        if getattr(profile, "moderation_status", "draft") not in {"pending", "approved"}:
-            rows.append([types.InlineKeyboardButton(
-                text="🌟 Стать автором",
-                callback_data="creator:onboarding",
-            )])
     rows.append([types.InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu")])
     return types.InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -635,7 +630,6 @@ CREATOR_INTRO_TEXT = (
     "Создай анкету, публикуй кружки и собери их в коллекцию. Цена набора — на твой выбор.\n"
     "После одобрения кружок появится в ленте.\n\n"
     "🎁 6 CC за каждый одобренный кружок.\n"
-    "Авторский доход за уникальный просмотр и продажи не начисляется. CC не выводятся.\n"
     "Старый баланс VC можно вывести вручную после проверки через Telegram Stars или TON.\n\n"
     "Доступно только с 18 лет. Материалы с несовершеннолетними, незаконный контент и насилие запрещены. Публикации проходят модерацию."
 )

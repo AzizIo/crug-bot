@@ -333,6 +333,34 @@ async def test_stars_pack_credits_once_and_checks_price():
 
 
 @pytest.mark.asyncio
+async def test_custom_stars_pack_credits_and_refunds_the_snapshotted_amount():
+    user = User(id=1, telegram_id=1, balance=0)
+    session = FakeSession(user)
+
+    payment, created = await apply_stars_pack_payment(
+        session,
+        user,
+        "custom-charge",
+        "custom:75",
+        150,
+        expected_stars=150,
+    )
+
+    assert created is True
+    assert payment.payload == "coins:custom:75"
+    assert user.balance == 75
+
+    assert await refund_payment(
+        session,
+        user,
+        "custom-charge",
+        datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    assert payment.status == "refunded"
+    assert user.balance == 0
+
+
+@pytest.mark.asyncio
 async def test_stars_charge_id_cannot_be_reused_by_another_user():
     first_user = User(id=1, telegram_id=1, balance=0)
     second_user = User(id=2, telegram_id=2, balance=0)

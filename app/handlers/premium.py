@@ -10,20 +10,25 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.db import AsyncSessionLocal
+from app.handlers.states import CustomCoinPurchase
 from app.models.payment import Payment
 from app.models.promotion import FirstPurchaseBonusGrant, FirstPurchaseCampaign
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.services.economy import (
-    STAR_PACKS,
     activate_premium_purchase,
     apply_stars_pack_payment,
     refund_payment,
 )
 from app.services.star_pricing import (
     COIN_PACKS,
+    CUSTOM_COINS_STARS_RATE,
     DEFAULT_STAR_PRICES,
+    LEGACY_COIN_PACKS,
+    MAX_COIN_PACK_AMOUNT,
     MAX_STAR_PRICE,
+    coin_pack_amount_from_token,
+    get_coin_pack_amounts,
     get_star_prices,
 )
 from app.utils.ui import BALANCE_BUTTON_TEXT, format_number, main_menu, premium_button
@@ -36,13 +41,43 @@ def _parse_star_invoice_payload(
     payload: str,
 ) -> tuple[str, str, int | None] | None:
     parts = payload.split(":")
-    if len(parts) not in {2, 3}:
+    if len(parts) not in {2, 3, 4}:
         return None
     category, product = parts[:2]
-    if category == "coins" and product in COIN_PACKS:
+
+    if category == "coins":
+        if len(parts) == 4:
+            price_text, coins_text = parts[2:]
+            if (
+                not price_text.isascii()
+                or not price_text.isdecimal()
+                or not coins_text.isascii()
+                or not coins_text.isdecimal()
+            ):
+                return None
+            quoted_price = int(price_text)
+            coins = int(coins_text)
+            if not 1 <= quoted_price <= MAX_STAR_PRICE:
+                return None
+            if not 1 <= coins <= MAX_COIN_PACK_AMOUNT:
+                return None
+            if product == "custom":
+                if quoted_price != coins * CUSTOM_COINS_STARS_RATE:
+                    return None
+                setting_key = "coins:custom"
+            elif product in COIN_PACKS:
+                setting_key = f"coins:{product}"
+            else:
+                return None
+            return setting_key, f"coins:{product}:{coins}", quoted_price
+
+        if product not in LEGACY_COIN_PACKS and product not in COIN_PACKS:
+            return None
         setting_key = f"coins:{product}"
         canonical_payload = setting_key
     elif category == "premium" and product in {"month", "year"}:
+        if len(parts) == 4:
+            return None
         setting_key = f"premium:{product}"
         canonical_payload = setting_key
     else:
@@ -140,33 +175,39 @@ async def buy_premium(callback: types.CallbackQuery):
 
 def _coins_keyboard(
     prices: dict[str, int] | None = None,
+    coin_pack_amounts: dict[str, int] | None = None,
 ) -> types.InlineKeyboardMarkup:
     prices = prices or DEFAULT_STAR_PRICES
-    small = COIN_PACKS["small"]
-    medium = COIN_PACKS["medium"]
-    large = COIN_PACKS["large"]
+    coin_pack_amounts = coin_pack_amounts or COIN_PACKS
 
     def amount(value: int) -> str:
         return f"{value:,}".replace(",", " ")
 
+    def pack_button(pack_id: str, marker: str = "") -> types.InlineKeyboardButton:
+        coins = coin_pack_amounts[pack_id]
+        stars = prices[f"coins:{pack_id}"]
+        regular_price = coins * CUSTOM_COINS_STARS_RATE
+        discount = (
+            max(0, (regular_price - stars) * 100 // regular_price)
+            if regular_price
+            else 0
+        )
+        saving = f" · выгода {discount}%" if discount else ""
+        label = f"{marker}{amount(coins)} CC · {amount(stars)} ⭐{saving}"
+        return types.InlineKeyboardButton(
+            text=label,
+            callback_data=f"buy_coins:{pack_id}",
+            style=ButtonStyle.PRIMARY if pack_id == "popular" else None,
+        )
+
     return types.InlineKeyboardMarkup(inline_keyboard=[
-        [
-            types.InlineKeyboardButton(
-                text=f"🔥 Популярное: {amount(medium)} CC · {amount(prices['coins:medium'])} ⭐",
-                callback_data="buy_coins:medium",
-                style=ButtonStyle.PRIMARY,
-            )
-        ],
-        [
-            types.InlineKeyboardButton(
-                text=f"{amount(small)} CC · {amount(prices['coins:small'])} ⭐",
-                callback_data="buy_coins:small",
-            ),
-            types.InlineKeyboardButton(
-                text=f"{amount(large)} CC · {amount(prices['coins:large'])} ⭐",
-                callback_data="buy_coins:large",
-            ),
-        ],
+        [pack_button("starter"), pack_button("standard")],
+        [pack_button("popular", "🔥 ")],
+        [pack_button("value", "💎 "), pack_button("mega", "🚀 ")],
+        [types.InlineKeyboardButton(
+            text="✍️ Своя сумма",
+            callback_data="buy_coins:custom",
+        )],
         [types.InlineKeyboardButton(text="💎 Premium · безлимит", callback_data="premium")],
         [types.InlineKeyboardButton(text="◀️ Назад", callback_data="balance")],
     ])
@@ -247,18 +288,24 @@ async def balance_from_callback(callback: types.CallbackQuery):
     await callback.answer()
 
 
-@router.callback_query(F.data == "coins")
-async def coins_menu(callback: types.CallbackQuery):
+async def _show_coins_menu(callback: types.CallbackQuery) -> None:
     async with AsyncSessionLocal() as session:
         prices = await get_star_prices(session)
+        coin_pack_amounts = await get_coin_pack_amounts(session)
     promotion = await _first_coin_purchase_offer(callback.from_user.id)
     await callback.message.edit_text(
         "<b>⭐ МАГАЗИН CC</b>\n"
-        "Выбери пакет · оплата Telegram Stars.\n"
+        "Выбери пакет или введи своё количество. Оплата — Telegram Stars.\n"
+        "Базовый курс: 2 ⭐ = 1 CC. В пакетах побольше есть скидка.\n"
         "1 CC = 1 просмотр. Premium — безлимит.\n\n"
         + (f"{promotion}\n\n" if promotion else ""),
-        reply_markup=_coins_keyboard(prices),
+        reply_markup=_coins_keyboard(prices, coin_pack_amounts),
     )
+
+
+@router.callback_query(F.data == "coins")
+async def coins_menu(callback: types.CallbackQuery):
+    await _show_coins_menu(callback)
     await callback.answer()
 
 
@@ -296,10 +343,11 @@ async def _first_coin_purchase_offer(telegram_id: int) -> str | None:
         )
         if not campaign:
             return None
+        coin_pack_amounts = await get_coin_pack_amounts(session)
 
     pack_bonuses = [
         f"{coins + coins * campaign.percent // 100:,}".replace(",", " ")
-        for coins in COIN_PACKS.values()
+        for coins in coin_pack_amounts.values()
     ]
     return (
         f"🎁 <b>Бонус к первому пополнению: +{campaign.percent}%</b>\n"
@@ -308,21 +356,100 @@ async def _first_coin_purchase_offer(telegram_id: int) -> str | None:
     )
 
 
+@router.callback_query(F.data == "coins:custom:cancel")
+async def cancel_custom_coin_amount(
+    callback: types.CallbackQuery,
+    state: FSMContext,
+):
+    await state.clear()
+    await _show_coins_menu(callback)
+    await callback.answer()
+
+
+@router.callback_query(F.data == "buy_coins:custom")
+async def ask_custom_coin_amount(
+    callback: types.CallbackQuery,
+    state: FSMContext,
+):
+    await state.set_state(CustomCoinPurchase.waiting_for_amount)
+    await callback.message.edit_text(
+        "<b>✍️ Своя сумма CC</b>\n\n"
+        f"Введите, сколько CC хотите купить (от 1 до {MAX_COIN_PACK_AMOUNT:,}).\n"
+        f"Стоимость: {CUSTOM_COINS_STARS_RATE} ⭐ за 1 CC. "
+        "Сумма к оплате будет рассчитана автоматически.".replace(",", " "),
+        reply_markup=types.InlineKeyboardMarkup(inline_keyboard=[
+            [types.InlineKeyboardButton(
+                text="↩️ Назад в магазин",
+                callback_data="coins:custom:cancel",
+            )],
+        ]),
+    )
+    await callback.answer()
+
+
+@router.message(CustomCoinPurchase.waiting_for_amount, F.text)
+async def receive_custom_coin_amount(
+    message: types.Message,
+    state: FSMContext,
+):
+    raw_value = (message.text or "").strip().replace(" ", "").replace("\u00a0", "")
+    if raw_value.lower() in {"/cancel", "отмена"}:
+        await state.clear()
+        await message.answer("Покупка отменена.")
+        return
+    if not raw_value.isascii() or not raw_value.isdecimal():
+        await message.answer("Введите целое число CC без букв и знаков.")
+        return
+
+    coins = int(raw_value)
+    if not 1 <= coins <= MAX_COIN_PACK_AMOUNT:
+        await message.answer(
+            f"Количество должно быть от 1 до {MAX_COIN_PACK_AMOUNT:,} CC.".replace(",", " ")
+        )
+        return
+
+    stars = coins * CUSTOM_COINS_STARS_RATE
+    if stars > MAX_STAR_PRICE:
+        await message.answer("Слишком большая сумма для одного платежа.")
+        return
+
+    await state.clear()
+    await message.answer_invoice(
+        title=f"{coins:,} Circles Coin".replace(",", " "),
+        description=f"Пользовательский пакет: {coins:,} CC.".replace(",", " "),
+        payload=f"coins:custom:{stars}:{coins}",
+        currency="XTR",
+        prices=[LabeledPrice(label=f"{coins} Circles Coin", amount=stars)],
+    )
+
+
 @router.callback_query(F.data.startswith("buy_coins:"))
 async def buy_coins(callback: types.CallbackQuery):
     pack_id = callback.data.split(":", 1)[1]
-    pack = STAR_PACKS.get(pack_id)
-    if pack is None:
+    if pack_id in LEGACY_COIN_PACKS:
+        coins = LEGACY_COIN_PACKS[pack_id]
+        async with AsyncSessionLocal() as session:
+            prices = await get_star_prices(session)
+        stars = prices[f"coins:{pack_id}"]
+        payload = f"coins:{pack_id}:{stars}"
+    elif pack_id in COIN_PACKS:
+        async with AsyncSessionLocal() as session:
+            prices = await get_star_prices(session)
+            coin_pack_amounts = await get_coin_pack_amounts(session)
+        coins = coin_pack_amounts[pack_id]
+        stars = prices[f"coins:{pack_id}"]
+        if not 1 <= coins <= MAX_COIN_PACK_AMOUNT or not 1 <= stars <= MAX_STAR_PRICE:
+            await callback.answer("Пакет временно настроен некорректно", show_alert=True)
+            return
+        payload = f"coins:{pack_id}:{stars}:{coins}"
+    else:
         await callback.answer("Неизвестный пакет", show_alert=True)
         return
-    _, coins = pack
-    async with AsyncSessionLocal() as session:
-        prices = await get_star_prices(session)
-    stars = prices[f"coins:{pack_id}"]
+
     await callback.message.answer_invoice(
         title=f"{coins:,} Circles Coin".replace(",", " "),
         description="Пакет CC для функций бота.",
-        payload=f"coins:{pack_id}:{stars}",
+        payload=payload,
         currency="XTR",
         prices=[LabeledPrice(label=f"{coins} Circles Coin", amount=stars)],
     )
@@ -432,7 +559,9 @@ async def successful_payment(message: types.Message):
                 reply_markup=main_menu(True),
             )
         else:
-            coins = COIN_PACKS[product_id]
+            coins = coin_pack_amount_from_token(product_id)
+            if coins is None:
+                raise ValueError("Не удалось определить количество CC в платеже")
             await message.answer(
                 f"✅ +{coins:,} CC зачислено.".replace(",", " ")
             )
@@ -465,10 +594,18 @@ async def refund_telegram_payment(bot, session, user: User, charge_id: str) -> b
         raise ValueError("Платёж нельзя вернуть в текущем статусе")
     if payment.kind not in {"currency_pack", "premium"}:
         raise ValueError("Этот тип платежа нельзя вернуть")
-    if payment.kind == "currency_pack" and payment.payload not in {
-        f"coins:{pack_id}" for pack_id in STAR_PACKS
-    }:
-        raise ValueError("Неизвестный пакет для возврата")
+    if payment.kind == "currency_pack":
+        pack_token = (
+            payment.payload.removeprefix("coins:")
+            if payment.payload and payment.payload.startswith("coins:")
+            else ""
+        )
+        if (
+            not pack_token
+            or coin_pack_amount_from_token(pack_token) is None
+            or pack_token.split(":", 1)[0] not in {*COIN_PACKS, *LEGACY_COIN_PACKS, "custom"}
+        ):
+            raise ValueError("Неизвестный пакет для возврата")
 
     payment.status = "refund_pending"
     payment.refund_requested_at = datetime.now(timezone.utc)

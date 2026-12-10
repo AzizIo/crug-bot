@@ -43,6 +43,7 @@ from app.handlers.states import (
     AdminCampaign,
     AdminSponsor,
     AdminStarPricing,
+    AdminCoinPackAmount,
     AdminUserSearch,
 )
 from app.models.complaint import Complaint
@@ -70,10 +71,14 @@ from app.services.economy import (
 from app.services.users import get_or_create_user
 from app.services.sponsors import invalidate_sponsor_cache
 from app.services.star_pricing import (
+    COIN_PACKS,
     DEFAULT_STAR_PRICES,
+    MAX_COIN_PACK_AMOUNT,
     MAX_STAR_PRICE,
     STAR_PRICE_LABELS,
+    get_coin_pack_amounts,
     get_star_prices,
+    set_coin_pack_amount,
     set_star_price,
 )
 from app.services.reactivation import get_reactivation_config, send_reactivation_test
@@ -138,19 +143,33 @@ def _admin_group_keyboard(group: str) -> InlineKeyboardMarkup:
 async def _show_star_pricing(callback: CallbackQuery) -> None:
     async with AsyncSessionLocal() as session:
         prices = await get_star_prices(session)
-    rows = [
-        [InlineKeyboardButton(
+        coin_amounts = await get_coin_pack_amounts(session)
+
+    rows = []
+    for pack_id in COIN_PACKS:
+        rows.append([
+            InlineKeyboardButton(
+                text=f"🪙 {coin_amounts[pack_id]:,} CC".replace(",", " "),
+                callback_data=f"admin:coin_amount:{pack_id}",
+            ),
+            InlineKeyboardButton(
+                text=f"⭐ {prices[f'coins:{pack_id}']:,}".replace(",", " "),
+                callback_data=f"admin:star_price:coins_{pack_id}",
+            ),
+        ])
+    for key in ("premium:month", "premium:year"):
+        rows.append([InlineKeyboardButton(
             text=f"{STAR_PRICE_LABELS[key]} · {prices[key]:,} ⭐".replace(",", " "),
             callback_data=f"admin:star_price:{key.replace(':', '_')}",
-        )]
-        for key in DEFAULT_STAR_PRICES
-    ]
+        )])
+
     rows.append([
         InlineKeyboardButton(text="↩️ Назад", callback_data="admin:group:users")
     ])
     await callback.message.edit_text(
-        "<b>⭐ Цены в Telegram Stars</b>\n\n"
-        "Выставляйте цены пакетов CC и Premium здесь. Новая цена действует для новых счетов.",
+        "<b>⭐ Настройка пакетов CC и Premium</b>\n\n"
+        "В каждой строке можно отдельно изменить количество CC и цену в Stars. "
+        "Новые значения применяются только к новым счетам.",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
     )
     await callback.answer()
@@ -667,6 +686,23 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         return
     if data == "admin:star_pricing":
         await _show_star_pricing(callback)
+        return
+    if data.startswith("admin:coin_amount:"):
+        pack_id = data.removeprefix("admin:coin_amount:")
+        if pack_id not in COIN_PACKS:
+            await callback.answer("Неизвестный пакет CC", show_alert=True)
+            return
+        await state.set_data({"coin_pack_id": pack_id})
+        await state.set_state(AdminCoinPackAmount.waiting_for_value)
+        await callback.message.edit_text(
+            f"Введите новое количество CC для пакета «{STAR_PRICE_LABELS[f'coins:{pack_id}']}» "
+            f"(от 1 до {MAX_COIN_PACK_AMOUNT}).\n\n"
+            "Это количество будет начисляться после оплаты. Текущие счета не изменятся.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="↩️ Назад", callback_data="admin:star_pricing")],
+            ]),
+        )
+        await callback.answer()
         return
     if data.startswith("admin:star_price:"):
         product = data.removeprefix("admin:star_price:").replace("_", ":")
@@ -1558,6 +1594,46 @@ async def receive_admin_user_search(message: Message, state: FSMContext) -> None
     await message.answer(
         f"Найдено пользователей: {len(users)}. Выберите профиль:",
         reply_markup=_admin_search_results_keyboard(users),
+    )
+
+
+@router.message(AdminCoinPackAmount.waiting_for_value, F.text)
+async def receive_admin_coin_pack_amount(message: Message, state: FSMContext) -> None:
+    if not await _ensure_admin_message(message, state):
+        return
+    if await _cancel_admin_flow_if_requested(message, state):
+        return
+    raw_value = (message.text or "").strip()
+    if not raw_value.isascii() or not raw_value.isdecimal():
+        await message.answer(f"Введите целое число от 1 до {MAX_COIN_PACK_AMOUNT}.")
+        return
+    value = int(raw_value)
+    if not 1 <= value <= MAX_COIN_PACK_AMOUNT:
+        await message.answer(f"Введите целое число от 1 до {MAX_COIN_PACK_AMOUNT}.")
+        return
+
+    data = await state.get_data()
+    pack_id = data.get("coin_pack_id")
+    if not isinstance(pack_id, str) or pack_id not in COIN_PACKS:
+        await state.clear()
+        await message.answer("Сценарий настройки устарел. Откройте /admin.")
+        return
+
+    async with AsyncSessionLocal() as session:
+        await set_coin_pack_amount(
+            session,
+            pack_id,
+            value,
+            message.from_user.id,
+        )
+        await session.commit()
+    await state.clear()
+    await message.answer(
+        f"✅ Количество в пакете установлено: {value:,} CC.".replace(",", " "),
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="⭐ К настройкам пакетов", callback_data="admin:star_pricing")],
+            [InlineKeyboardButton(text="⌂ Панель администратора", callback_data="admin:main")],
+        ]),
     )
 
 

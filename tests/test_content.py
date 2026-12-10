@@ -1070,7 +1070,14 @@ def test_render_feed_does_not_send_or_record_video_without_enough_balance(monkey
     )
 
     assert not message.video_notes
-    assert "CC закончились" in message.texts[-1][0]
+    assert "Недостаточно CC" in message.texts[-1][0]
+    callbacks = [
+        button.callback_data
+        for row in message.texts[-1][1]["reply_markup"].inline_keyboard
+        for button in row
+    ]
+    assert "daily" in callbacks
+    assert "coins" in callbacks
     record_view.assert_not_awaited()
 
 
@@ -1151,6 +1158,14 @@ def test_open_feed_circle_charges_before_sending_video(monkeypatch, insufficient
         render_card.assert_not_awaited()
         callback.answer.assert_awaited_once()
         assert callback.answer.await_args.kwargs["show_alert"] is True
+        assert "Недостаточно CC" in callback.message.texts[-1][0]
+        callbacks = [
+            button.callback_data
+            for row in callback.message.texts[-1][1]["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        assert "daily" in callbacks
+        assert "coins" in callbacks
         assert user.balance == 0
     else:
         render_card.assert_awaited_once()

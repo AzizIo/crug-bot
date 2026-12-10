@@ -12,13 +12,18 @@ from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.models.videocircle_purchase import VideoCirclePurchase
 from app.models.viewrecord import ViewRecord
-from app.services.star_pricing import COIN_PACKS, DEFAULT_STAR_PRICES
+from app.services.star_pricing import (
+    COIN_PACKS,
+    DEFAULT_STAR_PRICES,
+    LEGACY_COIN_PACKS,
+    coin_pack_amount_from_token,
+)
 
 
 # Prices are in Telegram Stars; values are the Circles Coin credited to the buyer.
 STAR_PACKS: dict[str, tuple[int, int]] = {
     pack_id: (DEFAULT_STAR_PRICES[f"coins:{pack_id}"], coins)
-    for pack_id, coins in COIN_PACKS.items()
+    for pack_id, coins in {**LEGACY_COIN_PACKS, **COIN_PACKS}.items()
 }
 PLATFORM_COMMISSION_PERCENT = 20
 
@@ -274,11 +279,18 @@ async def apply_stars_pack_payment(
     *,
     expected_stars: int | None = None,
 ) -> tuple[Payment, bool]:
-    pack = STAR_PACKS.get(pack_id)
+    pack_base_id = pack_id.split(":", 1)[0]
+    pack = STAR_PACKS.get(pack_base_id)
+    coins = coin_pack_amount_from_token(pack_id)
     required_stars = expected_stars if expected_stars is not None else (
         pack[0] if pack is not None else None
     )
-    if pack is None or required_stars is None or stars != required_stars:
+    if (
+        (pack is None and pack_base_id != "custom")
+        or coins is None
+        or required_stars is None
+        or stars != required_stars
+    ):
         raise ValueError("Неизвестный или некорректный пакет Circles Coin")
 
     payment, created = await claim_stars_payment(
@@ -290,15 +302,15 @@ async def apply_stars_pack_payment(
     await change_balance(
         session,
         user,
-        pack[1],
+        coins,
         "stars_pack",
-        f"Покупка {pack[1]} Circles Coin за Telegram Stars",
+        f"Покупка {coins} Circles Coin за Telegram Stars",
         idempotency_key=f"stars-pack:{charge_id}",
     )
     await apply_first_purchase_bonus(
         session,
         user,
-        pack[1],
+        coins,
         f"stars-pack-first:{charge_id}",
     )
     return payment, True
@@ -606,15 +618,22 @@ async def _apply_locked_payment_refund(
     charge_id = payment.telegram_charge_id
     if payment.kind == "currency_pack" and payment.payload:
         pack_id = payment.payload.removeprefix("coins:")
-        pack = STAR_PACKS.get(pack_id)
-        if pack is None or payment.payload != f"coins:{pack_id}":
+        coins = coin_pack_amount_from_token(pack_id)
+        if (
+            coins is None
+            or (
+                pack_id.split(":", 1)[0] not in STAR_PACKS
+                and pack_id.split(":", 1)[0] != "custom"
+            )
+            or payment.payload != f"coins:{pack_id}"
+        ):
             raise ValueError("Неизвестный пакет для возврата")
         await change_balance(
             session,
             user,
-            -pack[1],
+            -coins,
             "stars_pack_refund",
-            f"Возврат покупки {pack[1]} Circles Coin",
+            f"Возврат покупки {coins} Circles Coin",
             idempotency_key=f"stars-pack-refund:{charge_id}",
             allow_negative=True,
         )

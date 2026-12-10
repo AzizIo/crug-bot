@@ -235,9 +235,9 @@ def test_creator_onboarding_uses_one_complete_moderation_submission():
     assert "Telegram Stars" in CREATOR_INTRO_TEXT
     assert "TON" in CREATOR_INTRO_TEXT
     assert "вручную" in CREATOR_INTRO_TEXT
-    assert "уникальный просмотр" in CREATOR_INTRO_TEXT
-    assert "авторский доход" in CREATOR_INTRO_TEXT.lower()
-    assert "не начисляется" in CREATOR_INTRO_TEXT.lower()
+    assert "уникальный просмотр" not in CREATOR_INTRO_TEXT.lower()
+    assert "авторский доход" not in CREATOR_INTRO_TEXT.lower()
+    assert "не начисляется" not in CREATOR_INTRO_TEXT.lower()
     assert "6 CC" in CREATOR_INTRO_TEXT
     assert "цена набора" in CREATOR_INTRO_TEXT.lower()
     assert "VC" in CREATOR_INTRO_TEXT

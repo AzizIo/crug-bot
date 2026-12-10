@@ -1480,7 +1480,9 @@
       "text": "Введите целое число от 1 до ",
       "used_in": [
         "app/handlers/admin.py:1574",
-        "app/handlers/admin.py:1578"
+        "app/handlers/admin.py:1578",
+        "app/handlers/admin.py:1608",
+        "app/handlers/admin.py:1612"
       ]
     },
     {
@@ -8692,6 +8694,224 @@
       "text": "◀️  Назад в ленту",
       "used_in": [
         "app/utils/ui.py:82"
+      ]
+    },
+    {
+      "original": "⭐ МАГАЗИН CC",
+      "text": "⭐ МАГАЗИН CC",
+      "used_in": [
+        "app/handlers/premium.py:297"
+      ]
+    },
+    {
+      "original": "Выбери пакет или введи своё количество. Оплата — Telegram Stars.",
+      "text": "Выбери пакет или введи своё количество. Оплата — Telegram Stars.",
+      "used_in": [
+        "app/handlers/premium.py:298"
+      ]
+    },
+    {
+      "original": "Базовый курс: 2 ⭐ = 1 CC. В пакетах побольше есть скидка.",
+      "text": "Базовый курс: 2 ⭐ = 1 CC. В пакетах побольше есть скидка.",
+      "used_in": [
+        "app/handlers/premium.py:299"
+      ]
+    },
+    {
+      "original": "1 CC = 1 просмотр. Premium — безлимит.",
+      "text": "1 CC = 1 просмотр. Premium — безлимит.",
+      "used_in": [
+        "app/handlers/premium.py:300"
+      ]
+    },
+    {
+      "original": "✍️ Своя сумма CC",
+      "text": "✍️ Своя сумма CC",
+      "used_in": [
+        "app/handlers/premium.py:376"
+      ]
+    },
+    {
+      "original": "Введите, сколько CC хотите купить (от 1 до ",
+      "text": "Введите, сколько CC хотите купить (от 1 до ",
+      "used_in": [
+        "app/handlers/premium.py:377"
+      ]
+    },
+    {
+      "original": "Стоимость: ",
+      "text": "Стоимость: ",
+      "used_in": [
+        "app/handlers/premium.py:378"
+      ]
+    },
+    {
+      "original": " ⭐ за 1 CC. ",
+      "text": " ⭐ за 1 CC. ",
+      "used_in": [
+        "app/handlers/premium.py:378"
+      ]
+    },
+    {
+      "original": "Сумма к оплате будет рассчитана автоматически.",
+      "text": "Сумма к оплате будет рассчитана автоматически.",
+      "used_in": [
+        "app/handlers/premium.py:379"
+      ]
+    },
+    {
+      "original": "↩️ Назад в магазин",
+      "text": "↩️ Назад в магазин",
+      "used_in": [
+        "app/handlers/premium.py:382"
+      ]
+    },
+    {
+      "original": "Покупка отменена.",
+      "text": "Покупка отменена.",
+      "used_in": [
+        "app/handlers/premium.py:398"
+      ]
+    },
+    {
+      "original": "Введите целое число CC без букв и знаков.",
+      "text": "Введите целое число CC без букв и знаков.",
+      "used_in": [
+        "app/handlers/premium.py:401"
+      ]
+    },
+    {
+      "original": "Количество должно быть от 1 до ",
+      "text": "Количество должно быть от 1 до ",
+      "used_in": [
+        "app/handlers/premium.py:407"
+      ]
+    },
+    {
+      "original": "Слишком большая сумма для одного платежа.",
+      "text": "Слишком большая сумма для одного платежа.",
+      "used_in": [
+        "app/handlers/premium.py:413"
+      ]
+    },
+    {
+      "original": "Пакет временно настроен некорректно",
+      "text": "Пакет временно настроен некорректно",
+      "used_in": [
+        "app/handlers/premium.py:442"
+      ]
+    },
+    {
+      "original": " · выгода ",
+      "text": " · выгода ",
+      "used_in": [
+        "app/handlers/premium.py:195"
+      ]
+    },
+    {
+      "original": "Настройка пакетов CC и Premium",
+      "text": "Настройка пакетов CC и Premium",
+      "used_in": [
+        "app/handlers/admin.py:170"
+      ]
+    },
+    {
+      "original": "В каждой строке можно отдельно изменить количество CC и цену в Stars. ",
+      "text": "В каждой строке можно отдельно изменить количество CC и цену в Stars. ",
+      "used_in": [
+        "app/handlers/admin.py:171"
+      ]
+    },
+    {
+      "original": "Новые значения применяются только к новым счетам.",
+      "text": "Новые значения применяются только к новым счетам.",
+      "used_in": [
+        "app/handlers/admin.py:172"
+      ]
+    },
+    {
+      "original": "Введите новое количество CC для пакета «",
+      "text": "Введите новое количество CC для пакета «",
+      "used_in": [
+        "app/handlers/admin.py:698"
+      ]
+    },
+    {
+      "original": "Это количество будет начисляться после оплаты. Текущие счета не изменятся.",
+      "text": "Это количество будет начисляться после оплаты. Текущие счета не изменятся.",
+      "used_in": [
+        "app/handlers/admin.py:700"
+      ]
+    },
+    {
+      "original": "Количество в пакете установлено: ",
+      "text": "Количество в пакете установлено: ",
+      "used_in": [
+        "app/handlers/admin.py:1632"
+      ]
+    },
+    {
+      "original": "Неизвестный пакет CC",
+      "text": "Неизвестный пакет CC",
+      "used_in": [
+        "app/handlers/admin.py:693"
+      ]
+    },
+    {
+      "original": "Количество CC должно быть от ",
+      "text": "Количество CC должно быть от ",
+      "used_in": [
+        "app/services/star_pricing.py:144"
+      ]
+    },
+    {
+      "original": "Недостаточно CC для просмотра. Заработай монеты в бонусах и заданиях или купи CC.",
+      "text": "Недостаточно CC для просмотра. Заработай монеты в бонусах и заданиях или купи CC.",
+      "used_in": [
+        "app/handlers/feed.py:515",
+        "app/handlers/feed.py:682"
+      ]
+    },
+    {
+      "original": "🎁 Заработать CC",
+      "text": "🎁 Заработать CC",
+      "used_in": [
+        "app/handlers/feed.py:96"
+      ]
+    },
+    {
+      "original": "⭐ Купить CC",
+      "text": "⭐ Купить CC",
+      "used_in": [
+        "app/handlers/feed.py:97"
+      ]
+    },
+    {
+      "original": "✍️ Своя сумма",
+      "text": "✍️ Своя сумма",
+      "used_in": [
+        "app/handlers/premium.py:208"
+      ]
+    },
+    {
+      "original": " CC · ",
+      "text": " CC · ",
+      "used_in": [
+        "app/handlers/premium.py:196"
+      ]
+    },
+    {
+      "original": "Пользовательский пакет: ",
+      "text": "Пользовательский пакет: ",
+      "used_in": [
+        "app/handlers/premium.py:419"
+      ]
+    },
+    {
+      "original": "Пакет CC для функций бота.",
+      "text": "Пакет CC для функций бота.",
+      "used_in": [
+        "app/handlers/premium.py:451"
       ]
     }
   ]
