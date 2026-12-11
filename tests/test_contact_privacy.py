@@ -98,11 +98,12 @@ async def test_existing_contact_purchase_stays_available_when_new_purchases_are_
     author = SimpleNamespace(
         id=2,
         telegram_id=2000,
+        username="current_username",
         is_blocked=False,
         is_anonymous=False,
         referrer_id=None,
     )
-    existing = SimpleNamespace(username="saved_username", amount=10)
+    existing = SimpleNamespace(username="old_username", amount=10)
     session = ContactSession([_profile(contact_enabled=False), existing])
 
     async def lock_users(_session, *_ids):
@@ -117,7 +118,8 @@ async def test_existing_contact_purchase_stays_available_when_new_purchases_are_
     )
 
     assert purchase is existing
-    assert username == "saved_username"
+    assert username == "current_username"
+    assert existing.username == "current_username"
     assert created is False
     assert session.scalar_calls == 2
 
