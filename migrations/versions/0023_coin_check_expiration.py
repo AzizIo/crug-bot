@@ -22,10 +22,14 @@ def upgrade() -> None:
         "coin_check_redemptions",
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=True),
     )
+    # Older releases did not track spending by source. Treat historical
+    # redemptions as grandfathered instead of expiring coins that may already
+    # have been spent (which could otherwise debit unrelated purchased/referral
+    # balance). Exact two-hour accounting starts with redemptions after upgrade.
     op.execute(
         """
         UPDATE coin_check_redemptions
-        SET remaining_amount = amount,
+        SET remaining_amount = 0,
             expires_at = redeemed_at + INTERVAL '2 hours'
         """
     )
