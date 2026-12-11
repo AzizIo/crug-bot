@@ -22,13 +22,11 @@ from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.handlers.publish import (
     PublishCircle,
-    _category_keyboard,
+    _onboarding_text,
     _parse_metadata,
     confirm_publication,
     receive_video,
-    select_category,
 )
-from app.models.content_category import ContentCategory
 
 
 class QuerySession:
@@ -696,104 +694,22 @@ def test_publication_metadata_supports_optional_title_and_description():
     assert _parse_metadata("x" * 513) is None
 
 
-def test_category_keyboard_shows_no_category_only_when_categories_are_absent():
-    categories = [
-        ContentCategory(id=14, name="Космос", emoji="🚀", sort_order=0, is_active=True),
-    ]
-    keyboard = _category_keyboard(categories, 0, 1)
-    callbacks = [
-        button.callback_data
-        for row in keyboard.inline_keyboard
-        for button in row
-    ]
-    assert "publish:category:14" in callbacks
-    assert "publish:category:none" not in callbacks
-    assert all("publish:price:" not in value for value in callbacks)
-    assert all(len(value.encode("utf-8")) <= 64 for value in callbacks)
+def test_publication_flow_has_no_category_selection_and_explains_reward():
+    from app.handlers.states import PublishCircle as PublishStates
 
-    empty_keyboard = _category_keyboard([], 0, 0, allow_none=True)
-    empty_callbacks = [
-        button.callback_data
-        for row in empty_keyboard.inline_keyboard
-        for button in row
-    ]
-    assert empty_callbacks == [
-        "publish:category:none",
-        "feed:new",
-        "menu",
-    ]
+    assert not hasattr(PublishStates, "waiting_for_category")
+    prompt = _onboarding_text()
+    assert "+6 CC" in prompt
+    assert "после одобрения" in prompt
+    assert "Категорию выберут зрители после просмотра" in prompt
 
 
-def test_select_category_rejects_no_category_when_active_category_exists(monkeypatch):
-    from app.handlers import publish as publish_handlers
-
-    class Session:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *_args):
-            return None
-
-        async def scalar(self, _statement):
-            return 14
-
-    class Callback:
-        data = "publish:category:none"
-        from_user = SimpleNamespace(id=123)
-        message = FakeMessage()
-        answer = AsyncMock()
-
-    state = FakeState(state=PublishCircle.waiting_for_category.state)
-    monkeypatch.setattr(publish_handlers, "AsyncSessionLocal", Session)
-    callback = Callback()
-    asyncio.run(select_category(callback, state))
-
-    callback.answer.assert_awaited_once_with(
-        "Выберите активную категорию из списка.",
-        show_alert=True,
-    )
-    assert state.current_state == PublishCircle.waiting_for_category.state
-
-
-def test_select_category_reads_the_current_active_category_from_database(monkeypatch):
-    from app.handlers import publish as publish_handlers
-
-    category = ContentCategory(id=14, name="Космос", is_active=True)
-
-    class Session:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *_args):
-            return None
-
-        async def scalar(self, _statement):
-            return category
-
-    class Callback:
-        data = "publish:category:14"
-        from_user = SimpleNamespace(id=123)
-        message = FakeMessage()
-        answer = AsyncMock()
-
-    state = FakeState(state=PublishCircle.waiting_for_category.state)
-    monkeypatch.setattr(publish_handlers, "AsyncSessionLocal", Session)
-    callback = Callback()
-    asyncio.run(select_category(callback, state))
-
-    assert state.data["publish_category_id"] == 14
-    assert state.current_state == PublishCircle.waiting_for_metadata.state
-    assert any("Просмотр — <b>1 CC</b>. Premium — безлимит." in text for text, _ in callback.message.texts)
-
-
-def test_receive_video_only_previews_and_waits_for_confirmation():
+def test_receive_video_previews_reward_without_asking_for_category():
     state = FakeState(
         {
             "publish_owner_id": 123,
             "publish_title": "Зимний день",
             "publish_description": "Прогулка в парке",
-            "publish_category_id": 14,
-            "publish_category_name": "Космос",
         },
         PublishCircle.waiting_for_video.state,
     )
@@ -803,12 +719,15 @@ def test_receive_video_only_previews_and_waits_for_confirmation():
 
     assert state.data["publish_file_id"] == "telegram-file-id"
     assert state.current_state == PublishCircle.confirming.state
-    assert any("1 CC" in text for text, _ in message.texts)
-    assert any("Космос" in text for text, _ in message.texts)
+    preview = "\\n".join(text for text, _ in message.texts)
+    assert "+6 CC" in preview
+    assert "после одобрения" in preview
+    assert "Категорию отметят зрители после просмотра" in preview
+    assert "Выберите категорию" not in preview
     assert message.video_notes == [{"video_note": "telegram-file-id"}]
 
 
-def test_confirmation_creates_pending_circle_without_per_circle_price(monkeypatch):
+def test_confirmation_creates_pending_circle_without_category_even_with_legacy_fsm_data(monkeypatch):
     from app.handlers import publish as publish_handlers
 
     saved_circles = []
@@ -833,7 +752,6 @@ def test_confirmation_creates_pending_circle_without_per_circle_price(monkeypatc
         async def commit(self):
             return None
 
-
     class Callback:
         from_user = SimpleNamespace(id=123)
         bot = SimpleNamespace(send_message=AsyncMock())
@@ -851,7 +769,9 @@ def test_confirmation_creates_pending_circle_without_per_circle_price(monkeypatc
             "publish_file_id": "file",
             "publish_title": "Заголовок",
             "publish_description": "Описание",
-            "publish_category_id": None,
+            # Ignore stale category data from a pre-upgrade FSM session.
+            "publish_category_id": 14,
+            "publish_category_name": "Космос",
         },
         PublishCircle.confirming.state,
     )
@@ -864,61 +784,6 @@ def test_confirmation_creates_pending_circle_without_per_circle_price(monkeypatc
     assert not hasattr(saved_circles[0], "price")
     assert not hasattr(saved_circles[0], "is_paid")
     assert state.current_state is None
-
-
-def test_confirmation_reprompts_when_selected_category_was_disabled(monkeypatch):
-    from app.handlers import publish as publish_handlers
-
-    user = User(id=12, telegram_id=123)
-    active_category = ContentCategory(
-        id=15,
-        name="Science",
-        emoji="🔭",
-        is_active=True,
-    )
-
-    class Session:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *_args):
-            return None
-
-        async def scalar(self, statement):
-            if statement.column_descriptions[0].get("entity") is User:
-                return user
-            return None
-
-        async def scalars(self, _statement):
-            return SimpleNamespace(all=lambda: [active_category])
-
-    class Callback:
-        from_user = SimpleNamespace(id=123)
-        message = FakeMessage()
-        answer = AsyncMock()
-
-    monkeypatch.setattr(publish_handlers, "AsyncSessionLocal", Session)
-    state = FakeState(
-        {
-            "publish_owner_id": 123,
-            "publish_file_id": "file",
-            "publish_category_id": 14,
-        },
-        PublishCircle.confirming.state,
-    )
-    callback = Callback()
-
-    asyncio.run(confirm_publication(callback, state))
-
-    assert state.current_state == PublishCircle.waiting_for_category.state
-    _, kwargs = callback.message.texts[-1]
-    callbacks = [
-        button.callback_data
-        for row in kwargs["reply_markup"].inline_keyboard
-        for button in row
-    ]
-    assert "publish:category:15" in callbacks
-    assert "publish:category:none" not in callbacks
 
 
 def _feed_circle(**overrides):
@@ -940,12 +805,26 @@ def _feed_circle(**overrides):
     return SimpleNamespace(**values)
 
 
+class _NoopSession:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_args):
+        return None
+
+
 def test_feed_preview_shows_one_coin_cost_before_video_and_has_open_button():
     from app.handlers.feed import _send_feed_preview
+
+    from app.handlers import feed as feed_handlers
 
     circle = _feed_circle()
     message = FakeMessage()
     state = FakeState()
+    async def category(*_args, **_kwargs):
+        return "🎵 Музыка", 3
+    monkeypatch.setattr(feed_handlers, "get_circle_category", category)
+    monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", lambda: _NoopSession())
 
     asyncio.run(
         _send_feed_preview(
