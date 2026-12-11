@@ -98,3 +98,64 @@ async def test_old_contact_purchase_cannot_bypass_author_privacy(
 
     assert session.scalar_calls == 1
     change_balance.assert_not_awaited()
+
+
+def test_contact_price_is_fixed_at_30_cc(monkeypatch):
+    monkeypatch.setenv("CONTACT_MINIMUM_CC", "10")
+
+    assert marketplace.contact_minimum_cc() == 30
+
+
+@pytest.mark.asyncio
+async def test_contact_purchase_does_not_require_buyer_creator_profile(monkeypatch):
+    monkeypatch.delenv("CONTACT_MINIMUM_CC", raising=False)
+    monkeypatch.setenv("ADMIN_IDS", "")
+
+    buyer = SimpleNamespace(id=1, balance=100)
+    author = SimpleNamespace(
+        id=2,
+        telegram_id=2000,
+        username="public_author",
+        is_blocked=False,
+        is_anonymous=False,
+    )
+
+    class Session:
+        def __init__(self):
+            self.values = [_profile(contact_enabled=True), None, None]
+            self.added = []
+            self.scalar_calls = 0
+
+        async def scalar(self, _statement):
+            self.scalar_calls += 1
+            return self.values.pop(0)
+
+        def add(self, value):
+            self.added.append(value)
+
+        async def flush(self):
+            return None
+
+    session = Session()
+
+    async def lock_users(_session, *_ids):
+        return {buyer.id: buyer, author.id: author}
+
+    change_balance = AsyncMock()
+    monkeypatch.setattr(marketplace, "_lock_marketplace_users", lock_users)
+    monkeypatch.setattr(marketplace, "change_balance", change_balance)
+
+    purchase, username, created = await marketplace.purchase_contact(
+        session,
+        buyer,
+        author.id,
+    )
+
+    assert created is True
+    assert username == "public_author"
+    assert purchase.amount == 30
+    assert purchase.buyer_id == buyer.id
+    assert purchase.author_id == author.id
+    assert session.scalar_calls == 3  # author profile + prior purchase + idempotency key
+    change_balance.assert_awaited_once()
+    assert change_balance.await_args.args[2] == -30

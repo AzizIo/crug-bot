@@ -230,7 +230,7 @@ def test_creator_onboarding_uses_one_complete_moderation_submission():
         for button in row
     ]
     assert "creator:onboarding:agree" in callbacks
-    assert "только с 18 лет" in CREATOR_INTRO_TEXT
+    assert "18 лет" not in CREATOR_INTRO_TEXT
     assert "несовершеннолетними" in CREATOR_INTRO_TEXT
     assert "Telegram Stars" in CREATOR_INTRO_TEXT
     assert "TON" in CREATOR_INTRO_TEXT

@@ -292,7 +292,11 @@ async def test_privacy_anonymous_setting_is_idempotent_and_revokes_contact_conse
         is_anonymous=False,
         username="sample_user",
     )
-    profile = SimpleNamespace(allow_contact_purchase=True)
+    profile = SimpleNamespace(
+        moderation_status="approved",
+        has_approved_version=True,
+        allow_contact_purchase=True,
+    )
 
     class Session:
         commits = 0
@@ -313,7 +317,7 @@ async def test_privacy_anonymous_setting_is_idempotent_and_revokes_contact_conse
     monkeypatch.setattr(profiles, "AsyncSessionLocal", lambda: session)
     monkeypatch.setattr(
         profiles,
-        "get_or_create_profile",
+        "_find_creator_profile",
         AsyncMock(return_value=profile),
     )
     callback = SimpleNamespace(
@@ -337,7 +341,11 @@ async def test_contact_consent_cannot_be_enabled_while_anonymous(monkeypatch):
     from app.handlers import profiles
 
     user = SimpleNamespace(id=1, telegram_id=101, is_anonymous=True)
-    profile = SimpleNamespace(allow_contact_purchase=False)
+    profile = SimpleNamespace(
+        moderation_status="approved",
+        has_approved_version=True,
+        allow_contact_purchase=False,
+    )
 
     class Session:
         committed = False
@@ -358,7 +366,7 @@ async def test_contact_consent_cannot_be_enabled_while_anonymous(monkeypatch):
     monkeypatch.setattr(profiles, "AsyncSessionLocal", lambda: session)
     monkeypatch.setattr(
         profiles,
-        "get_or_create_profile",
+        "_find_creator_profile",
         AsyncMock(return_value=profile),
     )
     callback = SimpleNamespace(
@@ -384,7 +392,11 @@ async def test_contact_consent_setting_is_idempotent(monkeypatch):
     from app.handlers import profiles
 
     user = SimpleNamespace(id=1, telegram_id=101, is_anonymous=False)
-    profile = SimpleNamespace(allow_contact_purchase=False)
+    profile = SimpleNamespace(
+        moderation_status="approved",
+        has_approved_version=True,
+        allow_contact_purchase=False,
+    )
 
     class Session:
         commits = 0
@@ -405,7 +417,7 @@ async def test_contact_consent_setting_is_idempotent(monkeypatch):
     monkeypatch.setattr(profiles, "AsyncSessionLocal", lambda: session)
     monkeypatch.setattr(
         profiles,
-        "get_or_create_profile",
+        "_find_creator_profile",
         AsyncMock(return_value=profile),
     )
     callback = SimpleNamespace(

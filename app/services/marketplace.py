@@ -52,7 +52,7 @@ def platform_commission_percent() -> int:
 
 
 def contact_minimum_cc() -> int:
-    return configured_int("CONTACT_MINIMUM_CC", 10, minimum=1)
+    return 30
 
 
 def validate_nickname(value: str) -> str:
