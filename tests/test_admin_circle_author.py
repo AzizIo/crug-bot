@@ -369,3 +369,31 @@ def test_regular_author_feed_card_does_not_show_admin_author_button():
 
     assert "contact_buy:55" in callbacks
     assert "admin_contact_buy:103" not in callbacks
+
+
+@pytest.mark.asyncio
+async def test_admin_circle_author_callback_reports_unexpected_failure(monkeypatch):
+    from app.handlers import profiles
+
+    class BrokenSession:
+        async def __aenter__(self):
+            raise RuntimeError("database temporarily unavailable")
+
+        async def __aexit__(self, *_args):
+            return None
+
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", BrokenSession)
+    callback = SimpleNamespace(
+        data="admin_contact_buy:55",
+        from_user=SimpleNamespace(id=1001),
+        message=SimpleNamespace(answer=AsyncMock()),
+        answer=AsyncMock(),
+    )
+
+    await profiles.buy_admin_circle_author_contact(callback)
+
+    callback.answer.assert_awaited_once_with(
+        "Не удалось открыть автора из-за технической ошибки. Попробуйте ещё раз.",
+        show_alert=True,
+    )
+    callback.message.answer.assert_not_awaited()
