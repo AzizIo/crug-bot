@@ -15,7 +15,9 @@ from app.services.withdrawals import create_withdrawal_request
 
 def _clear_payout_env(monkeypatch):
     for key in (
+        "CREATOR_EARNINGS_ENABLED",
         "CREATOR_PAYOUTS_ENABLED",
+        "CREATOR_PAYOUT_MIN_STARS",
         "PAYOUT_PROVIDER",
         "PAYOUT_API_BASE_URL",
         "PAYOUT_API_KEY",
