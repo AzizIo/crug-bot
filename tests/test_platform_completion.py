@@ -237,8 +237,10 @@ def test_creator_onboarding_uses_one_complete_moderation_submission():
     assert "вручную" in CREATOR_INTRO_TEXT
     assert "уникальный просмотр" not in CREATOR_INTRO_TEXT.lower()
     assert "авторский доход" not in CREATOR_INTRO_TEXT.lower()
-    assert "начисления за публикации, просмотры и продажи сейчас отключены" in CREATOR_INTRO_TEXT.lower()
-    assert "6 CC" not in CREATOR_INTRO_TEXT
+    assert "разовый бонус 6 cc" in CREATOR_INTRO_TEXT.lower()
+    assert "начисления за просмотры и выплаты авторам за продажи отключены" in (
+        CREATOR_INTRO_TEXT.lower()
+    )
     assert "цена набора" in CREATOR_INTRO_TEXT.lower()
     assert "VC" in CREATOR_INTRO_TEXT
     assert "перевод на карту" not in CREATOR_INTRO_TEXT
