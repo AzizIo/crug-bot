@@ -1,13 +1,13 @@
 """Add per-circle purchases for admin-circle author reveals.
 
-Revision ID: 0026_admin_circle_author_purchases
+Revision ID: 0026_admin_circle_reveals
 Revises: 0025_platform_text_settings
 """
 from alembic import op
 import sqlalchemy as sa
 
 
-revision = "0026_admin_circle_author_purchases"
+revision = "0026_admin_circle_reveals"
 down_revision = "0025_platform_text_settings"
 branch_labels = None
 depends_on = None
