@@ -2,6 +2,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     UniqueConstraint,
@@ -43,6 +44,12 @@ class ContentNotificationCampaign(Base):
     __tablename__ = "content_notification_campaigns"
     __table_args__ = (
         UniqueConstraint("idempotency_key", name="uq_content_notification_campaign_key"),
+        Index(
+            "ix_content_notification_campaigns_pending",
+            "completed_at",
+            "claimed_at",
+            "id",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
