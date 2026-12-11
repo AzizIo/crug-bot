@@ -2,7 +2,7 @@ import os
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.fsm.storage.memory import MemoryStorage, SimpleEventIsolation
 from aiogram.fsm.storage.redis import RedisStorage
 from dotenv import load_dotenv
 
@@ -18,8 +18,10 @@ REDIS_URL = os.getenv("REDIS_URL") or "redis://redis:6379/0"
 
 try:
     storage = RedisStorage.from_url(REDIS_URL)
+    event_isolation = storage.create_isolation()
 except Exception:
     storage = MemoryStorage()
+    event_isolation = SimpleEventIsolation()
 
 bot = Bot(
     token=BOT_TOKEN,
@@ -28,4 +30,4 @@ bot = Bot(
 # Localizable text is rewritten first; premium emoji formatting is applied afterwards.
 bot.session.middleware.register(text_catalog_middleware)
 bot.session.middleware.register(premium_emoji_middleware)
-dp = Dispatcher(storage=storage)
+dp = Dispatcher(storage=storage, events_isolation=event_isolation)
