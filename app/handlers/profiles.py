@@ -445,7 +445,7 @@ async def set_privacy_anonymous(callback: types.CallbackQuery) -> None:
 
 
 @router.callback_query(F.data == "privacy_contact_toggle")
-async def privacy_toggle_legacy(callback: types.CallbackQuery) -> None:
+async def privacy_toggle(callback: types.CallbackQuery) -> None:
     # Old keyboards only requested a toggle; replaying them must not reverse consent.
     await privacy(callback)
 
