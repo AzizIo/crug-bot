@@ -78,12 +78,9 @@ def get_reactivation_config() -> ReactivationConfig:
         inactive_hours=_env_int("REACTIVATION_INACTIVE_HOURS", DEFAULT_INACTIVE_HOURS, 1, 8760),
         min_repeat_seconds=min_repeat,
         max_repeat_seconds=max_repeat,
-        interval_seconds=_env_int(
-            "REACTIVATION_CHECK_INTERVAL_SECONDS",
-            DEFAULT_INTERVAL_SECONDS,
-            30,
-            3600,
-        ),
+        # Always poll minutely. Legacy deployments may still define the old
+        # 3600-second variable; ignoring it keeps random due times accurate.
+        interval_seconds=DEFAULT_INTERVAL_SECONDS,
         batch_size=_env_int("REACTIVATION_BATCH_SIZE", DEFAULT_BATCH_SIZE, 1, 5000),
     )
 
