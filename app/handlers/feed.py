@@ -19,6 +19,7 @@ from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.models.viewrecord import ViewRecord
+from app.services.admin_author import get_admin_circle_author_username
 from app.services.admin_notifications import notify_admins
 from app.services.marketplace import is_public_author
 from app.services.content_categories import (
@@ -51,6 +52,20 @@ def _is_admin_telegram_user(telegram_id: int) -> bool:
     return telegram_id in parse_telegram_id_list(os.getenv("ADMIN_IDS", ""))
 
 
+async def _admin_circle_author_is_configured(session, circle: VideoCircle, author: User | None) -> bool:
+    """Only trusted admin imports (and admin-owned circles) use global attribution."""
+    is_admin_circle = bool(
+        getattr(circle, "is_anonymous", False)
+        or (
+            author
+            and _is_admin_telegram_user(getattr(author, "telegram_id", None))
+        )
+    )
+    if not is_admin_circle:
+        return False
+    return bool(await get_admin_circle_author_username(session))
+
+
 def feed_keyboard(
     circle_id: int,
     index: int,
@@ -60,6 +75,7 @@ def feed_keyboard(
     rating: int = 0,
     author_id: int | None = None,
     allow_contact: bool = False,
+    admin_author_contact: bool = False,
 ) -> types.InlineKeyboardMarkup:
     like_text = f"❤️ {format_number(likes)}" if rating != 1 else f"❤️ {format_number(likes)} · Вы"
     dislike_text = f"👎 {format_number(dislikes)}" if rating != -1 else f"👎 {format_number(dislikes)} · Вы"
@@ -80,6 +96,14 @@ def feed_keyboard(
         rows.append([
             types.InlineKeyboardButton(text="🏷 Отметить категорию", callback_data=f"circle_tags:{circle_id}"),
         ])
+        if admin_author_contact:
+            rows.append([
+                types.InlineKeyboardButton(
+                    text="👤 Узнать автора",
+                    callback_data=f"admin_contact_buy:{circle_id}",
+                    style=ButtonStyle.PRIMARY,
+                )
+            ])
     rows.append([
         types.InlineKeyboardButton(text="Следующий кружок  ▶️", callback_data=f"feed:next:{index}:{mode}", style=ButtonStyle.PRIMARY),
     ])
@@ -510,6 +534,7 @@ async def _render_feed(
         charge_amount = 0
         rating = 0
         allow_contact = False
+        admin_author_contact = False
         public_author_id = None
         insufficient_balance: int | None = None
         if not has_access:
@@ -552,6 +577,9 @@ async def _render_feed(
                 and author_profile
                 and author_profile.allow_contact_purchase
                 and author.username
+            )
+            admin_author_contact = await _admin_circle_author_is_configured(
+                session, circle, author
             )
 
         if reuse_circle_id is None or navigation_action is None:
@@ -600,6 +628,7 @@ async def _render_feed(
         rating=rating,
         author_id=public_author_id,
         allow_contact=allow_contact,
+        admin_author_contact=admin_author_contact,
         charge_amount=charge_amount,
         balance_after=user.balance,
         charge_label=charge_label,
@@ -741,6 +770,9 @@ async def open_feed_circle(
                 and author_profile.allow_contact_purchase
                 and author.username
             )
+            admin_author_contact = await _admin_circle_author_is_configured(
+                session, circle, author
+            )
             await session.commit()
 
     if insufficient_balance is not None:
@@ -770,6 +802,7 @@ async def open_feed_circle(
         rating=rating or 0,
         author_id=public_author_id,
         allow_contact=allow_contact,
+        admin_author_contact=admin_author_contact,
         charge_amount=charge_amount,
         balance_after=user.balance,
         charge_label=charge_label,
@@ -800,6 +833,7 @@ async def _send_circle_card(
     rating: int = 0,
     author_id: int | None = None,
     allow_contact: bool = False,
+    admin_author_contact: bool = False,
     charge_amount: int = 0,
     balance_after: int | None = None,
     charge_label: str = "🪙 Просмотр",
@@ -816,6 +850,7 @@ async def _send_circle_card(
             rating=rating,
             author_id=author_id,
             allow_contact=allow_contact,
+            admin_author_contact=admin_author_contact,
         ),
     )
     details_message_id = None
@@ -1018,6 +1053,9 @@ async def open_free_view_grant(callback: types.CallbackQuery, state: FSMContext)
             and author_profile.allow_contact_purchase
             and author.username
         )
+        admin_author_contact = await _admin_circle_author_is_configured(
+            session, circle, author
+        )
         circle_id = circle.id
         circle_file_id = circle.file_id
         markup = feed_keyboard(
@@ -1029,6 +1067,7 @@ async def open_free_view_grant(callback: types.CallbackQuery, state: FSMContext)
             rating=rating,
             author_id=public_author_id,
             allow_contact=allow_contact,
+            admin_author_contact=admin_author_contact,
         )
         balance_after = user.balance
         # Consume this grant and record the unique feed view before Telegram send.
@@ -1165,6 +1204,9 @@ async def _refresh_card_keyboard(
         author = await session.scalar(
             select(User).where(User.id == circle.author_id)
         )
+        admin_author_contact = await _admin_circle_author_is_configured(
+            session, circle, author
+        )
     public_author_id = (
         circle.author_id
         if not getattr(circle, "is_anonymous", False) and is_public_author(author)
@@ -1180,6 +1222,7 @@ async def _refresh_card_keyboard(
             rating=rating,
             author_id=public_author_id,
             allow_contact=False,
+            admin_author_contact=admin_author_contact,
         )
     )
 
