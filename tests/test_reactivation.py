@@ -89,6 +89,15 @@ def test_reactivation_eligibility_respects_opt_out_and_persisted_next_time(monke
     assert "users.last_activity_at <=" in sql
 
 
+def test_legacy_hourly_polling_setting_cannot_delay_random_reminders(monkeypatch):
+    _clear_reactivation_env(monkeypatch)
+    monkeypatch.setenv("REACTIVATION_CHECK_INTERVAL_SECONDS", "3600")
+
+    config = reactivation.get_reactivation_config()
+
+    assert config.interval_seconds == 60
+
+
 def test_reactivation_minimum_cannot_exceed_maximum(monkeypatch):
     _clear_reactivation_env(monkeypatch)
     monkeypatch.setenv("REACTIVATION_REPEAT_MIN_SECONDS", "14400")
