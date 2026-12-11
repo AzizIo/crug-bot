@@ -202,7 +202,7 @@ async def dispatch_one_content_campaign(bot: Bot) -> dict[str, int] | None:
                 try:
                     await bot.send_message(
                         telegram_id,
-                        new_content_notification_text(10 if stats["processed"] >= 0 else 10),
+                        new_content_notification_text(),
                         reply_markup=new_content_notification_keyboard(grant_id),
                     )
                 except TelegramRetryAfter as exc:
@@ -213,7 +213,16 @@ async def dispatch_one_content_campaign(bot: Bot) -> dict[str, int] | None:
                             campaign_id,
                             user_id,
                         )
-                        break
+                        async with AsyncSessionLocal() as session:
+                            campaign = await session.scalar(
+                                select(ContentNotificationCampaign)
+                                .where(ContentNotificationCampaign.id == campaign_id)
+                                .with_for_update()
+                            )
+                            if campaign:
+                                campaign.claimed_at = None
+                            await session.commit()
+                        return stats
                     await asyncio.sleep(float(exc.retry_after) + 0.1)
                     continue
                 except TelegramForbiddenError:
