@@ -131,7 +131,7 @@ class TgSuperstarsProvider:
     ) -> None:
         if config.provider != "tgsuperstars":
             raise PayoutConfigurationError("PAYOUT_PROVIDER must be 'tgsuperstars'")
-        if config.api_base_url.rstrip("/") != TGSUPERSTARS_API_BASE_URL:
+        if not config.api_base_url or config.api_base_url.rstrip("/") != TGSUPERSTARS_API_BASE_URL:
             raise PayoutConfigurationError(
                 "PAYOUT_API_BASE_URL must be the official TgSuperstars Partner API URL"
             )
