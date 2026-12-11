@@ -1986,7 +1986,7 @@ async def test_reactivation_random_schedule_respects_opt_out_and_activity(
         blocked.last_activity_at = now - timedelta(hours=8)
         blocked.next_reactivation_at = now
         active = await session.get(User, active_id)
-        active.last_activity_at = now
+        active.last_activity_at = now + timedelta(hours=10)
 
     async with pg_db.sessions() as session:
         due_user = await session.get(User, due_id)
