@@ -11,12 +11,19 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.db import AsyncSessionLocal
 from app.models.rating import Rating
+from app.models.content_category import ContentCategory
+from app.models.content_engagement import FreeViewGrant
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.models.viewrecord import ViewRecord
 from app.services.admin_notifications import notify_admins
 from app.services.marketplace import is_public_author
+from app.services.content_categories import (
+    category_vote_options,
+    get_circle_category,
+    vote_circle_category,
+)
 from app.services.economy import (
     charge_feed_view,
     configured_feed_view_cost,
@@ -62,10 +69,14 @@ def feed_keyboard(
     if author_id:
         rows.append([
             types.InlineKeyboardButton(text="👤 Профиль автора", callback_data=f"profile_author:{author_id}"),
-            types.InlineKeyboardButton(text="🏷 Теги", callback_data=f"circle_tags:{circle_id}"),
+            types.InlineKeyboardButton(text="🏷 Категория", callback_data=f"circle_tags:{circle_id}"),
         ])
         if allow_contact:
             rows.append([types.InlineKeyboardButton(text="🔓 Открыть контакт", callback_data=f"contact_buy:{author_id}")])
+    else:
+        rows.append([
+            types.InlineKeyboardButton(text="🏷 Отметить категорию", callback_data=f"circle_tags:{circle_id}"),
+        ])
     rows.append([
         types.InlineKeyboardButton(text="Следующий кружок  ▶️", callback_data=f"feed:next:{index}:{mode}", style=ButtonStyle.PRIMARY),
     ])
@@ -104,6 +115,7 @@ def _feed_mode_is_valid(mode: str) -> bool:
 
 def _insufficient_balance_keyboard() -> types.InlineKeyboardMarkup:
     return types.InlineKeyboardMarkup(inline_keyboard=[
+        [types.InlineKeyboardButton(text="🎬 Загрузить кружок · +6 CC после одобрения", callback_data="publish:start")],
         [types.InlineKeyboardButton(text="🎁 Заработать CC", callback_data="daily")],
         [types.InlineKeyboardButton(text="⭐ Купить CC", callback_data="coins")],
         [types.InlineKeyboardButton(text="🔗 Пригласить", callback_data="referral")],
@@ -561,7 +573,7 @@ async def _render_feed(
             preserve_cards=navigation_action is not None,
         )
         await message.answer(
-            "Недостаточно CC для просмотра. Заработай монеты в бонусах и заданиях или купи CC.",
+            "Недостаточно CC для просмотра. Можно получить +6 CC: загрузи кружок и дождись одобрения модерацией. Также доступны бонусы и задания.",
             reply_markup=_insufficient_balance_keyboard(),
         )
         return True
@@ -729,7 +741,7 @@ async def open_feed_circle(
             show_alert=True,
         )
         await callback.message.answer(
-            "Недостаточно CC для просмотра. Заработай монеты в бонусах и заданиях или купи CC.",
+            "Недостаточно CC для просмотра. Можно получить +6 CC: загрузи кружок и дождись одобрения модерацией. Также доступны бонусы и задания.",
             reply_markup=_insufficient_balance_keyboard(),
         )
         return
