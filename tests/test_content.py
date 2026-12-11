@@ -713,7 +713,8 @@ def test_receive_video_previews_reward_without_asking_for_category():
     preview = "\\n".join(text for text, _ in message.texts)
     assert "+6 CC" in preview
     assert "после одобрения" in preview
-    assert "Предпросмотр кружка" in preview\n    assert "Категорию" not in preview
+    assert "Предпросмотр кружка" in preview
+    assert "Категорию" not in preview
     assert "Выберите категорию" not in preview
     assert message.video_notes == [{"video_note": "telegram-file-id"}]
 
