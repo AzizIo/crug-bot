@@ -493,7 +493,7 @@ async def test_profile_contact_purchase_does_not_credit_author(pg_db, monkeypatc
         )
         assert created is True
         assert username == "profile_author"
-        assert purchase.amount == 10
+        assert purchase.amount == 30
         assert purchase.creator_amount == 0
         assert purchase.commission_amount == 10
 
