@@ -1,5 +1,4 @@
 import itertools
-import itertools
 import os
 import time
 from types import SimpleNamespace
