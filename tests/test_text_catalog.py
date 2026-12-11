@@ -26,6 +26,7 @@ def test_text_catalog_json_is_valid_complete_and_has_unique_originals():
     assert len(originals) == len(set(originals))
     assert text_catalog._REPLACEMENT_PATTERN is not None
     assert len(text_catalog._REPLACEMENTS) >= 1000
+    assert all(len(entry["text"]) <= 4096 for entry in entries)
 
     covered_files = {
         location.rsplit(":", 1)[0]

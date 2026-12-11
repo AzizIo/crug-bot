@@ -188,14 +188,8 @@ async def premium_emoji_middleware(
                     original_texts[field] = value
                     setattr(method, field, converted)
                     transformed = True
-    elif "text" in type(method).model_fields:
-        value = getattr(method, "text", None)
-        if isinstance(value, str):
-            cleaned = _plain_emoji_text(value)
-            if cleaned != value:
-                original_texts["text"] = value
-                setattr(method, "text", cleaned)
-                transformed = True
+    # Non-HTML methods (for example callback toasts) cannot carry custom-emoji
+    # entities. Keep their Unicode emoji as the safe native Telegram fallback.
 
     original_markup = getattr(method, "reply_markup", None)
     markup, markup_changed = premiumize_markup(original_markup)

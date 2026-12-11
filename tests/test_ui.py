@@ -116,18 +116,29 @@ def test_more_menu_does_not_expose_removed_sections():
     assert "feed:popular" not in callbacks
 
 
-def test_premium_button_uses_configured_emoji(monkeypatch):
-    monkeypatch.setenv("PREMIUM_EMOJI_ID", "valid-emoji-id")
-    button = premium_button("Premium", "premium")
-    assert button.icon_custom_emoji_id == "valid-emoji-id"
+def test_premium_button_uses_only_project_emoji_ids(monkeypatch):
+    from aiogram.types import InlineKeyboardMarkup
+    from app.utils.premium_emoji import EMOJI_IDS, premiumize_markup
+
+    monkeypatch.setenv("PREMIUM_EMOJI_ID", "not-a-verified-telegram-id")
+    button = premium_button("💎 Premium", "premium")
     assert button.style == ButtonStyle.SUCCESS
+    assert button.icon_custom_emoji_id is None
+
+    markup = InlineKeyboardMarkup(inline_keyboard=[[button]])
+    styled, changed = premiumize_markup(markup)
+    assert changed
+    styled_button = styled.inline_keyboard[0][0]
+    assert styled_button.icon_custom_emoji_id == EMOJI_IDS["💎"]
+    assert styled_button.text == "Premium"
+
     keyboard_button = next(
         button
         for row in main_menu().keyboard
         for button in row
-        if button.text == "Premium"
+        if button.text == "💎 Premium"
     )
-    assert keyboard_button.icon_custom_emoji_id == "valid-emoji-id"
+    assert keyboard_button.icon_custom_emoji_id is None
 
 
 def test_feed_keyboard_preserves_mode_within_telegram_limit():
@@ -406,7 +417,7 @@ def test_premium_emoji_middleware_falls_back_when_telegram_rejects_custom_emoji(
     assert calls == 2
 
 
-def test_premium_emoji_middleware_strips_icons_from_callback_toasts():
+def test_premium_emoji_middleware_preserves_unicode_in_callback_toasts():
     import asyncio
     from types import SimpleNamespace
 
@@ -420,7 +431,7 @@ def test_premium_emoji_middleware_strips_icons_from_callback_toasts():
     bot = SimpleNamespace(default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 
     async def request(_bot, outgoing_method):
-        assert outgoing_method.text == "Готово"
+        assert outgoing_method.text == "✅ Готово"
         return "sent"
 
     assert asyncio.run(premium_emoji_middleware(request, bot, method)) == "sent"

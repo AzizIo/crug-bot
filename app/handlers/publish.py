@@ -86,7 +86,7 @@ async def publish_start(callback: types.CallbackQuery, state: FSMContext) -> Non
     await callback.answer()
 
 
-@router.message(F.text.in_({"➕ Загрузить кружок", "Публикация", "📹 Публикация"}))
+@router.message(F.text.in_({"➕ Загрузить кружок", "📹 Загрузить кружок", "Загрузить кружок", "Публикация", "📹 Публикация"}))
 async def publish_from_keyboard(message: types.Message, state: FSMContext) -> None:
     from app.handlers.feed import clear_feed_messages
 
