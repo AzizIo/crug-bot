@@ -732,6 +732,7 @@ def test_admin_users_action_builds_working_list(monkeypatch):
 def test_admin_bulk_add_publishes_video_note_immediately(monkeypatch):
     import asyncio
     from types import SimpleNamespace
+    from unittest.mock import AsyncMock
 
     from app.handlers import admin as admin_handlers
     from app.models.videocircle import VideoCircle
