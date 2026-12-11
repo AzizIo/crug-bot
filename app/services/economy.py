@@ -174,7 +174,7 @@ async def _consume_active_coin_check_credits(
 ) -> None:
     """Spend expiring check coins before permanent balance credits (earliest expiry first)."""
     remaining_to_consume = amount
-    lots = await session.scalars(
+    lots = (await session.scalars(
         select(CoinCheckRedemption)
         .where(
             CoinCheckRedemption.user_id == user.id,
@@ -183,7 +183,7 @@ async def _consume_active_coin_check_credits(
         )
         .order_by(CoinCheckRedemption.expires_at, CoinCheckRedemption.id)
         .with_for_update()
-    )
+    )).all()
     for lot in lots:
         consumed = min(int(lot.remaining_amount), remaining_to_consume)
         if consumed:
