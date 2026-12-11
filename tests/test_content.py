@@ -758,11 +758,8 @@ def test_confirmation_creates_pending_circle_without_category_even_with_legacy_f
         message = SimpleNamespace(edit_text=AsyncMock())
         answer = AsyncMock()
 
-    async def ensure_profile(*_args):
-        return None
-
     monkeypatch.setattr(publish_handlers, "AsyncSessionLocal", Session)
-    monkeypatch.setattr(publish_handlers, "get_or_create_profile", ensure_profile)
+    assert not hasattr(publish_handlers, "get_or_create_profile")
     state = FakeState(
         {
             "publish_owner_id": 123,
@@ -813,7 +810,7 @@ class _NoopSession:
         return None
 
 
-def test_feed_preview_shows_one_coin_cost_before_video_and_has_open_button():
+def test_feed_preview_shows_one_coin_cost_before_video_and_has_open_button(monkeypatch):
     from app.handlers.feed import _send_feed_preview
 
     from app.handlers import feed as feed_handlers
