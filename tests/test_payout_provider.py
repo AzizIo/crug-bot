@@ -7,6 +7,7 @@ from app.services.payouts import (
     PayoutConfigurationError,
     PayoutProviderError,
     get_payout_config,
+    get_payout_provider,
     payouts_enabled,
 )
 from app.services.withdrawals import create_withdrawal_request
@@ -53,6 +54,24 @@ def test_invalid_payout_boolean_fails_closed(monkeypatch):
 
     with pytest.raises(PayoutConfigurationError, match="must be a boolean"):
         get_payout_config()
+
+
+def test_disabled_mode_returns_noop_provider(monkeypatch):
+    _clear_payout_env(monkeypatch)
+
+    assert isinstance(get_payout_provider(), DisabledPayoutProvider)
+
+
+def test_unregistered_provider_cannot_be_instantiated(monkeypatch):
+    _clear_payout_env(monkeypatch)
+    monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "true")
+    monkeypatch.setenv("PAYOUT_PROVIDER", "future-provider")
+    monkeypatch.setenv("PAYOUT_API_BASE_URL", "https://payments.example/v1")
+    monkeypatch.setenv("PAYOUT_API_KEY", "test-api-key")
+    monkeypatch.setenv("PAYOUT_WEBHOOK_SECRET", "test-webhook-secret")
+
+    with pytest.raises(PayoutConfigurationError, match="No reviewed payout adapter"):
+        get_payout_provider()
 
 
 def test_enabled_payouts_fail_closed_without_provider_credentials(monkeypatch):
