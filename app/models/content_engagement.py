@@ -106,7 +106,7 @@ class CircleCategoryVote(Base):
         Integer, ForeignKey("videocircles.id", ondelete="CASCADE"), nullable=False, index=True
     )
     category_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("content_categories.id", ondelete="RESTRICT"), nullable=False, index=True
+        Integer, ForeignKey("content_categories.id", ondelete="CASCADE"), nullable=False, index=True
     )
     created_at: Mapped[DateTime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
