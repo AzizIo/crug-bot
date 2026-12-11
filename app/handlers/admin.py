@@ -974,8 +974,17 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
     if data == "admin:first_purchase_bonus":
         await _show_first_purchase_bonus(callback)
         return
+    if data.startswith("admin:first_purchase_bonus_set:"):
+        parts = data.split(":")
+        if len(parts) != 3 or parts[2] not in {"0", "1"}:
+            await callback.answer("Некорректное действие кампании", show_alert=True)
+            return
+        await _set_first_purchase_bonus(callback, enabled=parts[2] == "1")
+        return
     if data == "admin:first_purchase_bonus_toggle":
-        await _toggle_first_purchase_bonus(callback)
+        # Old keyboards contain a non-idempotent toggle callback. Refresh only;
+        # never let a stale button reverse the current campaign state.
+        await _show_first_purchase_bonus(callback)
         return
     if data == "admin:advertising_task_create":
         await state.set_state(AdminAdvertisingTask.waiting_for_code)
@@ -985,8 +994,24 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         )
         await callback.answer()
         return
+    if data.startswith("admin:advertising_task_set:"):
+        parts = data.split(":")
+        if (
+            len(parts) != 4
+            or _parse_admin_callback_int(parts[2]) is None
+            or parts[3] not in {"0", "1"}
+        ):
+            await callback.answer("Некорректное действие с заданием", show_alert=True)
+            return
+        await _set_advertising_task_active(
+            callback,
+            parts[2],
+            active=parts[3] == "1",
+        )
+        return
     if data.startswith("admin:advertising_task_toggle:"):
-        await _toggle_advertising_task(callback, data.rsplit(":", 1)[1])
+        # Old keyboards contain a toggle callback without the requested state.
+        await _show_advertising_tasks(callback)
         return
     if data.startswith("admin:profile_review:"):
         await _show_profile_review(callback, data.rsplit(":", 1)[1])
@@ -2599,8 +2624,8 @@ async def _show_advertising_tasks(
             .limit(ADMIN_QUEUE_PAGE_SIZE)
         )).all())
     rows = [[InlineKeyboardButton(
-        text=f"{'🟢' if task.is_active else '⚪'} {task.title[:36]} · {task.reward_amount} CC",
-        callback_data=f"admin:advertising_task_toggle:{task.id}",
+        text=f"{'🟢 Выключить' if task.is_active else '⚪ Включить'} · {task.title[:30]} · {task.reward_amount} CC",
+        callback_data=f"admin:advertising_task_set:{task.id}:{0 if task.is_active else 1}",
     )] for task in tasks]
     navigation = []
     if offset:
@@ -2659,14 +2684,16 @@ async def _show_first_purchase_bonus(callback: CallbackQuery) -> None:
             f"Награда: <b>{campaign.percent}%</b> · длительность: <b>{campaign.duration_hours} ч.</b>"
         )
         button_text = "⏹ Отключить кампанию"
+        desired_enabled = False
     else:
         campaign_status = "⚪ Кампания не активна."
         button_text = f"▶️ Активировать на {config['hours']} ч. · {config['percent']}%"
+        desired_enabled = True
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
             text=button_text,
-            callback_data="admin:first_purchase_bonus_toggle",
-            style=ButtonStyle.SUCCESS if not campaign else ButtonStyle.DANGER,
+            callback_data=f"admin:first_purchase_bonus_set:{1 if desired_enabled else 0}",
+            style=ButtonStyle.SUCCESS if desired_enabled else ButtonStyle.DANGER,
         )],
         [InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:main")],
     ])
@@ -2680,17 +2707,25 @@ async def _show_first_purchase_bonus(callback: CallbackQuery) -> None:
     await callback.answer()
 
 
-async def _toggle_first_purchase_bonus(callback: CallbackQuery) -> None:
-    try:
-        config = configured_first_purchase_bonus()
-    except ValueError as exc:
-        await callback.answer(str(exc), show_alert=True)
-        return
-    if config["percent"] < 1:
-        await callback.answer("Процент бонуса должен быть больше нуля", show_alert=True)
-        return
+async def _set_first_purchase_bonus(
+    callback: CallbackQuery,
+    *,
+    enabled: bool,
+) -> None:
+    config = None
+    if enabled:
+        try:
+            config = configured_first_purchase_bonus()
+        except ValueError as exc:
+            await callback.answer(str(exc), show_alert=True)
+            return
+        if config["percent"] < 1:
+            await callback.answer("Процент бонуса должен быть больше нуля", show_alert=True)
+            return
+
     now = datetime.now(timezone.utc)
     async with AsyncSessionLocal() as session:
+        # Serialize campaign changes across bot instances.
         await session.execute(select(func.pg_advisory_xact_lock(184227, 0)))
         active_campaign = await session.scalar(
             select(FirstPurchaseCampaign)
@@ -2703,30 +2738,40 @@ async def _toggle_first_purchase_bonus(callback: CallbackQuery) -> None:
             .limit(1)
             .with_for_update()
         )
-        if active_campaign:
-            active_campaign.is_active = False
+        if enabled:
+            if active_campaign is None:
+                await session.execute(
+                    update(FirstPurchaseCampaign)
+                    .where(FirstPurchaseCampaign.is_active.is_(True))
+                    .values(is_active=False)
+                )
+                admin_user = await session.scalar(
+                    select(User).where(User.telegram_id == callback.from_user.id)
+                )
+                session.add(FirstPurchaseCampaign(
+                    percent=config["percent"],
+                    duration_hours=config["hours"],
+                    started_at=now,
+                    expires_at=now + timedelta(hours=config["hours"]),
+                    is_active=True,
+                    created_by=admin_user.id if admin_user else None,
+                ))
         else:
             await session.execute(
                 update(FirstPurchaseCampaign)
                 .where(FirstPurchaseCampaign.is_active.is_(True))
                 .values(is_active=False)
             )
-            admin_user = await session.scalar(
-                select(User).where(User.telegram_id == callback.from_user.id)
-            )
-            session.add(FirstPurchaseCampaign(
-                percent=config["percent"],
-                duration_hours=config["hours"],
-                started_at=now,
-                expires_at=now + timedelta(hours=config["hours"]),
-                is_active=True,
-                created_by=admin_user.id if admin_user else None,
-            ))
         await session.commit()
     await _show_first_purchase_bonus(callback)
 
 
-async def _toggle_advertising_task(callback: CallbackQuery, task_id_text: str) -> None:
+async def _set_advertising_task_active(
+    callback: CallbackQuery,
+    task_id_text: str,
+    *,
+    active: bool,
+) -> None:
     if _parse_admin_callback_int(task_id_text) is None:
         await callback.answer("Некорректное задание", show_alert=True)
         return
@@ -2735,11 +2780,12 @@ async def _toggle_advertising_task(callback: CallbackQuery, task_id_text: str) -
             select(AdvertisingTask)
             .where(AdvertisingTask.id == int(task_id_text))
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if not task:
             await callback.answer("Задание не найдено", show_alert=True)
             return
-        task.is_active = not task.is_active
+        task.is_active = active
         await session.commit()
     await _show_advertising_tasks(callback)
 

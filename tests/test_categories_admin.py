@@ -1,4 +1,6 @@
 import asyncio
+
+import pytest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -132,3 +134,83 @@ def test_category_admin_id_parser_rejects_malformed_and_out_of_range_ids(monkeyp
     assert categories_admin._is_admin(42)
     assert categories_admin._is_admin(900000001)
     assert not categories_admin._is_admin(2)
+
+
+def test_category_toggle_buttons_encode_the_desired_state():
+    categories = [
+        SimpleNamespace(id=1, emoji="", name="Active", is_active=True),
+        SimpleNamespace(id=2, emoji="", name="Inactive", is_active=False),
+    ]
+
+    keyboard = categories_admin._selection_keyboard(
+        categories,
+        "toggle",
+        offset=0,
+        total=2,
+    )
+    callbacks = [
+        button.callback_data
+        for row in keyboard.inline_keyboard
+        for button in row
+    ]
+
+    assert "admin:categories:set-active:1:0" in callbacks
+    assert "admin:categories:set-active:2:1" in callbacks
+    assert not any(value.startswith("admin:categories:toggle:") for value in callbacks)
+
+
+@pytest.mark.asyncio
+async def test_category_set_active_is_idempotent_on_duplicate_callback(monkeypatch):
+    from sqlalchemy.dialects import postgresql
+
+    monkeypatch.setenv("ADMIN_IDS", "42")
+    category = SimpleNamespace(id=5, is_active=False)
+    statements = []
+
+    class Session:
+        committed = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, statement):
+            statements.append(statement)
+            return category
+
+        async def commit(self):
+            self.committed = True
+
+    sessions = []
+
+    def session_factory():
+        session = Session()
+        sessions.append(session)
+        return session
+
+    monkeypatch.setattr(categories_admin, "AsyncSessionLocal", session_factory)
+    callback = _callback("admin:categories:set-active:5:1", 42)
+
+    await categories_admin.category_admin_select(callback, FakeState())
+    await categories_admin.category_admin_select(callback, FakeState())
+
+    assert category.is_active is True
+    assert all(session.committed for session in sessions)
+    assert len(statements) == 2
+    for statement in statements:
+        sql = str(statement.compile(dialect=postgresql.dialect()))
+        assert "FOR UPDATE" in sql
+
+
+@pytest.mark.asyncio
+async def test_legacy_category_toggle_callback_only_refreshes_list(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "42")
+    refresh = AsyncMock()
+    monkeypatch.setattr(categories_admin, "_show_category_page", refresh)
+    callback = _callback("admin:categories:toggle:5", 42)
+
+    await categories_admin.category_admin_select(callback, FakeState())
+
+    refresh.assert_awaited_once_with(callback, "toggle", 0)
