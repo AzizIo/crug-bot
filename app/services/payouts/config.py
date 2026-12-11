@@ -84,5 +84,10 @@ _IMPLEMENTED_PROVIDER_NAMES: frozenset[str] = frozenset()
 
 
 def payouts_enabled() -> bool:
-    config = get_payout_config()
+    try:
+        config = get_payout_config()
+    except PayoutConfigurationError:
+        # Invalid settings must disable payouts, never crash a bot callback or
+        # accidentally fall back to an alternate/manual transfer path.
+        return False
     return config.enabled and config.provider in _IMPLEMENTED_PROVIDER_NAMES
