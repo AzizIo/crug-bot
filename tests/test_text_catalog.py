@@ -90,6 +90,16 @@ def test_catalog_no_longer_promises_disabled_creator_earnings():
     ) in originals
 
 
+    current_creator_copy = {
+        "Создай анкету, публикуй кружки и собери их в коллекцию. Цена набора — на твой выбор.\n",
+        "После одобрения кружок появится в ленте.\n\n",
+        "💼 Начисления за публикации, просмотры и продажи сейчас отключены.\n",
+        "Старый баланс VC можно вывести вручную после проверки через Telegram Stars или TON.\n\n",
+        "Доступно только с 18 лет. Материалы с несовершеннолетними, незаконный контент и насилие запрещены. Публикации проходят модерацию.",
+    }
+    assert current_creator_copy <= originals
+
+
 def test_short_words_are_replaced_only_as_whole_words(monkeypatch):
     replacements = {
         "Да": "Конечно",
