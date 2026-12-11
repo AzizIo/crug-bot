@@ -55,11 +55,20 @@ def _admin_queue_keyboard(requests: list[CreatorWithdrawal], offset: int, total:
 
 
 def _request_keyboard(request_id: int) -> types.InlineKeyboardMarkup:
-    return types.InlineKeyboardMarkup(inline_keyboard=[
-        [types.InlineKeyboardButton(text="✅ Выплата выполнена", callback_data=f"admin:withdrawal:paid-confirm:{request_id}")],
-        [types.InlineKeyboardButton(text="❌ Отклонить и вернуть VC", callback_data=f"admin:withdrawal:reject:{request_id}")],
+    rows = []
+    if payouts_enabled():
+        rows.append([types.InlineKeyboardButton(
+            text="✅ Выплата выполнена",
+            callback_data=f"admin:withdrawal:paid-confirm:{request_id}",
+        )])
+    rows.extend([
+        [types.InlineKeyboardButton(
+            text="❌ Отклонить и вернуть VC",
+            callback_data=f"admin:withdrawal:reject:{request_id}",
+        )],
         [types.InlineKeyboardButton(text="⬅️ К заявкам", callback_data="admin:withdrawals")],
     ])
+    return types.InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 @router.callback_query(F.data == "creator:withdrawal:start")
