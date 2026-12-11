@@ -222,15 +222,25 @@ async def _prepare_next_recipient(
         return user_id, telegram_id, grant.id, should_send
 
 
-async def _refresh_campaign_claim(campaign_id: int) -> None:
+async def _refresh_campaign_claim(campaign_id: int, grant_id: int) -> None:
+    now = datetime.now(timezone.utc)
     async with AsyncSessionLocal() as session:
         campaign = await session.scalar(
             select(ContentNotificationCampaign)
             .where(ContentNotificationCampaign.id == campaign_id)
             .with_for_update()
         )
-        if campaign and campaign.completed_at is None:
-            campaign.claimed_at = datetime.now(timezone.utc)
+        grant = await session.scalar(
+            select(FreeViewGrant)
+            .where(FreeViewGrant.id == grant_id)
+            .with_for_update()
+        )
+        if campaign and grant and campaign.completed_at is None:
+            # Keep both the campaign claim and this in-flight delivery fresh.
+            # Otherwise a long Telegram retry_after could be mistaken for a
+            # crashed worker by another scheduler process.
+            campaign.claimed_at = now
+            grant.delivery_started_at = now
             await session.commit()
 
 
@@ -301,7 +311,7 @@ async def _send_one_grant(
                     delivered=False,
                 )
                 return False
-            await _refresh_campaign_claim(campaign_id)
+            await _refresh_campaign_claim(campaign_id, grant_id)
             await asyncio.sleep(float(exc.retry_after) + 0.1)
             continue
         except TelegramForbiddenError:
