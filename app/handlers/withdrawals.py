@@ -18,6 +18,7 @@ from app.services.withdrawals import (
     create_withdrawal_request,
     reject_withdrawal,
 )
+from app.services.payouts import payouts_enabled
 
 router = Router(name="creator_withdrawals")
 PAGE_SIZE = 20
@@ -64,6 +65,9 @@ def _request_keyboard(request_id: int) -> types.InlineKeyboardMarkup:
 @router.callback_query(F.data == "creator:withdrawal:start")
 async def start_withdrawal(callback: types.CallbackQuery, state: FSMContext) -> None:
     await state.clear()
+    if not payouts_enabled():
+        await callback.answer("Выплаты авторам временно отключены.", show_alert=True)
+        return
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         if not user:
@@ -90,6 +94,10 @@ async def start_withdrawal(callback: types.CallbackQuery, state: FSMContext) -> 
 
 @router.callback_query(F.data.startswith("creator:withdrawal:method:"))
 async def choose_withdrawal_method(callback: types.CallbackQuery, state: FSMContext) -> None:
+    if not payouts_enabled():
+        await state.clear()
+        await callback.answer("Выплаты авторам временно отключены.", show_alert=True)
+        return
     method = (callback.data or "").rsplit(":", 1)[-1]
     if method not in METHOD_LABELS:
         await callback.answer("Способ выплаты не поддерживается", show_alert=True)
@@ -116,6 +124,10 @@ async def choose_withdrawal_method(callback: types.CallbackQuery, state: FSMCont
 
 @router.message(CreatorWithdrawalFlow.amount, F.text)
 async def receive_withdrawal_amount(message: types.Message, state: FSMContext) -> None:
+    if not payouts_enabled():
+        await state.clear()
+        await message.answer("Выплаты авторам временно отключены.")
+        return
     raw = (message.text or "").strip()
     amount = parse_bounded_int(raw, minimum=1, maximum=2**63 - 1)
     if amount is None:
@@ -148,6 +160,10 @@ async def receive_withdrawal_amount(message: types.Message, state: FSMContext) -
 
 @router.message(CreatorWithdrawalFlow.details, F.text)
 async def receive_withdrawal_details(message: types.Message, state: FSMContext) -> None:
+    if not payouts_enabled():
+        await state.clear()
+        await message.answer("Выплаты авторам временно отключены.")
+        return
     details = (message.text or "").strip()
     if not details or len(details) > 256:
         await message.answer("Реквизиты должны содержать от 1 до 256 символов.")
@@ -307,6 +323,9 @@ async def admin_withdrawal_view(callback: types.CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith("admin:withdrawal:paid-confirm:"))
 async def admin_withdrawal_paid_confirm(callback: types.CallbackQuery) -> None:
+    if not payouts_enabled():
+        await callback.answer("Выплаты авторам временно отключены.", show_alert=True)
+        return
     if callback.from_user.id not in _admin_ids():
         await callback.answer("Нет доступа", show_alert=True)
         return
@@ -328,6 +347,9 @@ async def admin_withdrawal_paid_confirm(callback: types.CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith("admin:withdrawal:paid:"))
 async def admin_withdrawal_paid(callback: types.CallbackQuery) -> None:
+    if not payouts_enabled():
+        await callback.answer("Выплаты авторам временно отключены.", show_alert=True)
+        return
     if callback.from_user.id not in _admin_ids():
         await callback.answer("Нет доступа", show_alert=True)
         return
