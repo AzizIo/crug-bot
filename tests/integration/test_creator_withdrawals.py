@@ -12,6 +12,17 @@ from app.services.withdrawals import (
 )
 
 
+@pytest.fixture(autouse=True)
+def enable_legacy_withdrawal_tests(monkeypatch):
+    # These integration tests exercise the already-reviewed manual workflow;
+    # production remains fail-closed by default.
+    monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "true")
+    monkeypatch.setenv("PAYOUT_PROVIDER", "test")
+    monkeypatch.setenv("PAYOUT_API_BASE_URL", "https://payout-test.example")
+    monkeypatch.setenv("PAYOUT_API_KEY", "test-only")
+    monkeypatch.setenv("PAYOUT_WEBHOOK_SECRET", "test-only")
+
+
 @pytest.mark.asyncio
 async def test_withdrawal_request_reserves_vc_and_success_keeps_it_reserved(pg_db):
     author_id = await pg_db.create_user(withdrawable_balance=500)
