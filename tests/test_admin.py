@@ -447,6 +447,7 @@ async def test_approved_circle_awards_author_six_cc_once(monkeypatch):
 
     session = ModerationSession()
     monkeypatch.setattr(admin, "AsyncSessionLocal", lambda: session)
+    monkeypatch.setattr(admin, "register_published_circle", AsyncMock(return_value=None))
     credit = AsyncMock()
 
     async def apply_credit(db_session, user, amount, kind, description, **kwargs):
@@ -538,6 +539,7 @@ async def test_referral_notification_uses_actual_default_reward(monkeypatch):
 
     session = ModerationSession()
     monkeypatch.setattr(admin, "AsyncSessionLocal", lambda: session)
+    monkeypatch.setattr(admin, "register_published_circle", AsyncMock(return_value=None))
 
     async def apply_credit(db_session, user, amount, kind, description, **kwargs):
         user.balance += amount
