@@ -316,10 +316,13 @@ class TgSuperstarsProvider:
             return False
         if not _WEBHOOK_ID_RE.fullmatch(webhook_id):
             return False
-        try:
-            timestamp_value = int(timestamp)
-        except (TypeError, ValueError):
+        if not re.fullmatch(r"\d{10,12}", timestamp):
             return False
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", signature):
+            return False
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", signature_v2):
+            return False
+        timestamp_value = int(timestamp)
         if abs(time.time() - timestamp_value) >= 300:
             return False
 
@@ -330,9 +333,9 @@ class TgSuperstarsProvider:
             timestamp.encode("ascii") + b"." + payload,
             hashlib.sha256,
         ).hexdigest()
-        if not hmac.compare_digest(expected_v1, signature):
+        if not hmac.compare_digest(expected_v1, signature.lower()):
             return False
-        if not hmac.compare_digest(expected_v2, signature_v2):
+        if not hmac.compare_digest(expected_v2, signature_v2.lower()):
             return False
 
         try:
