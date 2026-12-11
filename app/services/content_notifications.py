@@ -10,7 +10,7 @@ from aiogram.exceptions import (
     TelegramRetryAfter,
 )
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from app.db import AsyncSessionLocal
 from app.models.content_engagement import (
