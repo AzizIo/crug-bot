@@ -202,8 +202,14 @@ async def _prepare_next_recipient(
             # This recipient was already completed or permanently failed.
             pass
         elif grant.delivery_started_at is not None:
+            if grant.delivery_started_at > now - CAMPAIGN_CLAIM_TTL:
+                # Another worker may still be inside Telegram's send call.
+                # Yield the campaign rather than racing that in-flight attempt.
+                campaign.claimed_at = None
+                await session.commit()
+                return None
             # A prior worker died during an ambiguous network operation. Do not
-            # send a second notification to this user.
+            # send a second notification to this user after the attempt went stale.
             grant.delivery_failed = True
             campaign.failed_count += 1
         else:
