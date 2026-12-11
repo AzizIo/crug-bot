@@ -1,0 +1,42 @@
+from collections.abc import Callable
+import re
+
+from .config import PayoutConfig, PayoutConfigurationError, get_payout_config
+from .disabled import DisabledPayoutProvider
+from .providers import PayoutProvider
+
+
+ProviderFactory = Callable[[PayoutConfig], PayoutProvider]
+_PROVIDER_FACTORIES: dict[str, ProviderFactory] = {}
+
+
+def register_provider(name: str, factory: ProviderFactory) -> None:
+    """Register a reviewed concrete adapter from its own provider module."""
+    normalized = (name or "").strip().lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,31}", normalized):
+        raise PayoutConfigurationError("Invalid payout provider name")
+    if normalized in {"none", "disabled"} or normalized in _PROVIDER_FACTORIES:
+        raise PayoutConfigurationError("Payout provider name is reserved or already registered")
+    _PROVIDER_FACTORIES[normalized] = factory
+
+
+def payouts_enabled() -> bool:
+    try:
+        config = get_payout_config()
+    except PayoutConfigurationError:
+        # Invalid settings must disable payouts, never crash a bot callback or
+        # accidentally fall back to an alternate/manual transfer path.
+        return False
+    return config.enabled and config.provider in _PROVIDER_FACTORIES
+
+
+def get_payout_provider() -> PayoutProvider:
+    config = get_payout_config()
+    if not config.enabled:
+        return DisabledPayoutProvider()
+    factory = _PROVIDER_FACTORIES.get(config.provider)
+    if factory is None:
+        raise PayoutConfigurationError(
+            f"No reviewed payout adapter is registered for provider {config.provider!r}"
+        )
+    return factory(config)

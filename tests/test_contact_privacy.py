@@ -6,6 +6,75 @@ import pytest
 from app.services import marketplace
 
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("created", [True, False])
+async def test_successful_contact_purchase_reveals_author_username_and_link(monkeypatch, created):
+    from app.handlers import profiles
+
+    buyer = SimpleNamespace(
+        id=1,
+        telegram_id=1001,
+        balance=70,
+        is_blocked=False,
+        is_anonymous=False,
+    )
+    author = SimpleNamespace(
+        id=2,
+        telegram_id=2002,
+        username="public_author",
+        is_blocked=False,
+        is_anonymous=False,
+    )
+    purchase = SimpleNamespace(amount=30)
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        def __init__(self):
+            self.values = [buyer, author]
+
+        async def scalar(self, _statement):
+            return self.values.pop(0)
+
+        async def commit(self):
+            return None
+
+        async def rollback(self):
+            return None
+
+    monkeypatch.setenv("ADMIN_IDS", "")
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", Session)
+    purchase_contact = AsyncMock(return_value=(purchase, "public_author", created))
+    monkeypatch.setattr(profiles, "purchase_contact", purchase_contact)
+
+    message = SimpleNamespace(answer=AsyncMock())
+    callback = SimpleNamespace(
+        data="contact_buy:2",
+        from_user=SimpleNamespace(id=1001),
+        message=message,
+        answer=AsyncMock(),
+    )
+
+    await profiles.buy_contact(callback)
+
+    purchase_contact.assert_awaited_once()
+    text = message.answer.await_args.args[0]
+    assert "@public_author" in text
+    assert "https://t.me/public_author" in text
+    if created:
+        assert "Списано: <b>30</b> CC" in text
+        assert "70" in text
+    else:
+        assert "Повторное списание не требуется" in text
+        assert "Списано:" not in text
+    callback.answer.assert_awaited_once_with("Контакт открыт")
+
+
 class ContactSession:
     def __init__(self, values):
         self.values = list(values)
@@ -34,11 +103,12 @@ async def test_existing_contact_purchase_stays_available_when_new_purchases_are_
     author = SimpleNamespace(
         id=2,
         telegram_id=2000,
+        username="current_username",
         is_blocked=False,
         is_anonymous=False,
         referrer_id=None,
     )
-    existing = SimpleNamespace(username="saved_username", amount=10)
+    existing = SimpleNamespace(username="old_username", amount=10)
     session = ContactSession([_profile(contact_enabled=False), existing])
 
     async def lock_users(_session, *_ids):
@@ -53,7 +123,8 @@ async def test_existing_contact_purchase_stays_available_when_new_purchases_are_
     )
 
     assert purchase is existing
-    assert username == "saved_username"
+    assert username == "current_username"
+    assert existing.username == "current_username"
     assert created is False
     assert session.scalar_calls == 2
 

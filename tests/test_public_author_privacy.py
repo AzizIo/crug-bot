@@ -42,6 +42,20 @@ def test_creator_onboarding_explains_approval_bonus_and_disabled_payouts():
     )
 
 
+def test_old_withdrawable_balance_does_not_expose_a_payout_button():
+    from app.handlers.profiles import profile_keyboard
+
+    profile = SimpleNamespace()
+    keyboard = profile_keyboard(profile, own=True, has_withdrawable_balance=True)
+    callbacks = [
+        button.callback_data
+        for row in keyboard.inline_keyboard
+        for button in row
+    ]
+
+    assert "creator:withdrawal:start" not in callbacks
+
+
 @pytest.mark.parametrize(
     ("is_blocked", "is_anonymous", "telegram_id", "admin_ids", "expected"),
     [

@@ -8,8 +8,9 @@ from app.handlers import admin, categories_admin, premium, profiles, withdrawals
 
 @pytest.mark.asyncio
 async def test_withdrawal_rejects_huge_amount_before_reading_fsm(monkeypatch):
+    monkeypatch.setattr(withdrawals, "payouts_enabled", lambda: True)
     message = SimpleNamespace(text="9" * 4096, answer=AsyncMock())
-    state = SimpleNamespace(get_data=AsyncMock())
+    state = SimpleNamespace(get_data=AsyncMock(), clear=AsyncMock())
 
     await withdrawals.receive_withdrawal_amount(message, state)
 

@@ -12,6 +12,15 @@ from app.services.withdrawals import (
 )
 
 
+@pytest.fixture(autouse=True)
+def enable_legacy_withdrawal_tests(monkeypatch):
+    # Exercise reserve/refund bookkeeping in isolation. This does not register
+    # or enable a production payout provider.
+    from app.services import withdrawals
+
+    monkeypatch.setattr(withdrawals, "payouts_enabled", lambda: True)
+
+
 @pytest.mark.asyncio
 async def test_withdrawal_request_reserves_vc_and_success_keeps_it_reserved(pg_db):
     author_id = await pg_db.create_user(withdrawable_balance=500)
