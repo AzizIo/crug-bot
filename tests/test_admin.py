@@ -565,3 +565,132 @@ async def test_referral_notification_uses_actual_default_reward(monkeypatch):
     assert bot.send_message.await_count == 2
     assert bot.send_message.await_args_list[0].args[0] == 90099
     assert "3 CC" in bot.send_message.await_args_list[0].args[1]
+
+
+@pytest.mark.asyncio
+async def test_admin_user_block_action_is_idempotent_on_duplicate_callback(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "42")
+    target = SimpleNamespace(id=9, telegram_id=9009, is_blocked=False)
+
+    class Session:
+        committed = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return target
+
+        async def commit(self):
+            self.committed = True
+
+    sessions = []
+
+    def session_factory():
+        session = Session()
+        sessions.append(session)
+        return session
+
+    monkeypatch.setattr(admin, "AsyncSessionLocal", session_factory)
+    refresh = AsyncMock()
+    monkeypatch.setattr(admin, "_show_admin_users", refresh)
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=42),
+        answer=AsyncMock(),
+    )
+
+    await admin._set_admin_user_block(callback, "9", blocked=True)
+    await admin._set_admin_user_block(callback, "9", blocked=True)
+
+    assert target.is_blocked is True
+    assert len(sessions) == 2
+    assert all(session.committed for session in sessions)
+    assert refresh.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_admin_user_cannot_be_blocked_through_admin_panel(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "42,99")
+    target = SimpleNamespace(id=9, telegram_id=99, is_blocked=False)
+
+    class Session:
+        committed = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return target
+
+        async def commit(self):
+            self.committed = True
+
+    session = Session()
+    monkeypatch.setattr(admin, "AsyncSessionLocal", lambda: session)
+    refresh = AsyncMock()
+    monkeypatch.setattr(admin, "_show_admin_users", refresh)
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=42),
+        answer=AsyncMock(),
+    )
+
+    await admin._set_admin_user_block(callback, "9", blocked=True)
+
+    assert target.is_blocked is False
+    assert session.committed is False
+    callback.answer.assert_awaited_once_with(
+        "Нельзя блокировать аккаунт администратора.",
+        show_alert=True,
+    )
+    refresh.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_admin_block_confirmation_encodes_desired_state_and_rejects_admin_lockout(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "42")
+
+    class Session:
+        def __init__(self, target):
+            self.target = target
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return self.target
+
+    target = SimpleNamespace(id=9, telegram_id=9009, is_blocked=False)
+    monkeypatch.setattr(
+        admin,
+        "AsyncSessionLocal",
+        lambda: Session(target),
+    )
+    edit_text = AsyncMock()
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=42),
+        message=SimpleNamespace(edit_text=edit_text),
+        answer=AsyncMock(),
+    )
+
+    await admin._show_toggle_block_confirmation(callback, "9")
+
+    markup = edit_text.await_args.kwargs["reply_markup"]
+    apply_button = markup.inline_keyboard[0][0]
+    assert apply_button.callback_data == "admin:toggle_block_apply:9:1"
+
+    target.telegram_id = 42
+    await admin._show_toggle_block_confirmation(callback, "9")
+    callback.answer.assert_awaited_with(
+        "Нельзя блокировать аккаунт администратора.",
+        show_alert=True,
+    )
+    assert edit_text.await_count == 1
