@@ -6,7 +6,7 @@
 - Internal currency with fixed-price feed views, Premium subscription, and author collections
 - Daily rewards and configurable referral bonuses
 - Moderated author profiles, paid collection access, and paid contact opening
-- Creator earnings from publications, views, bundles, and profile contacts disabled; existing balances are preserved
+- Creators receive a one-time 6 CC bonus for each approved circle; revenue from views, bundle sales, and profile contact openings is not paid to creators; existing balances are preserved
 - Admin panel, video publication preview, pre-publication moderation, and complaint review
 - Admin broadcasts and one-off advertising campaigns
 - Optional mandatory subscription to sponsor channels
@@ -63,9 +63,9 @@ PostgreSQL и Redis доступны только внутри Docker-сети, 
 ### Анкеты и покупки авторского контента
 
 Анкеты авторов, профили, полные коллекции и платное открытие контакта остаются доступны.
-Покупатель по-прежнему оплачивает доступ Circles Coin. Новые авторские начисления за
-одобрение публикаций, уникальные просмотры, покупки наборов и открытие контактов
-отключены: поступления от этих покупок остаются проекту. Ранее накопленные VC,
+Покупатель по-прежнему оплачивает доступ Circles Coin. За каждый одобренный кружок автор получает разовый бонус 6 CC. Начисления за просмотры,
+покупки наборов и открытие контактов авторам отключены: поступления от этих покупок
+остаются проекту. Ранее накопленные VC,
 балансы и заявки на вывод не удаляются; старые заявки администратор может завершить вручную.
 
 Стоимость просмотра нового кружка фиксирована — **1 Circle Coin**. Она не настраивается через `.env` или автором.
@@ -106,8 +106,8 @@ PostgreSQL и Redis доступны только внутри Docker-сети, 
 задавать название или обложку не нужно — автор самостоятельно устанавливает только цену
 всей коллекции. Новые одобренные кружки автоматически появляются в текущей коллекции.
 При покупке атомарно списывается цена коллекции, а покупателю сохраняется неизменяемый
-снимок состава на момент оплаты. Новые авторские начисления отключены, поэтому выручка
-от таких покупок остаётся проекту.
+снимок состава на момент оплаты. Выплаты авторам за покупки коллекций отключены,
+поэтому выручка от таких покупок остаётся проекту.
 Новые кружки, одобренные после покупки, в ранее купленный снимок не входят. Повторная
 покупка не списывает деньги повторно.
 
