@@ -71,7 +71,6 @@ class PublishNavigationMiddleware(BaseMiddleware):
         active_state = await state.get_state() if state else None
         should_clear = (
             active_state in {
-                PublishCircle.waiting_for_category.state,
                 PublishCircle.waiting_for_metadata.state,
                 PublishCircle.waiting_for_video.state,
                 PublishCircle.confirming.state,
