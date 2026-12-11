@@ -91,9 +91,18 @@ def _selection_keyboard(
         label = f"{category.emoji} {category.name}".strip()
         if action == "toggle":
             label = f"{'🟢' if category.is_active else '⚪'} {label}"
+        if action == "toggle":
+            desired_active = not category.is_active
+            callback_data = (
+                f"admin:categories:set-active:{category.id}:"
+                f"{1 if desired_active else 0}"
+            )
+            label = f"{'🟢 Выключить' if category.is_active else '⚪ Включить'} · {label}"
+        else:
+            callback_data = f"admin:categories:{action}:{category.id}"
         rows.append([types.InlineKeyboardButton(
             text=label[:64],
-            callback_data=f"admin:categories:{action}:{category.id}",
+            callback_data=callback_data,
         )])
     rows.extend(_page_keyboard(action, offset, total).inline_keyboard[:-1])
     rows.append([types.InlineKeyboardButton(
@@ -257,6 +266,7 @@ async def category_admin_page(callback: types.CallbackQuery) -> None:
         "admin:categories:edit:",
         "admin:categories:order:",
         "admin:categories:toggle:",
+        "admin:categories:set-active:",
         "admin:categories:delete:",
     ))
 )
@@ -265,13 +275,44 @@ async def category_admin_select(callback: types.CallbackQuery, state: FSMContext
         await callback.answer("Нет доступа", show_alert=True)
         return
     data = callback.data or ""
-    _, _, action, category_id_text = data.split(":", 3)
+    parts = data.split(":")
+    if len(parts) >= 3:
+        action = parts[2]
+    else:
+        await callback.answer("Некорректное действие", show_alert=True)
+        return
+
+    if action == "toggle":
+        # Old keyboards only requested a toggle and are unsafe to replay.
+        await _show_category_page(callback, "toggle", 0)
+        return
+    if action == "set-active":
+        if len(parts) != 5 or parts[4] not in {"0", "1"}:
+            await callback.answer("Некорректный статус категории", show_alert=True)
+            return
+        category_id_text = parts[3]
+        desired_active = parts[4] == "1"
+    else:
+        if len(parts) != 4:
+            await callback.answer("Некорректное действие", show_alert=True)
+            return
+        category_id_text = parts[3]
+        desired_active = None
+
     category_id = _parse_category_id(category_id_text)
     if category_id is None:
         await callback.answer("Категория не найдена", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
-        category = await session.get(ContentCategory, category_id)
+        if action == "set-active":
+            category = await session.scalar(
+                select(ContentCategory)
+                .where(ContentCategory.id == category_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        else:
+            category = await session.get(ContentCategory, category_id)
         if not category:
             await callback.answer("Категория не найдена", show_alert=True)
             return
@@ -298,8 +339,8 @@ async def category_admin_select(callback: types.CallbackQuery, state: FSMContext
             await callback.message.answer("Введите новый порядок отображения целым числом.")
             await callback.answer()
             return
-        if action == "toggle":
-            category.is_active = not category.is_active
+        if action == "set-active":
+            category.is_active = bool(desired_active)
             await session.commit()
             await callback.answer(
                 "Категория активирована" if category.is_active else "Категория отключена"
