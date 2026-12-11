@@ -903,7 +903,19 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         return
     if data.startswith("admin:toggle_block_apply:"):
         await state.clear()
-        await _toggle_admin_user_block(callback, data.rsplit(":", 1)[1])
+        parts = data.split(":")
+        if (
+            len(parts) != 4
+            or _parse_admin_callback_int(parts[2]) is None
+            or parts[3] not in {"0", "1"}
+        ):
+            await callback.answer("Некорректная команда блокировки", show_alert=True)
+            return
+        await _set_admin_user_block(
+            callback,
+            parts[2],
+            blocked=parts[3] == "1",
+        )
         return
     if data.startswith("admin:toggle_block_confirm:") or data.startswith("admin:toggle_block:"):
         await _show_toggle_block_confirmation(callback, data.rsplit(":", 1)[1])
@@ -1520,19 +1532,34 @@ async def _show_admin_balance_audit(callback: CallbackQuery) -> None:
     await callback.answer()
 
 
-async def _toggle_admin_user_block(callback: CallbackQuery, user_id_text: str) -> None:
+async def _set_admin_user_block(
+    callback: CallbackQuery,
+    user_id_text: str,
+    *,
+    blocked: bool,
+) -> None:
     if _parse_admin_callback_int(user_id_text) is None:
         await callback.answer("Некорректный пользователь", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
-        target = await session.scalar(select(User).where(User.id == int(user_id_text)))
+        target = await session.scalar(
+            select(User)
+            .where(User.id == int(user_id_text))
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         if not target:
             await callback.answer("Пользователь не найден", show_alert=True)
             return
-        target.is_blocked = not target.is_blocked
+        if blocked and target.telegram_id in _admin_ids():
+            await callback.answer(
+                "Нельзя блокировать аккаунт администратора.",
+                show_alert=True,
+            )
+            return
+        target.is_blocked = blocked
         await session.commit()
         telegram_id = target.telegram_id
-        blocked = target.is_blocked
     logger.info(
         "admin_audit user_block actor=%s target=%s blocked=%s",
         callback.from_user.id,
@@ -1559,12 +1586,19 @@ async def _show_toggle_block_confirmation(
     if not target:
         await callback.answer("Пользователь не найден", show_alert=True)
         return
-    action = "разблокировать" if target.is_blocked else "заблокировать"
+    should_block = not target.is_blocked
+    if should_block and target.telegram_id in _admin_ids():
+        await callback.answer(
+            "Нельзя блокировать аккаунт администратора.",
+            show_alert=True,
+        )
+        return
+    action = "заблокировать" if should_block else "разблокировать"
     await callback.message.edit_text(
         f"Подтвердите действие: {action} пользователя "
         f"<code>{target.telegram_id}</code>?",
         reply_markup=_confirm_action_keyboard(
-            f"admin:toggle_block_apply:{target.id}",
+            f"admin:toggle_block_apply:{target.id}:{1 if should_block else 0}",
             f"admin:user:{target.id}",
             f"✅ Да, {action}",
         ),
