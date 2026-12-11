@@ -435,7 +435,10 @@ async def purchase_admin_circle_author_contact(
             VideoCircle.status == "approved",
             VideoCircle.is_moderated.is_(True),
         )
-        .with_for_update()
+        # VideoCircle.category_record is eager-loaded with LEFT OUTER JOIN.
+        # Lock only the base videocircles row; PostgreSQL cannot lock the
+        # nullable side of that outer join with an unqualified FOR UPDATE.
+        .with_for_update(of=VideoCircle)
         .execution_options(populate_existing=True)
     )
     if circle is None:
