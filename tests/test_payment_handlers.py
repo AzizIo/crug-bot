@@ -209,6 +209,45 @@ async def test_successful_payment_uses_coin_amount_snapshot_from_invoice(monkeyp
 
 
 @pytest.mark.asyncio
+async def test_successful_payment_receipt_includes_first_purchase_bonus(monkeypatch):
+    user = User(id=1, telegram_id=1, balance=0)
+
+    class Session(PreCheckoutSession):
+        scalar_calls = 0
+
+        async def commit(self):
+            return None
+
+        async def scalar(self, _statement):
+            self.scalar_calls += 1
+            if self.scalar_calls == 1:
+                return user
+            return SimpleNamespace(amount=25)
+
+    session = Session(user)
+    monkeypatch.setattr(premium, "AsyncSessionLocal", lambda: session)
+    apply_payment = AsyncMock(return_value=(SimpleNamespace(id=77), True))
+    monkeypatch.setattr(premium, "apply_stars_pack_payment", apply_payment)
+    message = SimpleNamespace(
+        from_user=SimpleNamespace(id=1),
+        successful_payment=SimpleNamespace(
+            invoice_payload="coins:popular:180:100",
+            telegram_payment_charge_id="charge-first-bonus",
+            currency="XTR",
+            total_amount=180,
+        ),
+        answer=AsyncMock(),
+    )
+
+    await premium.successful_payment(message)
+
+    assert message.answer.await_args.args[0] == (
+        "✅ +100 CC зачислено.\n"
+        "🎁 Бонус к первому пополнению: +25 CC."
+    )
+
+
+@pytest.mark.asyncio
 async def test_pre_checkout_accepts_registered_user_with_exact_stars(monkeypatch):
     user = User(id=1, telegram_id=1)
     monkeypatch.setattr(
