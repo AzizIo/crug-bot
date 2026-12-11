@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import random
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -15,8 +16,9 @@ from app.models.user import User
 logger = logging.getLogger(__name__)
 
 DEFAULT_INACTIVE_HOURS = 1
-DEFAULT_REPEAT_HOURS = 1
-DEFAULT_INTERVAL_SECONDS = 3600
+DEFAULT_MIN_REPEAT_SECONDS = 30 * 60
+DEFAULT_MAX_REPEAT_SECONDS = 5 * 60 * 60
+DEFAULT_INTERVAL_SECONDS = 60
 DEFAULT_BATCH_SIZE = 100
 CLAIM_TTL = timedelta(hours=2)
 
@@ -25,7 +27,8 @@ CLAIM_TTL = timedelta(hours=2)
 class ReactivationConfig:
     enabled: bool
     inactive_hours: int
-    repeat_hours: int
+    min_repeat_seconds: int
+    max_repeat_seconds: int
     interval_seconds: int
     batch_size: int
 
@@ -56,15 +59,30 @@ def _env_int(name: str, default: int, minimum: int, maximum: int) -> int:
 
 
 def get_reactivation_config() -> ReactivationConfig:
+    min_repeat = _env_int(
+        "REACTIVATION_REPEAT_MIN_SECONDS",
+        DEFAULT_MIN_REPEAT_SECONDS,
+        1800,
+        18000,
+    )
+    max_repeat = _env_int(
+        "REACTIVATION_REPEAT_MAX_SECONDS",
+        DEFAULT_MAX_REPEAT_SECONDS,
+        1800,
+        18000,
+    )
+    if min_repeat > max_repeat:
+        raise ValueError("REACTIVATION_REPEAT_MIN_SECONDS cannot exceed REACTIVATION_REPEAT_MAX_SECONDS")
     return ReactivationConfig(
         enabled=_env_bool("REACTIVATION_ENABLED", True),
         inactive_hours=_env_int("REACTIVATION_INACTIVE_HOURS", DEFAULT_INACTIVE_HOURS, 1, 8760),
-        repeat_hours=_env_int("REACTIVATION_REPEAT_HOURS", DEFAULT_REPEAT_HOURS, 1, 8760),
+        min_repeat_seconds=min_repeat,
+        max_repeat_seconds=max_repeat,
         interval_seconds=_env_int(
             "REACTIVATION_CHECK_INTERVAL_SECONDS",
             DEFAULT_INTERVAL_SECONDS,
-            60,
-            86400,
+            30,
+            3600,
         ),
         batch_size=_env_int("REACTIVATION_BATCH_SIZE", DEFAULT_BATCH_SIZE, 1, 5000),
     )
@@ -111,18 +129,17 @@ async def send_due_reactivation_notifications(
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
     inactivity_cutoff = now - timedelta(hours=config.inactive_hours)
-    repeat_cutoff = now - timedelta(hours=config.repeat_hours)
     stale_claim_cutoff = now - CLAIM_TTL
     limit = batch_size if batch_size is not None else config.batch_size
     limit = max(1, min(int(limit), 5000))
 
     eligible = and_(
         User.is_blocked.is_(False),
+        User.disable_reactivation.is_(False),
         User.last_activity_at <= inactivity_cutoff,
         or_(
-            User.last_reactivation_at.is_(None),
-            User.last_activity_at > User.last_reactivation_at,
-            User.last_reactivation_at <= repeat_cutoff,
+            User.next_reactivation_at.is_(None),
+            User.next_reactivation_at <= now,
         ),
         or_(
             User.reactivation_claimed_at.is_(None),
@@ -163,7 +180,12 @@ async def send_due_reactivation_notifications(
                     User.id == user_id,
                     User.reactivation_claimed_at == now,
                     User.is_blocked.is_(False),
+                    User.disable_reactivation.is_(False),
                     User.last_activity_at <= inactivity_cutoff,
+                    or_(
+                        User.next_reactivation_at.is_(None),
+                        User.next_reactivation_at <= now,
+                    ),
                 )
                 .with_for_update()
             )
@@ -192,6 +214,12 @@ async def send_due_reactivation_notifications(
                     )
                     .values(
                         last_reactivation_at=now,
+                        next_reactivation_at=now + timedelta(
+                            seconds=random.randint(
+                                config.min_repeat_seconds,
+                                config.max_repeat_seconds,
+                            )
+                        ),
                         reactivation_claimed_at=None,
                     )
                 )
@@ -218,6 +246,12 @@ async def send_due_reactivation_notifications(
                 )
                 .values(
                     last_reactivation_at=now,
+                    next_reactivation_at=now + timedelta(
+                        seconds=random.randint(
+                            config.min_repeat_seconds,
+                            config.max_repeat_seconds,
+                        )
+                    ),
                     reactivation_claimed_at=None,
                 )
             )
@@ -232,10 +266,11 @@ async def run_reactivation_scheduler(bot: Bot) -> None:
     """Long-running scheduler loop. Cancellation is handled by the bot entrypoint."""
     config = get_reactivation_config()
     logger.info(
-        "Reactivation scheduler started: enabled=%s inactive_hours=%s repeat_hours=%s interval_seconds=%s",
+        "Reactivation scheduler started: enabled=%s inactive_hours=%s repeat_seconds=%s..%s interval_seconds=%s",
         config.enabled,
         config.inactive_hours,
-        config.repeat_hours,
+        config.min_repeat_seconds,
+        config.max_repeat_seconds,
         config.interval_seconds,
     )
     while True:
