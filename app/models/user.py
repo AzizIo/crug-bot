@@ -17,6 +17,18 @@ class User(Base):
                 "is_blocked = 0 AND disable_reactivation = 0"
             ),
         ),
+        Index(
+            "ix_users_next_reactivation_candidates",
+            "next_reactivation_at",
+            "last_activity_at",
+            "id",
+            postgresql_where=text(
+                "is_blocked IS FALSE AND disable_reactivation IS FALSE"
+            ),
+            sqlite_where=text(
+                "is_blocked = 0 AND disable_reactivation = 0"
+            ),
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
