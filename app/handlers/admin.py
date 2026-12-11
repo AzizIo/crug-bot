@@ -69,6 +69,7 @@ from app.services.economy import (
     refund_payment,
 )
 from app.services.users import get_or_create_user
+from app.services.content_notifications import register_published_circle
 from app.services.sponsors import invalidate_sponsor_cache
 from app.services.star_pricing import (
     COIN_PACKS,
@@ -2254,6 +2255,11 @@ async def add_admin_circle(message: Message, state: FSMContext) -> None:
         )
         session.add(circle)
         await session.flush()
+        await register_published_circle(
+            session,
+            circle.id,
+            source="admin_import",
+        )
         session.add(AdminActionLog(
             admin_telegram_id=message.from_user.id,
             action="trusted_import",
