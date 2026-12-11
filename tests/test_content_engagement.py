@@ -281,3 +281,30 @@ def test_engagement_grants_and_votes_are_unique_per_campaign_user_and_circle():
         if getattr(constraint, "name", None) == "uq_content_notification_circle"
     }
     assert ("videocircle_id",) in event_constraints
+
+
+
+def test_new_upload_flow_explains_six_cc_reward_and_viewer_categories():
+    from app.handlers.publish import _onboarding_text
+    from app.handlers.states import PublishCircle
+
+    text = _onboarding_text()
+
+    assert "+6 CC" in text
+    assert "после одобрения" in text.lower()
+    assert "Категорию выберут зрители после просмотра" in text
+    assert not hasattr(PublishCircle, "waiting_for_category")
+
+
+def test_zero_balance_feed_offers_upload_as_earning_method():
+    from app.handlers.feed import _insufficient_balance_keyboard
+
+    keyboard = _insufficient_balance_keyboard()
+    buttons = [
+        button
+        for row in keyboard.inline_keyboard
+        for button in row
+    ]
+    upload = next(button for button in buttons if button.callback_data == "publish:start")
+
+    assert "+6 CC после одобрения" in upload.text
