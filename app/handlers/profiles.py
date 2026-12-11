@@ -770,9 +770,14 @@ async def buy_contact(callback: types.CallbackQuery):
             await session.rollback()
             await callback.answer(str(exc), show_alert=True)
             return
+    payment_note = (
+        f"Списано: <b>{purchase.amount}</b> CC\\nНовый баланс: <b>{buyer.balance}</b> CC"
+        if created
+        else "Вы уже открывали этот контакт. Повторное списание не требуется."
+    )
     await callback.message.answer(
-        f"<b>Контакт открыт</b>\n@{escape(username)}\nhttps://t.me/{escape(username)}\n"
-        f"Потрачено: <b>{purchase.amount}</b> CC\nНовый баланс: <b>{buyer.balance}</b> CC"
+        f"<b>Контакт открыт</b>\\n@{escape(username)}\\nhttps://t.me/{escape(username)}\\n"
+        f"{payment_note}"
     )
     await callback.answer("Контакт открыт")
 
