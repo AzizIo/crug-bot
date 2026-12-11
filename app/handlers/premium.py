@@ -544,7 +544,7 @@ async def successful_payment(message: types.Message):
                             FirstPurchaseBonusGrant.payment_id == payment_record.id
                         )
                     )
-                    bonus_amount = int(bonus_grant.amount) if bonus_grant else 0
+                    bonus_amount = int(getattr(bonus_grant, "amount", 0) or 0)
             await session.commit()
         except IntegrityError:
             await session.rollback()
@@ -577,7 +577,7 @@ async def successful_payment(message: types.Message):
             receipt = f"✅ +{coins:,} CC зачислено.".replace(",", " ")
             if bonus_amount:
                 receipt += (
-                    "\\n🎁 Бонус к первому пополнению: "
+                    "\n🎁 Бонус к первому пополнению: "
                     f"+{format_number(bonus_amount)} CC."
                 )
             await message.answer(receipt)
