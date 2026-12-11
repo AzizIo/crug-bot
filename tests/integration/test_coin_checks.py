@@ -282,3 +282,63 @@ async def test_check_reward_used_to_cover_existing_debt_is_not_expirable(pg_db):
         user = await session.get(User, user_id)
 
     assert user.balance == 10
+
+@pytest.mark.asyncio
+async def test_payment_refund_reverses_permanent_coins_before_check_rewards(pg_db):
+    user_id = await pg_db.create_user(balance=10)
+    code = f"pg-check-refund-priority-{user_id}"
+
+    async with pg_db.sessions.begin() as session:
+        check = CoinCheck(
+            code=code,
+            amount=5,
+            max_activations=1,
+            created_by_telegram_id=user_id,
+        )
+        session.add(check)
+        await session.flush()
+        check_id = check.id
+    pg_db.track_coin_check(check_id)
+
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        await redeem_coin_check(session, user, code)
+
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        await change_balance(
+            session,
+            user,
+            -10,
+            "stars_pack_refund",
+            "refund purchased coins",
+            allow_negative=True,
+        )
+        lot = await session.scalar(
+            select(CoinCheckRedemption).where(
+                CoinCheckRedemption.coin_check_id == check_id,
+                CoinCheckRedemption.user_id == user_id,
+            )
+        )
+        assert user.balance == 5
+        assert lot.remaining_amount == 5
+        lot.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+
+    async with pg_db.sessions.begin() as session:
+        expired = await expire_due_coin_check_credits(
+            session,
+            now=datetime.now(timezone.utc),
+        )
+        assert expired == 5
+
+    async with pg_db.sessions() as session:
+        user = await session.get(User, user_id)
+        lot = await session.scalar(
+            select(CoinCheckRedemption).where(
+                CoinCheckRedemption.coin_check_id == check_id,
+                CoinCheckRedemption.user_id == user_id,
+            )
+        )
+
+    assert user.balance == 0
+    assert lot.remaining_amount == 0
