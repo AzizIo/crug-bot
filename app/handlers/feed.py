@@ -670,11 +670,12 @@ async def open_feed_circle(
         user = await session.scalar(
             select(User).where(User.telegram_id == callback.from_user.id)
         )
-        circle = await session.scalar(select(VideoCircle).where(
-            VideoCircle.id == circle_id,
-            VideoCircle.status == "approved",
-            VideoCircle.is_moderated.is_(True),
-        ))
+        circle = await session.scalar(
+            select(VideoCircle).where(
+                VideoCircle.id == circle_id,
+                *_public_feed_circle_filters(),
+            )
+        )
         if not user or not circle:
             await callback.answer("Кружок больше недоступен", show_alert=True)
             return
