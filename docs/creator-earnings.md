@@ -44,9 +44,17 @@ Current facts:
 - The new future-share percentage is deliberately unset. Preview code can run a
   hypothetical percentage in memory, but it never writes a setting, changes a
   balance, or treats the scenario as an approved rate.
-- Payouts stay disabled. Existing fail-closed code under
-  `app/services/payouts/` remains the only payout integration boundary; this
-  feature does not duplicate it or add a provider.
+- TgSuperstars Partner is the selected technical candidate for future Stars
+  delivery. Its adapter is prepared in `app/services/payouts/tgsuperstars.py`
+  but deliberately not registered. Both `CREATOR_EARNINGS_ENABLED` and
+  `CREATOR_PAYOUTS_ENABLED` default to false.
+- The planned minimum author payout is 50 Telegram Stars, matching the
+  supplier's minimum Stars order; the supplier's documented maximum is 50,000.
+  This is a Stars quantity, not CC or VC. No conversion rate is configured.
+- The supplier's USD partner account is prepaid and non-withdrawable. It must
+  be funded from the bot's own revenue before author payouts are enabled.
+- The existing +6 CC reward after moderation approval remains unchanged and is
+  separate from future monetary creator earnings.
 
 ## Metric definitions shown to authors
 
@@ -132,34 +140,31 @@ Do not add a second provider abstraction.
 Never enable `CREATOR_PAYOUTS_ENABLED` or add API keys/webhook secrets to source
 control in this task.
 
-## Stars versus TON: operational comparison
+## Future Stars payout provider: TgSuperstars
 
-This is a preliminary design comparison, not a fee quote. The app has no
-selected provider and no per-author payout adapter, so an exact per-transfer
-cost or break-even minimum cannot be established honestly yet.
+TgSuperstars Partner is selected as the technical delivery provider. It is a
+third-party wholesale service, not an official Telegram affiliate or a
+withdrawable earnings wallet. The bot operator prepays a USD balance (funded
+with USDT in the supplier dashboard); orders consume that balance and deliver
+Stars to the author's Telegram username.
 
-| Concern | Telegram Stars / Fragment reward route | TON transfer through a provider |
-| --- | --- | --- |
-| Value and availability | Telegram's current Bot Developer Terms describe a platform reward value of USD 0.013 per Star; Stars may be unavailable for rewards/ads for up to 21 days after receipt. The API configuration currently exposes a 1,000-Star minimum for withdrawal from a bot/channel's own Stars revenue balance. That is not a minimum for this product's authors and must not be copied as a VC threshold. The reward flow is handled by Fragment and is subject to eligibility and geography. | Value depends on whether the obligation is denominated in TON or converted from CC/VC; the exchange-rate source, spread, and quote lifetime must be selected. TON network fees can include import, storage, gas, action, and forwarding components, so a stable universal fee must not be assumed without a concrete transaction and provider quote. |
-| Transfer capability | The documented Stars revenue withdrawal flow is for a bot/channel owner's earned balance. It does not by itself prove a supported API for automatically distributing one author's share to arbitrary users of this bot. Verify recipient-level support before choosing it. | Designed for wallet-address transfers but requires a reviewed provider or properly secured wallet integration, destination validation, and confirmed network/provider fee schedule. |
-| Cost model | No universal recipient payout fee can be assigned from the app today. The Star purchase proceeds may vary by user, region, VAT, and store/payment system; reward value is not identical to the buyer's local purchase price. Fragment availability and terms also apply. | Network fee and any provider fee/spread apply per transfer and can change with provider, network conditions, asset, and destination. Use the actual provider quote and settlement records, not an invented fixed fee. |
-| Operations and reconciliation | Avoids managing arbitrary blockchain destinations if the official user flow is suitable, but current recipient-level integration remains unconfirmed. | Requires wallet/address safety checks and reliable transaction-hash/status reconciliation, but provider references can be attached directly to each creator withdrawal. |
-| Regional and policy risk | Users and countries may be ineligible for Fragment rewards, and access restrictions are outside the bot's control. | Provider-specific availability, KYC/AML requirements, local rules, asset restrictions, and wallet custody model must be checked. |
+The platform's documented limits are 50–50,000 Stars per order. The bot's
+planned minimum author payout is therefore 50 Stars. This minimum is not a
+minimum CC/VC balance and cannot be enforced on the old `amount_vc` withdrawal
+model without an explicit conversion and a new Stars-denominated ledger.
 
-**Preliminary recommendation:** investigate TON as the first technical candidate
-for individual creator payouts because the existing provider boundary is
-transfer-oriented and can record a provider reference per withdrawal. Do not
-select a provider or enable payouts on that basis alone. Keep Stars/Fragment as
-an alternative only if an official, compliant recipient-level flow is confirmed
-for this product and its target geographies.
+The adapter performs recipient validation, creates an idempotent Stars order,
+exposes the provider order ID, maps delivery statuses conservatively, and
+verifies the documented HMAC webhook signatures. It is not registered, no
+webhook route is connected, and it rejects real network requests while either
+feature flag is disabled. A failed order with `refunded=false` remains in
+manual review: it must not be paid twice or have the creator's reserved amount
+released until the provider confirms the final outcome.
 
-Do not set a minimum withdrawal amount yet. First obtain a written provider
-quote for per-transfer fixed/percentage fees, conversion spread, failed-transfer
-fees, and reconciliation/operational cost, then test representative amounts.
-Compare the total fee as a percentage of the payout at those amounts and choose
-a threshold only after the owner approves it. No minimum (including 1,000 VC),
-commission split (including 80/20), or VC-to-Stars/TON exchange rate is defined
-by this document.
+The supplier's prepaid USD balance is not withdrawable. The bot must first
+earn revenue from its own business and allocate an operating float for Stars
+purchases. The creator earning and payout switches remain false until that
+condition and the owner's explicit approval are met.
 
 ## Official references checked 2026-12-11
 
@@ -173,9 +178,11 @@ by this document.
 - TON's official explanation of transaction fee components (storage, compute,
   forward/action, and import fees):
   https://docs.ton.org/foundations/fees
-- TON's current gas-price configuration documentation:
-  https://docs.ton.org/foundations/config
+- TgSuperstars Partner API documentation, including the 50–50,000 Stars
+  order limits, idempotency, recipient validation, order statuses and webhook
+  signatures:
+  https://partner.tgsuperstars.com/docs
 
-These sources describe Telegram's platform-level terms, not a selected third
-party's quote for this project's payouts. Review them again before implementation
-because terms, conversion values, and recipient eligibility can change.
+TgSuperstars states that it is not affiliated with Telegram. Its partner balance
+is a prepaid wholesale account, not creator funds, and is not withdrawable.
+Review supplier terms, prices and limits again before activation.
