@@ -3208,6 +3208,11 @@ async def _moderate_pending_circle(
                 circle,
                 author,
             )
+            await register_published_circle(
+                session,
+                circle.id,
+                source="community",
+            )
         session.add(AdminActionLog(
             admin_telegram_id=callback.from_user.id,
             action="approve" if approve else "reject",
