@@ -29,6 +29,7 @@ from .profile_support import (
 )
 from .promotion import FirstPurchaseCampaign, FirstPurchaseBonusGrant
 from .platform_setting import PlatformSetting
+from .platform_text_setting import PlatformTextSetting
 from .creator_withdrawal import CreatorWithdrawal
 from .coin_check import CoinCheck, CoinCheckRedemption
 from .content_engagement import (
@@ -48,7 +49,7 @@ __all__ = [
     "AuthorBundlePurchaseItem",
     "ProfileModerationDecision", "ProfileView", "ProfileComplaint", "AdvertisingTask", "AdvertisingTaskCompletion",
     "FirstPurchaseCampaign", "FirstPurchaseBonusGrant",
-    "PlatformSetting", "CreatorWithdrawal", "CoinCheck", "CoinCheckRedemption",
+    "PlatformSetting", "PlatformTextSetting", "CreatorWithdrawal", "CoinCheck", "CoinCheckRedemption",
     "CircleCategoryVote", "ContentNotificationCampaign", "ContentNotificationCounter",
     "ContentNotificationEvent", "FreeViewGrant",
 ]
