@@ -84,6 +84,7 @@ class FreeViewGrant(Base):
         Integer, ForeignKey("videocircles.id", ondelete="SET NULL"), nullable=True
     )
     sent_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    delivery_started_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     redeemed_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     delivery_failed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"), nullable=False)
     created_at: Mapped[DateTime] = mapped_column(
