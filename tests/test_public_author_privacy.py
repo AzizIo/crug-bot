@@ -8,7 +8,7 @@ from app.services.marketplace import is_public_author
 
 
 @pytest.mark.asyncio
-async def test_own_profile_explains_creator_earnings_are_disabled(monkeypatch):
+async def test_own_profile_explains_approval_bonus_and_disabled_payouts(monkeypatch):
     from app.handlers import profiles
 
     class Session:
@@ -27,16 +27,17 @@ async def test_own_profile_explains_creator_earnings_are_disabled(monkeypatch):
 
     text = await profiles.public_profile_text(profile, user, own=True)
 
-    assert "6 CC" not in text
-    assert "начисления за публикации, просмотры и продажи отключены" in text.lower()
+    assert "разовый бонус 6 cc" in text.lower()
+    assert "начисления за просмотры" in text.lower()
+    assert "выплаты авторам за продажи отключены" in text.lower()
     assert "выручка остаётся проекту" in text.lower()
 
 
-def test_creator_onboarding_does_not_promote_disabled_rewards():
+def test_creator_onboarding_explains_approval_bonus_and_disabled_payouts():
     from app.handlers.profiles import CREATOR_INTRO_TEXT
 
-    assert "6 CC" not in CREATOR_INTRO_TEXT
-    assert "начисления за публикации, просмотры и продажи сейчас отключены" in (
+    assert "разовый бонус 6 cc" in CREATOR_INTRO_TEXT.lower()
+    assert "начисления за просмотры и выплаты авторам за продажи отключены" in (
         CREATOR_INTRO_TEXT.lower()
     )
 
