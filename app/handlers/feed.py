@@ -72,7 +72,7 @@ def feed_keyboard(
     if author_id:
         rows.append([
             types.InlineKeyboardButton(text="👤 Профиль автора", callback_data=f"profile_author:{author_id}"),
-            types.InlineKeyboardButton(text="🏷 Категория", callback_data=f"circle_tags:{circle_id}"),
+            types.InlineKeyboardButton(text="🏷 Отметить категорию", callback_data=f"circle_tags:{circle_id}"),
         ])
         if allow_contact:
             rows.append([types.InlineKeyboardButton(text="🔓 Открыть контакт", callback_data=f"contact_buy:{author_id}")])
@@ -905,6 +905,12 @@ async def open_free_view_grant(callback: types.CallbackQuery, state: FSMContext)
                         ViewRecord.user_id == user_snapshot.id,
                         ViewRecord.videocircle_id == VideoCircle.id,
                     ),
+                    ~exists().where(
+                        Transaction.user_id == user_snapshot.id,
+                        Transaction.type == "feed_view",
+                        Transaction.description
+                        == func.concat("Просмотр кружка #", VideoCircle.id),
+                    ),
                 )
                 .order_by(func.random())
                 .limit(1)
@@ -958,6 +964,12 @@ async def open_free_view_grant(callback: types.CallbackQuery, state: FSMContext)
                 ~exists().where(
                     ViewRecord.user_id == user.id,
                     ViewRecord.videocircle_id == VideoCircle.id,
+                ),
+                ~exists().where(
+                    Transaction.user_id == user.id,
+                    Transaction.type == "feed_view",
+                    Transaction.description
+                    == func.concat("Просмотр кружка #", VideoCircle.id),
                 ),
             )
             .with_for_update()
