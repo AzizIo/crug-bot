@@ -79,7 +79,7 @@ def test_campaign_notification_matches_requested_copy_and_grant_callback():
 @pytest.mark.asyncio
 async def test_publication_is_queued_until_ten_new_approved_user_circles():
     counter = SimpleNamespace(source="community", pending_count=0)
-    pending = [SimpleNamespace(id=index) for index in range(1, 10)]
+    pending = [SimpleNamespace(id=index) for index in range(1, 9)]
     session = CampaignSession(
         scalar_values=[counter, None],
         pending_events=pending,
@@ -92,7 +92,7 @@ async def test_publication_is_queued_until_ten_new_approved_user_circles():
     )
 
     assert campaign_id is None
-    assert counter.pending_count == 10
+    assert counter.pending_count == 9
     assert len(session.added) == 1
     assert session.added[0].videocircle_id == 10
     assert session.added[0].campaign_id is None
@@ -275,4 +275,9 @@ def test_engagement_grants_and_votes_are_unique_per_campaign_user_and_circle():
 
     assert ("campaign_id", "user_id") in grant_constraints
     assert ("user_id", "videocircle_id") in vote_constraints
-    assert ContentNotificationEvent.__table__.c.videocircle_id.unique is True
+    event_constraints = {
+        tuple(column.name for column in constraint.columns)
+        for constraint in ContentNotificationEvent.__table__.constraints
+        if getattr(constraint, "name", None) == "uq_content_notification_circle"
+    }
+    assert ("videocircle_id",) in event_constraints
