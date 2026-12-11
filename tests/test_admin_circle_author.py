@@ -243,8 +243,8 @@ async def test_admin_author_reveal_requires_confirmation_before_charging(monkeyp
     assert "<b>30 CC</b>" in body
     keyboard = callback.message.answer.await_args.kwargs["reply_markup"]
     callbacks = [button.callback_data for row in keyboard.inline_keyboard for button in row]
-    assert "admin_contact_confirm:55" in callbacks
-    assert "admin_contact_cancel:55" in callbacks
+    assert "admin_contact_confirm:55:1001" in callbacks
+    assert "admin_contact_cancel:55:1001" in callbacks
 
 
 @pytest.mark.asyncio
@@ -287,7 +287,7 @@ async def test_confirmed_admin_author_reveal_charges_and_returns_username(monkey
     monkeypatch.setattr(profiles, "purchase_admin_circle_author_contact", purchase_contact)
 
     callback = SimpleNamespace(
-        data="admin_contact_confirm:55",
+        data="admin_contact_confirm:55:1001",
         from_user=SimpleNamespace(id=1001),
         message=SimpleNamespace(answer=AsyncMock()),
         answer=AsyncMock(),
@@ -304,6 +304,30 @@ async def test_confirmed_admin_author_reveal_charges_and_returns_username(monkey
     assert "https://t.me/global_creator" in body
     assert "Списано: <b>30</b> CC" in body
     callback.answer.assert_awaited_once_with("Автор открыт")
+
+
+
+@pytest.mark.asyncio
+async def test_other_user_cannot_confirm_admin_author_purchase(monkeypatch):
+    from app.handlers import profiles
+
+    purchase_contact = AsyncMock()
+    monkeypatch.setattr(profiles, "purchase_admin_circle_author_contact", purchase_contact)
+    callback = SimpleNamespace(
+        data="admin_contact_confirm:55:1001",
+        from_user=SimpleNamespace(id=2002),
+        message=SimpleNamespace(answer=AsyncMock()),
+        answer=AsyncMock(),
+    )
+
+    await profiles.confirm_admin_circle_author_contact(callback)
+
+    purchase_contact.assert_not_awaited()
+    callback.message.answer.assert_not_awaited()
+    callback.answer.assert_awaited_once_with(
+        "Эта кнопка предназначена другому пользователю или устарела",
+        show_alert=True,
+    )
 
 
 @pytest.mark.asyncio
