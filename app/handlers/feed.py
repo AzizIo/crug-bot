@@ -80,6 +80,20 @@ def _feed_exhausted_keyboard(mode: str) -> types.InlineKeyboardMarkup:
             callback_data="feed:refresh:new",
             style=ButtonStyle.PRIMARY,
         )],
+        [
+            types.InlineKeyboardButton(
+                text="👥 Смотреть анкеты",
+                callback_data="profile_feed:next",
+            ),
+            types.InlineKeyboardButton(
+                text="🎁 Бонусы",
+                callback_data="daily",
+            ),
+        ],
+        [types.InlineKeyboardButton(
+            text="🔗 Пригласить друга",
+            callback_data="referral",
+        )],
         [types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")],
     ])
 
