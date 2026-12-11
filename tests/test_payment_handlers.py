@@ -182,7 +182,7 @@ async def test_successful_payment_uses_coin_amount_snapshot_from_invoice(monkeyp
 
     session = Session(user)
     monkeypatch.setattr(premium, "AsyncSessionLocal", lambda: session)
-    apply_payment = AsyncMock(return_value=(SimpleNamespace(), True))
+    apply_payment = AsyncMock(return_value=(SimpleNamespace(id=77), True))
     monkeypatch.setattr(premium, "apply_stars_pack_payment", apply_payment)
     message = SimpleNamespace(
         from_user=SimpleNamespace(id=1),
@@ -342,7 +342,7 @@ async def test_successful_payment_validates_price_snapshot_and_records_canonical
 
     session = Session(user, {"coins:small": 120})
     monkeypatch.setattr(premium, "AsyncSessionLocal", lambda: session)
-    apply_payment = AsyncMock(return_value=(SimpleNamespace(), True))
+    apply_payment = AsyncMock(return_value=(SimpleNamespace(id=77), True))
     monkeypatch.setattr(premium, "apply_stars_pack_payment", apply_payment)
     message = SimpleNamespace(
         from_user=SimpleNamespace(id=1),
@@ -405,7 +405,7 @@ async def test_successful_legacy_invoice_uses_original_fixed_price(monkeypatch):
 
     session = Session(user, {"coins:small": 120})
     monkeypatch.setattr(premium, "AsyncSessionLocal", lambda: session)
-    apply_payment = AsyncMock(return_value=(SimpleNamespace(), True))
+    apply_payment = AsyncMock(return_value=(SimpleNamespace(id=77), True))
     monkeypatch.setattr(premium, "apply_stars_pack_payment", apply_payment)
     message = SimpleNamespace(
         from_user=SimpleNamespace(id=1),
