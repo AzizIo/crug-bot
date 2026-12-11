@@ -248,7 +248,7 @@ async def test_check_reward_used_to_cover_existing_debt_is_not_expirable(pg_db):
         await change_balance(
             session,
             user,
-            -7,
+            -2,
             "refund_reversal",
             "existing refund debt",
             allow_negative=True,
@@ -263,8 +263,8 @@ async def test_check_reward_used_to_cover_existing_debt_is_not_expirable(pg_db):
                 CoinCheckRedemption.user_id == user_id,
             )
         )
-        assert user.balance == -2
-        assert lot.remaining_amount == 0
+        assert user.balance == 3
+        assert lot.remaining_amount == 3
         lot.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
 
     async with pg_db.sessions.begin() as session:
@@ -276,9 +276,9 @@ async def test_check_reward_used_to_cover_existing_debt_is_not_expirable(pg_db):
             session,
             now=datetime.now(timezone.utc),
         )
-        assert expired == 0
+        assert expired == 3
 
     async with pg_db.sessions() as session:
         user = await session.get(User, user_id)
 
-    assert user.balance == 8
+    assert user.balance == 10
