@@ -628,7 +628,7 @@ async def _send_feed_preview(
         category_name, category_votes = await get_circle_category(
             session,
             circle.id,
-            legacy_category_id=circle.category_id,
+            legacy_category_id=getattr(circle, "category_id", None),
         )
     category_label = (
         f"{escape(category_name)} · {category_votes} голос."
