@@ -1004,6 +1004,16 @@ async def complain(callback: types.CallbackQuery):
     if circle_id is None:
         await callback.answer("Кружок не найден", show_alert=True)
         return
+    async with AsyncSessionLocal() as session:
+        visible_circle_id = await session.scalar(
+            select(VideoCircle.id).where(
+                VideoCircle.id == circle_id,
+                *_public_feed_circle_filters(),
+            )
+        )
+    if visible_circle_id is None:
+        await callback.answer("Кружок больше недоступен", show_alert=True)
+        return
     await callback.message.answer(
         "Почему вы хотите пожаловаться на этот кружок?",
         reply_markup=_complaint_reason_keyboard(circle_id),
