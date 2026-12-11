@@ -227,7 +227,7 @@ async def test_admin_author_reveal_requires_confirmation_before_charging(monkeyp
     monkeypatch.setattr(profiles, "purchase_admin_circle_author_contact", purchase_contact)
 
     callback = SimpleNamespace(
-        data="admin_contact_buy:55",
+        data="admin_contact_buy:55:1001",
         from_user=SimpleNamespace(id=1001),
         message=SimpleNamespace(answer=AsyncMock()),
         answer=AsyncMock(),
@@ -376,7 +376,7 @@ async def test_admin_circle_reveal_is_unavailable_without_global_username(monkey
     )
 
     callback = SimpleNamespace(
-        data="admin_contact_buy:55",
+        data="admin_contact_buy:55:1001",
         from_user=SimpleNamespace(id=1001),
         message=SimpleNamespace(answer=AsyncMock()),
         answer=AsyncMock(),
@@ -455,7 +455,7 @@ async def test_admin_circle_author_confirmation_reports_unexpected_failure(monke
 
     monkeypatch.setattr(profiles, "AsyncSessionLocal", BrokenSession)
     callback = SimpleNamespace(
-        data="admin_contact_buy:55",
+        data="admin_contact_buy:55:1001",
         from_user=SimpleNamespace(id=1001),
         message=SimpleNamespace(answer=AsyncMock()),
         answer=AsyncMock(),
