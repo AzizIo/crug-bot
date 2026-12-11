@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 from app.services.payouts import (
     DisabledPayoutProvider,
     PayoutConfigurationError,
+    PayoutProviderError,
     get_payout_config,
 )
 from app.services.withdrawals import create_withdrawal_request
@@ -75,7 +76,7 @@ def test_enabled_payout_config_requires_all_secrets_and_bounded_timeout(monkeypa
 async def test_disabled_provider_never_sends_or_accepts_webhooks():
     provider = DisabledPayoutProvider()
 
-    with pytest.raises(Exception, match="disabled"):
+    with pytest.raises(PayoutProviderError, match="disabled"):
         await provider.create_transfer(
             amount_minor=100,
             currency="USD",
