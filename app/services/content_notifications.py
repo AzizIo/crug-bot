@@ -397,7 +397,7 @@ async def dispatch_one_content_campaign(bot: Bot) -> dict[str, int] | None:
             stats["failed"] += 1
 
         stats["processed"] += 1
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(0.1)
 
     async with AsyncSessionLocal() as session:
         campaign = await session.scalar(
