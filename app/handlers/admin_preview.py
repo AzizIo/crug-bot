@@ -26,6 +26,7 @@ from app.models.complaint import Complaint
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.models.videocircle_purchase import VideoCirclePurchase
+from app.services.content_notifications import register_published_circle
 from app.services.moderation import (
     award_circle_approval_rewards,
     lock_author_for_moderation,
@@ -331,6 +332,12 @@ async def apply_preview_action(
         ) = await award_circle_approval_rewards(session, circle, author)
     circle.status = new_status
     circle.is_moderated = is_moderated
+    if action == "approve":
+        await register_published_circle(
+            session,
+            circle.id,
+            source="community",
+        )
     session.add(AdminActionLog(
         admin_telegram_id=admin_telegram_id,
         action=action,
