@@ -897,7 +897,7 @@ async def test_admin_category_lifecycle_is_live_and_preserves_circles(
     )
 
     toggle_callback = SimpleNamespace(
-        data=f"admin:categories:toggle:{category_id}",
+        data=f"admin:categories:set-active:{category_id}:0",
         from_user=SimpleNamespace(id=admin_id),
         message=SimpleNamespace(edit_text=AsyncMock()),
         answer=AsyncMock(),
@@ -1953,7 +1953,7 @@ async def test_admin_advertising_tasks_are_paginated(pg_db, monkeypatch):
         ]
         expected_page_end = min(50, expected_total)
         assert f"Показано 26–{expected_page_end} из {expected_total}." in last_text
-        assert f"admin:advertising_task_toggle:{task_ids[0]}" in last_callbacks
+        assert f"admin:advertising_task_set:{task_ids[0]}:0" in last_callbacks
         assert "admin:advertising_tasks:page:0" in last_callbacks
     finally:
         async with pg_db.sessions.begin() as session:
