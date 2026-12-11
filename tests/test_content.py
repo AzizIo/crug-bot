@@ -686,22 +686,14 @@ def test_explicit_refresh_can_start_new_cycle_without_deleting_view_records(monk
     assert state.data["feed_sequence"] == []
 
 
-def test_publication_metadata_supports_optional_title_and_description():
-    assert _parse_metadata("Подробности о кружке") == (None, "Подробности о кружке")
-    assert _parse_metadata(
-        "Заголовок: Зимний день\nОписание: Прогулка в парке"
-    ) == ("Зимний день", "Прогулка в парке")
-    assert _parse_metadata("x" * 513) is None
-
-
-def test_publication_flow_has_no_category_selection_and_explains_reward():
+def test_publication_flow_skips_metadata_and_explains_reward():
     from app.handlers.states import PublishCircle as PublishStates
 
+    assert not hasattr(PublishStates, "waiting_for_metadata")
     assert not hasattr(PublishStates, "waiting_for_category")
-    prompt = _onboarding_text()
+    prompt = _upload_prompt()
     assert "+6 CC" in prompt
-    assert "после одобрения" in prompt
-    assert "Категорию выберут зрители после просмотра" in prompt
+    assert "без названия и описания" in prompt
 
 
 def test_receive_video_previews_reward_without_asking_for_category():
@@ -722,7 +714,7 @@ def test_receive_video_previews_reward_without_asking_for_category():
     preview = "\\n".join(text for text, _ in message.texts)
     assert "+6 CC" in preview
     assert "после одобрения" in preview
-    assert "Категорию отметят зрители после просмотра" in preview
+    assert "Предпросмотр кружка" in preview\n    assert "Категорию" not in preview
     assert "Выберите категорию" not in preview
     assert message.video_notes == [{"video_note": "telegram-file-id"}]
 
