@@ -232,7 +232,10 @@ async def change_balance(
         raise ValueError("Недостаточно Circles Coin")
     if new_balance < MIN_BALANCE or new_balance > MAX_BALANCE:
         raise ValueError("Баланс выходит за пределы хранения Circles Coin")
-    if amount < 0 and not allow_negative:
+    if amount < 0:
+        # Negative balance adjustments (including refunds that may create debt)
+        # also consume promotional credits. Otherwise a later top-up could make
+        # already-reversed check coins appear spendable and expire twice.
         await _consume_active_coin_check_credits(session, user, -amount, now)
 
     user.balance = new_balance
