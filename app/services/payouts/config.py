@@ -78,16 +78,3 @@ def get_payout_config() -> PayoutConfig:
     )
 
 
-# No concrete provider has passed review yet. Add its factory here only after
-# sandbox, webhook-signature and reconciliation tests are in place.
-_IMPLEMENTED_PROVIDER_NAMES: frozenset[str] = frozenset()
-
-
-def payouts_enabled() -> bool:
-    try:
-        config = get_payout_config()
-    except PayoutConfigurationError:
-        # Invalid settings must disable payouts, never crash a bot callback or
-        # accidentally fall back to an alternate/manual transfer path.
-        return False
-    return config.enabled and config.provider in _IMPLEMENTED_PROVIDER_NAMES
