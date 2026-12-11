@@ -107,12 +107,7 @@ def profile_keyboard(
                 types.InlineKeyboardButton(text="➕ Загрузить", callback_data="publish:start"),
             ],
         ])
-        # Old balances remain withdrawable; don't show an empty payout action to new creators.
-        if has_withdrawable_balance:
-            rows.append([types.InlineKeyboardButton(
-                text="💸 Вывести старый баланс VC",
-                callback_data="creator:withdrawal:start",
-            )])
+        # Payout entry points stay hidden until the provider integration is reviewed and enabled.
     rows.append([types.InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu")])
     return types.InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -158,7 +153,10 @@ async def public_profile_text(profile: CreatorProfile, user: User, own: bool = F
             "💡 За одобренный кружок начисляется разовый бонус 6 CC. Начисления за просмотры и выплаты авторам за продажи отключены. Покупки наборов и открытие контактов доступны; выручка остаётся проекту."
         )
         if getattr(user, "withdrawable_balance", 0) > 0:
-            parts.append(f"💸 К выводу: <b>{user.withdrawable_balance} VC</b>.")
+            parts.append(
+                f"💼 Старый баланс VC сохранён: <b>{user.withdrawable_balance} VC</b>. "
+                "Выплаты временно отключены."
+            )
         if profile.moderation_status == "pending":
             parts.append("⏳ Изменения профиля отправлены на модерацию.")
         elif profile.moderation_status in {"draft", "rejected"}:
@@ -784,7 +782,7 @@ CREATOR_INTRO_TEXT = (
     "Создай анкету, публикуй кружки и собери их в коллекцию. Цена набора — на твой выбор.\n"
     "После одобрения кружок появится в ленте.\n\n"
     "💼 За каждый одобренный кружок начисляется разовый бонус 6 CC. Начисления за просмотры и выплаты авторам за продажи отключены.\n"
-    "Старый баланс VC можно вывести вручную после проверки через Telegram Stars или TON.\n\n"
+    "Старый баланс VC сохраняется. Выплаты авторам временно отключены.\n\n"
     "Материалы с несовершеннолетними, незаконный контент и насилие запрещены. Публикации проходят модерацию."
 )
 
