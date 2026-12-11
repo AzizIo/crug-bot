@@ -35,15 +35,12 @@ def upgrade() -> None:
             "is_blocked IS FALSE AND disable_reactivation IS FALSE"
         ),
     )
-    # Spread existing reminder recipients over the requested 30-minute to
-    # five-hour window instead of notifying all old inactive users at once.
+    # Spread the first post-deploy reminder run from migration time, rather
+    # than anchoring it to old activity timestamps (which could all be overdue).
     op.execute(
         """
         UPDATE users
-        SET next_reactivation_at = GREATEST(
-            COALESCE(last_reactivation_at, last_activity_at),
-            last_activity_at
-        )
+        SET next_reactivation_at = now()
             + INTERVAL '30 minutes'
             + random() * INTERVAL '4 hours 30 minutes'
         """
