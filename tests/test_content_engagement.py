@@ -200,7 +200,7 @@ async def test_author_cannot_vote_for_own_circle():
         flush=AsyncMock(),
     )
 
-    with pytest.raises(ValueError, match="own"):
+    with pytest.raises(ValueError, match="собственного"):
         await vote_circle_category(
             session,
             user_id=12,
