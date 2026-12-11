@@ -8,7 +8,8 @@ from app.services import marketplace
 
 
 @pytest.mark.asyncio
-async def test_successful_contact_purchase_reveals_author_username_and_link(monkeypatch):
+@pytest.mark.parametrize("created", [True, False])
+async def test_successful_contact_purchase_reveals_author_username_and_link(monkeypatch, created):
     from app.handlers import profiles
 
     buyer = SimpleNamespace(
@@ -48,7 +49,7 @@ async def test_successful_contact_purchase_reveals_author_username_and_link(monk
 
     monkeypatch.setenv("ADMIN_IDS", "")
     monkeypatch.setattr(profiles, "AsyncSessionLocal", Session)
-    purchase_contact = AsyncMock(return_value=(purchase, "public_author", True))
+    purchase_contact = AsyncMock(return_value=(purchase, "public_author", created))
     monkeypatch.setattr(profiles, "purchase_contact", purchase_contact)
 
     message = SimpleNamespace(answer=AsyncMock())
@@ -65,8 +66,12 @@ async def test_successful_contact_purchase_reveals_author_username_and_link(monk
     text = message.answer.await_args.args[0]
     assert "@public_author" in text
     assert "https://t.me/public_author" in text
-    assert "30" in text
-    assert "70" in text
+    if created:
+        assert "Списано: <b>30</b> CC" in text
+        assert "70" in text
+    else:
+        assert "Повторное списание не требуется" in text
+        assert "Списано:" not in text
     callback.answer.assert_awaited_once_with("Контакт открыт")
 
 
