@@ -534,8 +534,8 @@ def test_navigation_clears_dynamic_publish_and_admin_user_fsm_states():
             self.current = None
 
     cases = [
-        (PublishCircle.waiting_for_metadata.state, "👀 Смотреть кружки"),
-        (PublishCircle.waiting_for_metadata.state, "/cancel"),
+        (PublishCircle.waiting_for_video.state, "👀 Смотреть кружки"),
+        (PublishCircle.confirming.state, "/cancel"),
         (AdminUserSearch.waiting_for_query.state, "/admin"),
         (AdminBalanceChange.waiting_for_reason.state, "/cancel"),
     ]
