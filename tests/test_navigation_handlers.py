@@ -512,3 +512,50 @@ async def test_feed_callbacks_do_not_access_hidden_or_blocked_circles(
     assert "videocircles.status = 'approved'" in sql
     assert "videocircles.is_moderated IS true" in sql
     assert "users.is_blocked IS true" in sql
+
+@pytest.mark.asyncio
+async def test_open_feed_preview_rechecks_author_visibility(monkeypatch):
+    statements = []
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, statement):
+            statements.append(statement)
+            return SimpleNamespace(id=7) if len(statements) == 1 else None
+
+    monkeypatch.setattr(feed, "AsyncSessionLocal", Session)
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=900),
+        message=SimpleNamespace(answer=AsyncMock()),
+        answer=AsyncMock(),
+    )
+    state = SimpleNamespace(
+        get_data=AsyncMock(return_value={
+            "feed_pending_circle_id": 12,
+            "feed_mode": "new",
+            "feed_index": 0,
+        })
+    )
+
+    await feed.open_feed_circle(callback, state, 12)
+
+    callback.answer.assert_awaited_once_with(
+        "Кружок больше недоступен",
+        show_alert=True,
+    )
+    callback.message.answer.assert_not_awaited()
+
+    sql = str(
+        statements[1].compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert "videocircles.status = 'approved'" in sql
+    assert "videocircles.is_moderated IS true" in sql
+    assert "users.is_blocked IS true" in sql
