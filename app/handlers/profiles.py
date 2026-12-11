@@ -750,15 +750,28 @@ async def complain_profile(callback: types.CallbackQuery):
 
 @router.callback_query(F.data.startswith("admin_contact_buy:"))
 async def buy_admin_circle_author_contact(callback: types.CallbackQuery) -> None:
+    """Show an explicit confirmation before charging for an admin-circle reveal."""
+    try:
+        await _show_admin_circle_author_confirmation(callback)
+    except Exception:
+        logger.exception(
+            "Unexpected admin circle author confirmation failure",
+            extra={"telegram_user_id": callback.from_user.id, "callback_data": callback.data},
+        )
+        await callback.answer(
+            "Не удалось подготовить покупку. Попробуйте ещё раз.",
+            show_alert=True,
+        )
+
+
+@router.callback_query(F.data.startswith("admin_contact_confirm:"))
+async def confirm_admin_circle_author_contact(callback: types.CallbackQuery) -> None:
     try:
         await _buy_admin_circle_author_contact(callback)
     except Exception:
         logger.exception(
             "Unexpected admin circle author reveal failure",
-            extra={
-                "telegram_user_id": callback.from_user.id,
-                "callback_data": callback.data,
-            },
+            extra={"telegram_user_id": callback.from_user.id, "callback_data": callback.data},
         )
         try:
             await callback.answer(
@@ -766,46 +779,36 @@ async def buy_admin_circle_author_contact(callback: types.CallbackQuery) -> None
                 show_alert=True,
             )
         except Exception:
-            if isinstance(callback.message, types.Message):
-                try:
-                    await callback.message.answer(
-                        "Не удалось открыть автора из-за технической ошибки. Попробуйте ещё раз."
-                    )
-                except Exception:
-                    logger.exception("Could not send admin author reveal error message")
+            logger.exception("Could not acknowledge admin author reveal failure")
 
 
-async def _buy_admin_circle_author_contact(callback: types.CallbackQuery) -> None:
+@router.callback_query(F.data.startswith("admin_contact_cancel:"))
+async def cancel_admin_circle_author_contact(callback: types.CallbackQuery) -> None:
+    await callback.answer("Покупка отменена")
+    if isinstance(callback.message, types.Message):
+        await callback.message.edit_reply_markup(reply_markup=None)
+
+
+async def _show_admin_circle_author_confirmation(callback: types.CallbackQuery) -> None:
     parts = (callback.data or "").split(":")
-    circle_id = (
-        parse_bounded_int(parts[1], minimum=1)
-        if len(parts) == 2 and parts[0] == "admin_contact_buy"
-        else None
-    )
+    circle_id = parse_bounded_int(parts[1], minimum=1) if len(parts) == 2 else None
     if circle_id is None:
         await callback.answer("Кружок не найден", show_alert=True)
         return
-
     async with AsyncSessionLocal() as session:
-        buyer = await session.scalar(
-            select(User).where(User.telegram_id == callback.from_user.id)
-        )
+        buyer = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         if not buyer:
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
-        circle = await session.scalar(
-            select(VideoCircle).where(
-                VideoCircle.id == circle_id,
-                VideoCircle.status == "approved",
-                VideoCircle.is_moderated.is_(True),
-            )
-        )
+        circle = await session.scalar(select(VideoCircle).where(
+            VideoCircle.id == circle_id,
+            VideoCircle.status == "approved",
+            VideoCircle.is_moderated.is_(True),
+        ))
         if not circle:
             await callback.answer("Кружок больше недоступен", show_alert=True)
             return
-        uploader = await session.scalar(
-            select(User).where(User.id == circle.author_id)
-        )
+        uploader = await session.scalar(select(User).where(User.id == circle.author_id))
         is_admin_circle = bool(
             getattr(circle, "is_anonymous", False)
             or (uploader and _is_admin_user(uploader.telegram_id))
@@ -816,13 +819,61 @@ async def _buy_admin_circle_author_contact(callback: types.CallbackQuery) -> Non
                 show_alert=True,
             )
             return
-
         username = await get_admin_circle_author_username(session)
         if not username:
+            await callback.answer("Автор админских кружков пока не указан", show_alert=True)
+            return
+    keyboard = types.InlineKeyboardMarkup(inline_keyboard=[
+        [types.InlineKeyboardButton(text="✅ Подтвердить · 30 CC", callback_data=f"admin_contact_confirm:{circle_id}")],
+        [types.InlineKeyboardButton(text="✖️ Отмена", callback_data=f"admin_contact_cancel:{circle_id}")],
+    ])
+    await callback.answer()
+    await callback.message.answer(
+        "🔓 <b>Подтвердите раскрытие автора</b>\n\n"
+        "Стоимость: <b>30 CC</b>. Средства будут списаны только после подтверждения.\n"
+        "Если вы уже открывали автора этого кружка, повторного списания не будет.",
+        reply_markup=keyboard,
+    )
+
+
+async def _buy_admin_circle_author_contact(callback: types.CallbackQuery) -> None:
+    parts = (callback.data or "").split(":")
+    circle_id = (
+        parse_bounded_int(parts[1], minimum=1)
+        if len(parts) == 2 and parts[0] == "admin_contact_confirm"
+        else None
+    )
+    if circle_id is None:
+        await callback.answer("Кружок не найден", show_alert=True)
+        return
+
+    async with AsyncSessionLocal() as session:
+        buyer = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        if not buyer:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+        circle = await session.scalar(select(VideoCircle).where(
+            VideoCircle.id == circle_id,
+            VideoCircle.status == "approved",
+            VideoCircle.is_moderated.is_(True),
+        ))
+        if not circle:
+            await callback.answer("Кружок больше недоступен", show_alert=True)
+            return
+        uploader = await session.scalar(select(User).where(User.id == circle.author_id))
+        is_admin_circle = bool(
+            getattr(circle, "is_anonymous", False)
+            or (uploader and _is_admin_user(uploader.telegram_id))
+        )
+        if not is_admin_circle or not uploader:
             await callback.answer(
-                "Автор админских кружков пока не указан",
+                "Раскрытие доступно только для кружков, загруженных администратором",
                 show_alert=True,
             )
+            return
+        username = await get_admin_circle_author_username(session)
+        if not username:
+            await callback.answer("Автор админских кружков пока не указан", show_alert=True)
             return
         try:
             purchase, username, created = await purchase_admin_circle_author_contact(
@@ -839,8 +890,6 @@ async def _buy_admin_circle_author_contact(callback: types.CallbackQuery) -> Non
         if created
         else "Вы уже открывали автора этого кружка. Повторное списание не требуется."
     )
-    # Acknowledge the callback before sending a chat message so Telegram never
-    # leaves the button in a permanent loading state if message delivery fails.
     await callback.answer("Автор открыт")
     await callback.message.answer(
         "<b>Автор открыт</b>\n"
