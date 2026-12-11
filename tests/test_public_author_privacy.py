@@ -7,6 +7,40 @@ from sqlalchemy.dialects import postgresql
 from app.services.marketplace import is_public_author
 
 
+@pytest.mark.asyncio
+async def test_own_profile_explains_creator_earnings_are_disabled(monkeypatch):
+    from app.handlers import profiles
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return 0
+
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", Session)
+    profile = SimpleNamespace(nickname="Автор", description="")
+    user = SimpleNamespace(id=1, withdrawable_balance=0)
+
+    text = await profiles.public_profile_text(profile, user, own=True)
+
+    assert "6 CC" not in text
+    assert "начисления за публикации, просмотры и продажи отключены" in text.lower()
+    assert "выручка остаётся проекту" in text.lower()
+
+
+def test_creator_onboarding_does_not_promote_disabled_rewards():
+    from app.handlers.profiles import CREATOR_INTRO_TEXT
+
+    assert "6 CC" not in CREATOR_INTRO_TEXT
+    assert "начисления за публикации, просмотры и продажи сейчас отключены" in (
+        CREATOR_INTRO_TEXT.lower()
+    )
+
+
 @pytest.mark.parametrize(
     ("is_blocked", "is_anonymous", "telegram_id", "admin_ids", "expected"),
     [
