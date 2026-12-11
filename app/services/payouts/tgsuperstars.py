@@ -142,6 +142,17 @@ class TgSuperstarsProvider:
         self._config = config
         self._transport = transport
 
+    def _ensure_live_calls_allowed(self) -> None:
+        # A supplied mock transport is only used by deterministic tests. Real
+        # network calls require both explicit feature switches to be enabled.
+        if self._transport is None and not (
+            self._config.enabled and self._config.earnings_enabled
+        ):
+            raise PayoutProviderError(
+                "Creator earnings and payouts are disabled",
+                code="payouts_disabled",
+            )
+
     def _headers(self) -> dict[str, str]:
         return {
             "Authorization": f"Bearer {self._config.api_key}",
@@ -204,6 +215,7 @@ class TgSuperstarsProvider:
         destination: str,
         idempotency_key: str,
     ) -> PayoutResult:
+        self._ensure_live_calls_allowed()
         if currency != TGSUPERSTARS_CURRENCY:
             raise ValueError("TgSuperstars payouts must use XTR (Telegram Stars)")
         quantity = validate_stars_quantity(
@@ -255,6 +267,7 @@ class TgSuperstarsProvider:
 
     async def get_transfer(self, provider_transfer_id: str) -> PayoutResult:
         """Fetch current order state for future reconciliation workers."""
+        self._ensure_live_calls_allowed()
         if not isinstance(provider_transfer_id, str) or not provider_transfer_id or len(provider_transfer_id) > 128:
             raise ValueError("Некорректный идентификатор заказа TgSuperstars")
         async with httpx.AsyncClient(
