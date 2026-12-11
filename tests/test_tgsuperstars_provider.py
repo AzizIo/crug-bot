@@ -319,10 +319,11 @@ def test_provider_adapter_cannot_be_activated_by_environment_alone(monkeypatch):
 
     config = get_payout_config()
 
+    from app.services.payouts import DisabledPayoutProvider
+
     assert config.earnings_enabled is False
     assert payouts_enabled() is False
-    with pytest.raises(PayoutConfigurationError, match="No reviewed payout adapter"):
-        get_payout_provider()
+    assert isinstance(get_payout_provider(), DisabledPayoutProvider)
     assert creator_earnings_enabled() is False
 
 
