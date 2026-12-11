@@ -338,8 +338,6 @@ async def admin_withdrawal_paid_confirm(callback: types.CallbackQuery) -> None:
     if not payouts_enabled():
         await callback.answer("Выплаты авторам временно отключены.", show_alert=True)
         return
-        await callback.answer("Нет доступа", show_alert=True)
-        return
     value_text = (callback.data or "").rsplit(":", 1)[-1]
     request_id = parse_bounded_int(value_text, minimum=1)
     if request_id is None:
@@ -363,8 +361,6 @@ async def admin_withdrawal_paid(callback: types.CallbackQuery) -> None:
         return
     if not payouts_enabled():
         await callback.answer("Выплаты авторам временно отключены.", show_alert=True)
-        return
-        await callback.answer("Нет доступа", show_alert=True)
         return
     value_text = (callback.data or "").rsplit(":", 1)[-1]
     request_id = parse_bounded_int(value_text, minimum=1)
