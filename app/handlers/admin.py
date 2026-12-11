@@ -2680,7 +2680,7 @@ async def _show_first_purchase_bonus(callback: CallbackQuery) -> None:
         )
     if campaign:
         campaign_status = (
-            f"✅ Активна до <b>{campaign.expires_at.strftime('%d.%m.%Y %H:%M UTC')}</b>\\n"
+            f"✅ Активна до <b>{campaign.expires_at.strftime('%d.%m.%Y %H:%M UTC')}</b>\n"
             f"Награда: <b>{campaign.percent}%</b> · длительность: <b>{campaign.duration_hours} ч.</b>"
         )
         button_text = "⏹ Отключить кампанию"
