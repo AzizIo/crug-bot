@@ -195,16 +195,65 @@ async def test_admin_circle_author_purchase_rejects_regular_user_circle(monkeypa
 
 
 @pytest.mark.asyncio
-async def test_admin_uploaded_circle_reveals_global_username_through_paid_action(monkeypatch):
+async def test_admin_author_reveal_requires_confirmation_before_charging(monkeypatch):
+    from app.handlers import profiles
+
+    buyer = SimpleNamespace(id=10, balance=100)
+    circle = SimpleNamespace(
+        id=55, author_id=20, status="approved", is_moderated=True, is_anonymous=True
+    )
+    uploader = SimpleNamespace(id=20, telegram_id=9000)
+
+    class Session:
+        def __init__(self):
+            self.values = [buyer, circle, uploader]
+            self.committed = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return self.values.pop(0)
+
+    session = Session()
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", lambda: session)
+    monkeypatch.setattr(
+        profiles, "get_admin_circle_author_username", AsyncMock(return_value="global_creator")
+    )
+    purchase_contact = AsyncMock()
+    monkeypatch.setattr(profiles, "purchase_admin_circle_author_contact", purchase_contact)
+
+    callback = SimpleNamespace(
+        data="admin_contact_buy:55",
+        from_user=SimpleNamespace(id=1001),
+        message=SimpleNamespace(answer=AsyncMock()),
+        answer=AsyncMock(),
+    )
+
+    await profiles.buy_admin_circle_author_contact(callback)
+
+    purchase_contact.assert_not_awaited()
+    assert session.committed is False
+    callback.answer.assert_awaited_once_with()
+    body = callback.message.answer.await_args.args[0]
+    assert "Подтвердите раскрытие автора" in body
+    assert "<b>30 CC</b>" in body
+    keyboard = callback.message.answer.await_args.kwargs["reply_markup"]
+    callbacks = [button.callback_data for row in keyboard.inline_keyboard for button in row]
+    assert "admin_contact_confirm:55:1001" in callbacks
+    assert "admin_contact_cancel:55:1001" in callbacks
+
+
+@pytest.mark.asyncio
+async def test_confirmed_admin_author_reveal_charges_and_returns_username(monkeypatch):
     from app.handlers import profiles
 
     buyer = SimpleNamespace(id=10, balance=70)
     circle = SimpleNamespace(
-        id=55,
-        author_id=20,
-        status="approved",
-        is_moderated=True,
-        is_anonymous=True,
+        id=55, author_id=20, status="approved", is_moderated=True, is_anonymous=True
     )
     uploader = SimpleNamespace(id=20, telegram_id=9000)
     purchase = SimpleNamespace(amount=30)
@@ -232,25 +281,19 @@ async def test_admin_uploaded_circle_reveals_global_username_through_paid_action
     session = Session()
     monkeypatch.setattr(profiles, "AsyncSessionLocal", lambda: session)
     monkeypatch.setattr(
-        profiles,
-        "get_admin_circle_author_username",
-        AsyncMock(return_value="global_creator"),
+        profiles, "get_admin_circle_author_username", AsyncMock(return_value="global_creator")
     )
     purchase_contact = AsyncMock(return_value=(purchase, "global_creator", True))
-    monkeypatch.setattr(
-        profiles,
-        "purchase_admin_circle_author_contact",
-        purchase_contact,
-    )
+    monkeypatch.setattr(profiles, "purchase_admin_circle_author_contact", purchase_contact)
 
     callback = SimpleNamespace(
-        data="admin_contact_buy:55",
+        data="admin_contact_confirm:55:1001",
         from_user=SimpleNamespace(id=1001),
         message=SimpleNamespace(answer=AsyncMock()),
         answer=AsyncMock(),
     )
 
-    await profiles.buy_admin_circle_author_contact(callback)
+    await profiles.confirm_admin_circle_author_contact(callback)
 
     purchase_contact.assert_awaited_once_with(
         session, buyer, uploader.id, circle.id, "global_creator"
@@ -261,6 +304,30 @@ async def test_admin_uploaded_circle_reveals_global_username_through_paid_action
     assert "https://t.me/global_creator" in body
     assert "Списано: <b>30</b> CC" in body
     callback.answer.assert_awaited_once_with("Автор открыт")
+
+
+
+@pytest.mark.asyncio
+async def test_other_user_cannot_confirm_admin_author_purchase(monkeypatch):
+    from app.handlers import profiles
+
+    purchase_contact = AsyncMock()
+    monkeypatch.setattr(profiles, "purchase_admin_circle_author_contact", purchase_contact)
+    callback = SimpleNamespace(
+        data="admin_contact_confirm:55:1001",
+        from_user=SimpleNamespace(id=2002),
+        message=SimpleNamespace(answer=AsyncMock()),
+        answer=AsyncMock(),
+    )
+
+    await profiles.confirm_admin_circle_author_contact(callback)
+
+    purchase_contact.assert_not_awaited()
+    callback.message.answer.assert_not_awaited()
+    callback.answer.assert_awaited_once_with(
+        "Эта кнопка предназначена другому пользователю или устарела",
+        show_alert=True,
+    )
 
 
 @pytest.mark.asyncio
@@ -376,7 +443,7 @@ def test_regular_author_feed_card_does_not_show_admin_author_button():
 
 
 @pytest.mark.asyncio
-async def test_admin_circle_author_callback_reports_unexpected_failure(monkeypatch):
+async def test_admin_circle_author_confirmation_reports_unexpected_failure(monkeypatch):
     from app.handlers import profiles
 
     class BrokenSession:
@@ -397,7 +464,7 @@ async def test_admin_circle_author_callback_reports_unexpected_failure(monkeypat
     await profiles.buy_admin_circle_author_contact(callback)
 
     callback.answer.assert_awaited_once_with(
-        "Не удалось открыть автора из-за технической ошибки. Попробуйте ещё раз.",
+        "Не удалось подготовить покупку. Попробуйте ещё раз.",
         show_alert=True,
     )
     callback.message.answer.assert_not_awaited()
