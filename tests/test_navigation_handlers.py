@@ -73,7 +73,7 @@ async def test_visible_balance_menu_button_opens_balance(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_profile_callback_sends_a_new_message_instead_of_editing_source(monkeypatch):
-    profile = SimpleNamespace()
+    profile = SimpleNamespace(moderation_status="approved", has_approved_version=True)
     user = SimpleNamespace(id=1, telegram_id=123, is_premium=False)
 
     class Session:
@@ -101,7 +101,7 @@ async def test_profile_callback_sends_a_new_message_instead_of_editing_source(mo
     monkeypatch.setattr(profiles, "AsyncSessionLocal", Session)
     monkeypatch.setattr(
         profiles,
-        "get_or_create_profile",
+        "_find_creator_profile",
         AsyncMock(return_value=profile),
     )
     monkeypatch.setattr(
@@ -119,7 +119,7 @@ async def test_profile_callback_sends_a_new_message_instead_of_editing_source(mo
 @pytest.mark.asyncio
 @pytest.mark.parametrize("button_text", ["👤 Мой профиль", "Мой профиль"])
 async def test_main_menu_profile_button_opens_own_profile(monkeypatch, button_text):
-    profile = SimpleNamespace()
+    profile = SimpleNamespace(moderation_status="approved", has_approved_version=True)
     user = SimpleNamespace(id=1, telegram_id=123, is_premium=False)
 
     class Session:
@@ -143,7 +143,7 @@ async def test_main_menu_profile_button_opens_own_profile(monkeypatch, button_te
     monkeypatch.setattr(profiles, "AsyncSessionLocal", Session)
     monkeypatch.setattr(
         profiles,
-        "get_or_create_profile",
+        "_find_creator_profile",
         AsyncMock(return_value=profile),
     )
     monkeypatch.setattr(
@@ -217,7 +217,11 @@ async def test_profile_edit_state_clears_before_menu_navigation(text):
 
 @pytest.mark.asyncio
 async def test_legacy_privacy_toggle_refreshes_screen_without_changing_consent(monkeypatch):
-    profile = SimpleNamespace(allow_contact_purchase=False)
+    profile = SimpleNamespace(
+        moderation_status="approved",
+        has_approved_version=True,
+        allow_contact_purchase=False,
+    )
     user = SimpleNamespace(id=1, is_anonymous=False)
 
     class Session:
@@ -241,7 +245,7 @@ async def test_legacy_privacy_toggle_refreshes_screen_without_changing_consent(m
     monkeypatch.setattr(profiles, "AsyncSessionLocal", Session)
     monkeypatch.setattr(
         profiles,
-        "get_or_create_profile",
+        "_find_creator_profile",
         AsyncMock(return_value=profile),
     )
 
