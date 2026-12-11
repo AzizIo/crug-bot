@@ -27,7 +27,9 @@ complete provider configuration.
 
 ## Provider contract
 
-A future adapter implements `PayoutProvider`:
+A future adapter implements `PayoutProvider` and registers a factory in
+`app/services/payouts/registry.py`. Unknown provider names are rejected even
+when credentials are present:
 
 1. `create_transfer` accepts an amount in the provider's smallest currency
    unit, a destination, and a stable idempotency key.
