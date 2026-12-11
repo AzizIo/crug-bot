@@ -883,15 +883,52 @@ async def open_free_view_grant(callback: types.CallbackQuery, state: FSMContext)
 
     now = datetime.now(timezone.utc)
     async with AsyncSessionLocal() as session:
-        user = await session.scalar(
-            select(User)
-            .where(User.telegram_id == callback.from_user.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
+        user_snapshot = await session.scalar(
+            select(User).where(User.telegram_id == callback.from_user.id)
         )
-        if user is None:
+        if user_snapshot is None:
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
+
+        # Use the same per-viewer advisory lock and ordered user-row lock used
+        # by the normal feed. This avoids reversing viewer/author row lock order.
+        await session.execute(
+            select(func.pg_advisory_xact_lock(184227, user_snapshot.id))
+        )
+        candidate = (
+            await session.execute(
+                select(VideoCircle.id, VideoCircle.author_id)
+                .where(
+                    *_public_feed_circle_filters(),
+                    VideoCircle.author_id != user_snapshot.id,
+                    ~exists().where(
+                        ViewRecord.user_id == user_snapshot.id,
+                        ViewRecord.videocircle_id == VideoCircle.id,
+                    ),
+                )
+                .order_by(func.random())
+                .limit(1)
+            )
+        ).first()
+        if candidate is None:
+            await callback.answer(
+                "Сейчас нет новых кружков для бесплатного просмотра. Попробуйте позже.",
+                show_alert=True,
+            )
+            return
+        candidate_circle_id, candidate_author_id = candidate
+
+        locked_users = await lock_user_balances(
+            session,
+            (user_snapshot.id, candidate_author_id),
+        )
+        users_by_id = {locked.id: locked for locked in locked_users}
+        user = users_by_id.get(user_snapshot.id)
+        author = users_by_id.get(candidate_author_id)
+        if user is None or author is None or user.is_blocked:
+            await callback.answer("Пользователь не найден", show_alert=True)
+            return
+
         grant = await session.scalar(
             select(FreeViewGrant)
             .where(
@@ -910,9 +947,12 @@ async def open_free_view_grant(callback: types.CallbackQuery, state: FSMContext)
             await callback.answer("Этот бесплатный просмотр уже использован", show_alert=True)
             return
 
-        circle = await session.scalar(
-            select(VideoCircle)
+        # Revalidate and lock only the circle's base row after ordered user locks.
+        locked_circle_id = await session.scalar(
+            select(VideoCircle.id)
             .where(
+                VideoCircle.id == candidate_circle_id,
+                VideoCircle.author_id == author.id,
                 *_public_feed_circle_filters(),
                 VideoCircle.author_id != user.id,
                 ~exists().where(
@@ -920,17 +960,19 @@ async def open_free_view_grant(callback: types.CallbackQuery, state: FSMContext)
                     ViewRecord.videocircle_id == VideoCircle.id,
                 ),
             )
-            .order_by(func.random())
-            .limit(1)
+            .with_for_update()
         )
-        if circle is None:
+        if locked_circle_id is None:
             await callback.answer(
-                "Сейчас нет новых кружков для бесплатного просмотра. Попробуйте позже.",
+                "Кружок уже недоступен. Нажмите ещё раз, чтобы выбрать другой.",
                 show_alert=True,
             )
             return
+        circle = await session.get(VideoCircle, locked_circle_id)
+        if circle is None:
+            await callback.answer("Кружок больше недоступен", show_alert=True)
+            return
 
-        await lock_user_balances(session, (user.id, circle.author_id))
         if not await _record_unique_view(session, user, circle):
             await session.rollback()
             await callback.answer(
@@ -952,13 +994,9 @@ async def open_free_view_grant(callback: types.CallbackQuery, state: FSMContext)
         author_profile = await session.scalar(
             select(CreatorProfile).where(CreatorProfile.user_id == circle.author_id)
         )
-        author = await session.scalar(
-            select(User).where(User.id == circle.author_id)
-        )
         public_author_id = (
             circle.author_id
-            if author
-            and not getattr(circle, "is_anonymous", False)
+            if not getattr(circle, "is_anonymous", False)
             and is_public_author(author)
             else None
         )
@@ -981,9 +1019,8 @@ async def open_free_view_grant(callback: types.CallbackQuery, state: FSMContext)
             allow_contact=allow_contact,
         )
         balance_after = user.balance
-        # Commit the grant redemption and unique view before talking to Telegram.
-        # If the process crashes after Telegram accepts the video, a second click
-        # cannot receive a second free circle.
+        # Consume this grant and record the unique feed view before Telegram send.
+        # A retry cannot select a second random circle if the process is interrupted.
         await session.commit()
 
     try:
