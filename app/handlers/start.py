@@ -45,16 +45,30 @@ def _daily_keyboard(*, ads_disabled: bool = False) -> types.InlineKeyboardMarkup
 
 def _notification_settings_view(user: User) -> tuple[str, types.InlineKeyboardMarkup]:
     ads_disabled = bool(user.disable_ads)
+    new_circles_disabled = bool(user.disable_new_circle_notifications)
     rows = [
         [types.InlineKeyboardButton(
             text="✅ Включить рекламные задания" if ads_disabled else "🚫 Отключить рекламные задания",
             callback_data="ads:enable" if ads_disabled else "ads:disable",
         )],
+        [types.InlineKeyboardButton(
+            text=(
+                "✅ Включить уведомления о новых кружках"
+                if new_circles_disabled
+                else "🔕 Отключить уведомления о новых кружках"
+            ),
+            callback_data=(
+                "notifications:new_circles:enable"
+                if new_circles_disabled
+                else "notifications:new_circles:disable"
+            ),
+        )],
         [types.InlineKeyboardButton(text="⌂ Главное меню", callback_data="menu")],
     ]
     text = (
-        "<b>🔔 УВЕДОМЛЕНИЯ</b>\n"
-        f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\n"
+        "<b>🔔 УВЕДОМЛЕНИЯ</b>\\n"
+        f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\\n"
+        f"Уведомления о новых кружках: <b>{'отключены' if new_circles_disabled else 'включены'}</b>.\\n"
         "Напоминания о возвращении: <b>включены</b>."
     )
     return text, types.InlineKeyboardMarkup(inline_keyboard=rows)
@@ -314,6 +328,32 @@ async def show_notification_settings_message(message: types.Message):
             return
         text, keyboard = _notification_settings_view(user)
     await message.answer(text, reply_markup=keyboard)
+
+
+@router.callback_query(F.data.startswith("notifications:new_circles:"))
+async def set_new_circle_notifications(callback: types.CallbackQuery):
+    action = (callback.data or "").rsplit(":", 1)[-1]
+    if action not in {"enable", "disable"}:
+        await callback.answer("Неизвестная настройка", show_alert=True)
+        return
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(
+            select(User)
+            .where(User.telegram_id == callback.from_user.id)
+            .with_for_update()
+        )
+        if not user:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+        user.disable_new_circle_notifications = action == "disable"
+        text, keyboard = _notification_settings_view(user)
+        await session.commit()
+    await callback.message.edit_text(text, reply_markup=keyboard)
+    await callback.answer(
+        "Уведомления о новых кружках включены"
+        if action == "enable"
+        else "Уведомления о новых кружках отключены"
+    )
 
 
 @router.callback_query(F.data.startswith("notifications:reactivation:"))
