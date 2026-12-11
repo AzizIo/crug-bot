@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from aiogram import F, Router, types
 from aiogram.enums import ButtonStyle
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from sqlalchemy import case, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -880,112 +880,123 @@ async def open_free_view_grant(callback: types.CallbackQuery, state: FSMContext)
         return
 
     now = datetime.now(timezone.utc)
-    try:
-        async with AsyncSessionLocal() as session:
-            user = await session.scalar(
-                select(User)
-                .where(User.telegram_id == callback.from_user.id)
-                .with_for_update()
-                .execution_options(populate_existing=True)
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(
+            select(User)
+            .where(User.telegram_id == callback.from_user.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if user is None:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+        grant = await session.scalar(
+            select(FreeViewGrant)
+            .where(
+                FreeViewGrant.id == grant_id,
+                FreeViewGrant.user_id == user.id,
+                FreeViewGrant.sent_at.is_not(None),
+                FreeViewGrant.delivery_failed.is_(False),
             )
-            if user is None:
-                await callback.answer("Сначала откройте /start", show_alert=True)
-                return
-            grant = await session.scalar(
-                select(FreeViewGrant)
-                .where(
-                    FreeViewGrant.id == grant_id,
-                    FreeViewGrant.user_id == user.id,
-                    FreeViewGrant.sent_at.is_not(None),
-                    FreeViewGrant.delivery_failed.is_(False),
-                )
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-            if grant is None:
-                await callback.answer("Бесплатный просмотр не найден", show_alert=True)
-                return
-            if grant.redeemed_at is not None:
-                await callback.answer("Этот бесплатный просмотр уже использован", show_alert=True)
-                return
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if grant is None:
+            await callback.answer("Бесплатный просмотр не найден", show_alert=True)
+            return
+        if grant.redeemed_at is not None:
+            await callback.answer("Этот бесплатный просмотр уже использован", show_alert=True)
+            return
 
-            circle = await session.scalar(
-                select(VideoCircle)
-                .where(
-                    *_public_feed_circle_filters(),
-                    VideoCircle.author_id != user.id,
-                    ~exists().where(
-                        ViewRecord.user_id == user.id,
-                        ViewRecord.videocircle_id == VideoCircle.id,
-                    ),
-                )
-                .order_by(func.random())
-                .limit(1)
-            )
-            if circle is None:
-                await callback.answer(
-                    "Сейчас нет новых кружков для бесплатного просмотра. Попробуйте позже.",
-                    show_alert=True,
-                )
-                return
-
-            await lock_user_balances(session, (user.id, circle.author_id))
-            if not await _record_unique_view(session, user, circle):
-                await session.rollback()
-                await callback.answer(
-                    "Этот кружок уже был просмотрен. Нажмите ещё раз, чтобы выбрать другой.",
-                    show_alert=True,
-                )
-                return
-
-            grant.videocircle_id = circle.id
-            grant.redeemed_at = now
-            rating = await session.scalar(
-                select(Rating.value).where(
-                    Rating.user_id == user.id,
-                    Rating.videocircle_id == circle.id,
-                )
-            ) or 0
-            from app.models.creator_profile import CreatorProfile
-
-            author_profile = await session.scalar(
-                select(CreatorProfile).where(CreatorProfile.user_id == circle.author_id)
-            )
-            author = await session.scalar(
-                select(User).where(User.id == circle.author_id)
-            )
-            public_author_id = (
-                circle.author_id
-                if author
-                and not getattr(circle, "is_anonymous", False)
-                and is_public_author(author)
-                else None
-            )
-            allow_contact = bool(
-                public_author_id
-                and author_profile
-                and author_profile.allow_contact_purchase
-                and author.username
-            )
-            video_message = await callback.message.answer_video_note(
-                video_note=circle.file_id,
-                reply_markup=feed_keyboard(
-                    circle.id,
-                    0,
-                    "new",
-                    likes=circle.likes,
-                    dislikes=circle.dislikes,
-                    rating=rating,
-                    author_id=public_author_id,
-                    allow_contact=allow_contact,
+        circle = await session.scalar(
+            select(VideoCircle)
+            .where(
+                *_public_feed_circle_filters(),
+                VideoCircle.author_id != user.id,
+                ~exists().where(
+                    ViewRecord.user_id == user.id,
+                    ViewRecord.videocircle_id == VideoCircle.id,
                 ),
             )
-            await session.commit()
-            balance_after = user.balance
-            circle_id = circle.id
-    except TelegramBadRequest:
+            .order_by(func.random())
+            .limit(1)
+        )
+        if circle is None:
+            await callback.answer(
+                "Сейчас нет новых кружков для бесплатного просмотра. Попробуйте позже.",
+                show_alert=True,
+            )
+            return
+
+        await lock_user_balances(session, (user.id, circle.author_id))
+        if not await _record_unique_view(session, user, circle):
+            await session.rollback()
+            await callback.answer(
+                "Этот кружок уже был просмотрен. Нажмите ещё раз, чтобы выбрать другой.",
+                show_alert=True,
+            )
+            return
+
+        grant.videocircle_id = circle.id
+        grant.redeemed_at = now
+        rating = await session.scalar(
+            select(Rating.value).where(
+                Rating.user_id == user.id,
+                Rating.videocircle_id == circle.id,
+            )
+        ) or 0
+        from app.models.creator_profile import CreatorProfile
+
+        author_profile = await session.scalar(
+            select(CreatorProfile).where(CreatorProfile.user_id == circle.author_id)
+        )
+        author = await session.scalar(
+            select(User).where(User.id == circle.author_id)
+        )
+        public_author_id = (
+            circle.author_id
+            if author
+            and not getattr(circle, "is_anonymous", False)
+            and is_public_author(author)
+            else None
+        )
+        allow_contact = bool(
+            public_author_id
+            and author_profile
+            and author_profile.allow_contact_purchase
+            and author.username
+        )
+        circle_id = circle.id
+        circle_file_id = circle.file_id
+        markup = feed_keyboard(
+            circle_id,
+            0,
+            "new",
+            likes=circle.likes,
+            dislikes=circle.dislikes,
+            rating=rating,
+            author_id=public_author_id,
+            allow_contact=allow_contact,
+        )
+        balance_after = user.balance
+        # Commit the grant redemption and unique view before talking to Telegram.
+        # If the process crashes after Telegram accepts the video, a second click
+        # cannot receive a second free circle.
+        await session.commit()
+
+    try:
+        video_message = await callback.message.answer_video_note(
+            video_note=circle_file_id,
+            reply_markup=markup,
+        )
+    except TelegramAPIError:
+        logger.exception(
+            "Could not deliver redeemed free view grant=%s circle=%s",
+            grant_id,
+            circle_id,
+        )
         await callback.answer(
-            "Не удалось открыть кружок. Бесплатный просмотр не списан — попробуйте ещё раз.",
+            "Бесплатный просмотр зарезервирован, но Telegram не смог доставить кружок. Обратитесь в поддержку.",
             show_alert=True,
         )
         return
