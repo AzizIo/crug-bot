@@ -41,7 +41,8 @@ A future adapter implements `PayoutProvider`:
    accepted. Only a verified provider confirmation or an audited manual
    reconciliation can complete it.
 6. API keys, payout details, full webhook bodies and authorization headers
-   must not appear in logs.
+   must not appear in logs. Before a real provider is connected, payout
+   destinations must also have an approved at-rest protection/retention policy.
 
 ## Planned lifecycle
 
@@ -55,6 +56,8 @@ Provider transfer IDs and final references are persisted for audit.
 ## Before enabling
 
 - Select and verify a real provider and its supported payout rails.
+- Approve the VC-to-payout-currency conversion rate, currency precision,
+  rounding, provider fees, minimum/maximum amounts and who bears the fees.
 - Confirm recipient eligibility, KYC/AML, geographic restrictions, fees and
   settlement rules.
 - Implement a concrete adapter and signed webhook endpoint.
