@@ -30,6 +30,7 @@ CAMPAIGN_THRESHOLDS = {
 CAMPAIGN_CLAIM_TTL = timedelta(minutes=5)
 CAMPAIGN_RECIPIENT_BATCH_SIZE = 200
 CAMPAIGN_CHECK_INTERVAL_SECONDS = 15
+MAX_RATE_LIMIT_RETRIES = 5
 
 
 async def register_published_circle(
@@ -38,11 +39,11 @@ async def register_published_circle(
     *,
     source: str,
 ) -> int | None:
-    """Add a newly published circle to a thresholded notification campaign.
+    """Add an actually published circle to a thresholded notification campaign.
 
-    The caller must invoke this in the same DB transaction as the publication
-    status change. A unique event per circle makes re-approval and callback
-    retries harmless.
+    The caller invokes this in the same DB transaction as publication. A unique
+    event per circle and a locked per-source counter make moderation retries
+    and concurrent publishers idempotent.
     """
     threshold = CAMPAIGN_THRESHOLDS.get(source)
     if threshold is None:
@@ -118,13 +119,11 @@ def new_content_notification_keyboard(grant_id: int) -> InlineKeyboardMarkup:
 def new_content_notification_text() -> str:
     return (
         "В боте пополнились новые кружки! Время смотреть!\n\n"
-        f"Жми кнопку — 1 кружок бесплатно 👀"
+        "Жми кнопку — 1 кружок бесплатно 👀"
     )
 
 
-async def dispatch_one_content_campaign(bot: Bot) -> dict[str, int] | None:
-    """Deliver one pending campaign, creating one unique free-view grant per user."""
-    now = datetime.now(timezone.utc)
+async def _claim_next_campaign(now: datetime) -> tuple[int, int] | None:
     async with AsyncSessionLocal() as session:
         campaign = await session.scalar(
             select(ContentNotificationCampaign)
@@ -132,8 +131,7 @@ async def dispatch_one_content_campaign(bot: Bot) -> dict[str, int] | None:
                 ContentNotificationCampaign.completed_at.is_(None),
                 or_(
                     ContentNotificationCampaign.claimed_at.is_(None),
-                    ContentNotificationCampaign.claimed_at
-                    <= now - CAMPAIGN_CLAIM_TTL,
+                    ContentNotificationCampaign.claimed_at <= now - CAMPAIGN_CLAIM_TTL,
                 ),
             )
             .order_by(ContentNotificationCampaign.id.asc())
@@ -143,174 +141,244 @@ async def dispatch_one_content_campaign(bot: Bot) -> dict[str, int] | None:
         if campaign is None:
             return None
         campaign.claimed_at = now
-        campaign_id = campaign.id
-        recipient_max_user_id = campaign.recipient_max_user_id
+        result = (campaign.id, campaign.recipient_max_user_id)
         await session.commit()
+        return result
 
-    stats = {"delivered": 0, "failed": 0, "processed": 0}
-    while stats["processed"] < CAMPAIGN_RECIPIENT_BATCH_SIZE:
-        async with AsyncSessionLocal() as session:
-            campaign = await session.scalar(
-                select(ContentNotificationCampaign)
-                .where(ContentNotificationCampaign.id == campaign_id)
-                .with_for_update()
-            )
-            if campaign is None or campaign.completed_at is not None:
-                await session.rollback()
-                return stats
-            recipient = await session.execute(
-                select(User.id, User.telegram_id)
-                .where(
-                    User.id > campaign.last_recipient_user_id,
-                    User.id <= recipient_max_user_id,
-                    User.is_blocked.is_(False),
-                    User.disable_new_circle_notifications.is_(False),
-                )
-                .order_by(User.id.asc())
-                .limit(1)
-            )
-            recipient_row = recipient.first()
-            if recipient_row is None:
-                campaign.completed_at = datetime.now(timezone.utc)
-                campaign.claimed_at = None
-                await session.commit()
-                return stats
 
-            user_id, telegram_id = recipient_row
-            grant = await session.scalar(
-                select(FreeViewGrant).where(
-                    FreeViewGrant.campaign_id == campaign_id,
-                    FreeViewGrant.user_id == user_id,
-                )
+async def _prepare_next_recipient(
+    campaign_id: int,
+    recipient_max_user_id: int,
+) -> tuple[int, int, int, bool] | None:
+    """Reserve one recipient attempt durably before calling Telegram."""
+    now = datetime.now(timezone.utc)
+    async with AsyncSessionLocal() as session:
+        campaign = await session.scalar(
+            select(ContentNotificationCampaign)
+            .where(ContentNotificationCampaign.id == campaign_id)
+            .with_for_update()
+        )
+        if campaign is None or campaign.completed_at is not None:
+            await session.rollback()
+            return None
+
+        recipient = await session.execute(
+            select(User.id, User.telegram_id)
+            .where(
+                User.id > campaign.last_recipient_user_id,
+                User.id <= recipient_max_user_id,
+                User.is_blocked.is_(False),
+                User.disable_new_circle_notifications.is_(False),
             )
-            if grant is None:
-                grant = FreeViewGrant(
-                    campaign_id=campaign_id,
-                    user_id=user_id,
-                )
-                session.add(grant)
-                await session.flush()
-            grant_id = grant.id
-            already_delivered = grant.sent_at is not None or grant.delivery_failed
+            .order_by(User.id.asc())
+            .limit(1)
+        )
+        row = recipient.first()
+        if row is None:
+            campaign.completed_at = now
+            campaign.claimed_at = None
+            await session.commit()
+            return None
+
+        user_id, telegram_id = row
+        grant = await session.scalar(
+            select(FreeViewGrant)
+            .where(
+                FreeViewGrant.campaign_id == campaign_id,
+                FreeViewGrant.user_id == user_id,
+            )
+            .with_for_update()
+        )
+        if grant is None:
+            grant = FreeViewGrant(
+                campaign_id=campaign_id,
+                user_id=user_id,
+            )
+            session.add(grant)
+            await session.flush()
+
+        should_send = False
+        if grant.sent_at is not None or grant.delivery_failed:
+            # This recipient was already completed or permanently failed.
+            pass
+        elif grant.delivery_started_at is not None:
+            # A prior worker died during an ambiguous network operation. Do not
+            # send a second notification to this user.
+            grant.delivery_failed = True
+            campaign.failed_count += 1
+        else:
+            grant.delivery_started_at = now
+            should_send = True
+
+        campaign.last_recipient_user_id = user_id if not should_send else campaign.last_recipient_user_id
+        campaign.claimed_at = now
+        await session.commit()
+        return user_id, telegram_id, grant.id, should_send
+
+
+async def _refresh_campaign_claim(campaign_id: int) -> None:
+    async with AsyncSessionLocal() as session:
+        campaign = await session.scalar(
+            select(ContentNotificationCampaign)
+            .where(ContentNotificationCampaign.id == campaign_id)
+            .with_for_update()
+        )
+        if campaign and campaign.completed_at is None:
+            campaign.claimed_at = datetime.now(timezone.utc)
             await session.commit()
 
-        if not already_delivered:
-            attempts = 0
-            while True:
-                try:
-                    await bot.send_message(
-                        telegram_id,
-                        new_content_notification_text(),
-                        reply_markup=new_content_notification_keyboard(grant_id),
-                    )
-                except TelegramRetryAfter as exc:
-                    attempts += 1
-                    if attempts > 5:
-                        logger.warning(
-                            "New-content campaign delivery rate-limited campaign=%s user=%s",
-                            campaign_id,
-                            user_id,
-                        )
-                        async with AsyncSessionLocal() as session:
-                            campaign = await session.scalar(
-                                select(ContentNotificationCampaign)
-                                .where(ContentNotificationCampaign.id == campaign_id)
-                                .with_for_update()
-                            )
-                            if campaign:
-                                campaign.claimed_at = None
-                            await session.commit()
-                        return stats
-                    await asyncio.sleep(float(exc.retry_after) + 0.1)
-                    continue
-                except TelegramForbiddenError:
-                    async with AsyncSessionLocal() as session:
-                        grant = await session.scalar(
-                            select(FreeViewGrant).where(FreeViewGrant.id == grant_id)
-                        )
-                        campaign = await session.scalar(
-                            select(ContentNotificationCampaign)
-                            .where(ContentNotificationCampaign.id == campaign_id)
-                            .with_for_update()
-                        )
-                        if grant:
-                            grant.delivery_failed = True
-                        if campaign:
-                            campaign.failed_count += 1
-                            campaign.last_recipient_user_id = user_id
-                        await session.commit()
-                    stats["failed"] += 1
-                    break
-                except TelegramBadRequest as exc:
-                    logger.warning(
-                        "New-content campaign message rejected campaign=%s user=%s: %s",
-                        campaign_id,
-                        user_id,
-                        exc.message,
-                    )
-                    async with AsyncSessionLocal() as session:
-                        grant = await session.scalar(
-                            select(FreeViewGrant).where(FreeViewGrant.id == grant_id)
-                        )
-                        campaign = await session.scalar(
-                            select(ContentNotificationCampaign)
-                            .where(ContentNotificationCampaign.id == campaign_id)
-                            .with_for_update()
-                        )
-                        if grant:
-                            grant.delivery_failed = True
-                        if campaign:
-                            campaign.failed_count += 1
-                            campaign.last_recipient_user_id = user_id
-                        await session.commit()
-                    stats["failed"] += 1
-                    break
-                except TelegramAPIError:
-                    logger.warning(
-                        "Transient new-content campaign delivery error campaign=%s user=%s",
-                        campaign_id,
-                        user_id,
-                        exc_info=True,
-                    )
-                    async with AsyncSessionLocal() as session:
-                        campaign = await session.scalar(
-                            select(ContentNotificationCampaign)
-                            .where(ContentNotificationCampaign.id == campaign_id)
-                            .with_for_update()
-                        )
-                        if campaign:
-                            campaign.claimed_at = None
-                        await session.commit()
-                    return stats
-                else:
-                    async with AsyncSessionLocal() as session:
-                        grant = await session.scalar(
-                            select(FreeViewGrant).where(FreeViewGrant.id == grant_id)
-                        )
-                        campaign = await session.scalar(
-                            select(ContentNotificationCampaign)
-                            .where(ContentNotificationCampaign.id == campaign_id)
-                            .with_for_update()
-                        )
-                        if grant and grant.sent_at is None:
-                            grant.sent_at = datetime.now(timezone.utc)
-                        if campaign:
-                            campaign.delivered_count += 1
-                            campaign.last_recipient_user_id = user_id
-                        await session.commit()
-                    stats["delivered"] += 1
-                    break
-                break
-        else:
-            async with AsyncSessionLocal() as session:
-                campaign = await session.scalar(
-                    select(ContentNotificationCampaign)
-                    .where(ContentNotificationCampaign.id == campaign_id)
-                    .with_for_update()
+
+async def _finish_delivery(
+    *,
+    campaign_id: int,
+    user_id: int,
+    grant_id: int,
+    delivered: bool,
+) -> None:
+    now = datetime.now(timezone.utc)
+    async with AsyncSessionLocal() as session:
+        campaign = await session.scalar(
+            select(ContentNotificationCampaign)
+            .where(ContentNotificationCampaign.id == campaign_id)
+            .with_for_update()
+        )
+        grant = await session.scalar(
+            select(FreeViewGrant)
+            .where(FreeViewGrant.id == grant_id)
+            .with_for_update()
+        )
+        if campaign is None or grant is None:
+            raise RuntimeError("New-content notification delivery record disappeared")
+        if delivered:
+            if grant.sent_at is None:
+                grant.sent_at = now
+                campaign.delivered_count += 1
+        elif not grant.delivery_failed:
+            grant.delivery_failed = True
+            campaign.failed_count += 1
+        campaign.last_recipient_user_id = max(
+            campaign.last_recipient_user_id,
+            user_id,
+        )
+        campaign.claimed_at = now
+        await session.commit()
+
+
+async def _send_one_grant(
+    bot: Bot,
+    *,
+    campaign_id: int,
+    user_id: int,
+    telegram_id: int,
+    grant_id: int,
+) -> bool:
+    attempts = 0
+    while True:
+        try:
+            await bot.send_message(
+                telegram_id,
+                new_content_notification_text(),
+                reply_markup=new_content_notification_keyboard(grant_id),
+            )
+        except TelegramRetryAfter as exc:
+            attempts += 1
+            if attempts > MAX_RATE_LIMIT_RETRIES:
+                logger.warning(
+                    "New-content delivery exhausted rate-limit retries campaign=%s user=%s",
+                    campaign_id,
+                    user_id,
                 )
-                if campaign:
-                    campaign.last_recipient_user_id = user_id
-                    await session.commit()
+                await _finish_delivery(
+                    campaign_id=campaign_id,
+                    user_id=user_id,
+                    grant_id=grant_id,
+                    delivered=False,
+                )
+                return False
+            await _refresh_campaign_claim(campaign_id)
+            await asyncio.sleep(float(exc.retry_after) + 0.1)
+            continue
+        except TelegramForbiddenError:
+            logger.info(
+                "New-content recipient cannot receive messages campaign=%s user=%s",
+                campaign_id,
+                user_id,
+            )
+            await _finish_delivery(
+                campaign_id=campaign_id,
+                user_id=user_id,
+                grant_id=grant_id,
+                delivered=False,
+            )
+            return False
+        except TelegramBadRequest as exc:
+            logger.warning(
+                "New-content message rejected campaign=%s user=%s: %s",
+                campaign_id,
+                user_id,
+                exc.message,
+            )
+            await _finish_delivery(
+                campaign_id=campaign_id,
+                user_id=user_id,
+                grant_id=grant_id,
+                delivered=False,
+            )
+            return False
+        except TelegramAPIError:
+            # A network/server error can happen after Telegram accepted the
+            # request. Mark the attempt final rather than risking a duplicate.
+            logger.warning(
+                "Ambiguous new-content delivery result campaign=%s user=%s",
+                campaign_id,
+                user_id,
+                exc_info=True,
+            )
+            await _finish_delivery(
+                campaign_id=campaign_id,
+                user_id=user_id,
+                grant_id=grant_id,
+                delivered=False,
+            )
+            return False
+        else:
+            await _finish_delivery(
+                campaign_id=campaign_id,
+                user_id=user_id,
+                grant_id=grant_id,
+                delivered=True,
+            )
+            return True
+
+
+async def dispatch_one_content_campaign(bot: Bot) -> dict[str, int] | None:
+    """Deliver one campaign with a durable, at-most-once per-user send attempt."""
+    claimed = await _claim_next_campaign(datetime.now(timezone.utc))
+    if claimed is None:
+        return None
+    campaign_id, recipient_max_user_id = claimed
+    stats = {"delivered": 0, "failed": 0, "processed": 0}
+
+    while stats["processed"] < CAMPAIGN_RECIPIENT_BATCH_SIZE:
+        recipient = await _prepare_next_recipient(
+            campaign_id,
+            recipient_max_user_id,
+        )
+        if recipient is None:
+            break
+
+        user_id, telegram_id, grant_id, should_send = recipient
+        if should_send:
+            delivered = await _send_one_grant(
+                bot,
+                campaign_id=campaign_id,
+                user_id=user_id,
+                telegram_id=telegram_id,
+                grant_id=grant_id,
+            )
+            stats["delivered" if delivered else "failed"] += 1
+        else:
+            stats["failed"] += 1
 
         stats["processed"] += 1
         await asyncio.sleep(0.05)
