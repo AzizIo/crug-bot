@@ -171,9 +171,10 @@ async def _consume_active_coin_check_credits(
     user: User,
     amount: int,
     now: datetime,
+    *,
+    only_after_permanent: bool = False,
 ) -> None:
-    """Spend expiring check coins before permanent balance credits (earliest expiry first)."""
-    remaining_to_consume = amount
+    """Reduce active check lots in expiry order, optionally after permanent balance."""
     lots = (await session.scalars(
         select(CoinCheckRedemption)
         .where(
@@ -184,6 +185,16 @@ async def _consume_active_coin_check_credits(
         .order_by(CoinCheckRedemption.expires_at, CoinCheckRedemption.id)
         .with_for_update()
     )).all()
+
+    remaining_to_consume = amount
+    if only_after_permanent:
+        # Payment refunds reverse purchased/permanent funds first. Only the part
+        # of a refund that exceeds the non-check balance should claw back check
+        # rewards; otherwise a refund could burn a user's unrelated promo coins.
+        active_check_balance = sum(int(lot.remaining_amount) for lot in lots)
+        permanent_balance = max(0, int(user.balance) - active_check_balance)
+        remaining_to_consume = max(0, amount - permanent_balance)
+
     for lot in lots:
         consumed = min(int(lot.remaining_amount), remaining_to_consume)
         if consumed:
@@ -236,7 +247,13 @@ async def change_balance(
         # Negative balance adjustments (including refunds that may create debt)
         # also consume promotional credits. Otherwise a later top-up could make
         # already-reversed check coins appear spendable and expire twice.
-        await _consume_active_coin_check_credits(session, user, -amount, now)
+        await _consume_active_coin_check_credits(
+            session,
+            user,
+            -amount,
+            now,
+            only_after_permanent=allow_negative,
+        )
 
     user.balance = new_balance
     transaction = Transaction(
