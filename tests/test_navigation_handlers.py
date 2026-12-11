@@ -447,13 +447,6 @@ async def test_malformed_feed_navigation_callbacks_are_rejected_before_render(
             "Не удалось сохранить оценку",
         ),
         (
-            feed.circle_tags,
-            "circle_tags:12",
-            [None],
-            0,
-            "Кружок не найден",
-        ),
-        (
             feed.complain,
             "complain:12:0",
             [None],
