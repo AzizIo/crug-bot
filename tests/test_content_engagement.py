@@ -285,10 +285,10 @@ def test_engagement_grants_and_votes_are_unique_per_campaign_user_and_circle():
 
 
 def test_new_upload_flow_explains_six_cc_reward_and_viewer_categories():
-    from app.handlers.publish import _onboarding_text
+    from app.handlers.publish import _upload_prompt
     from app.handlers.states import PublishCircle
 
-    text = _onboarding_text()
+    text = _upload_prompt()
 
     assert "+6 CC" in text
     assert "после одобрения" in text.lower()
