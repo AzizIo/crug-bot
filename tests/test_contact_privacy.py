@@ -100,8 +100,8 @@ async def test_old_contact_purchase_cannot_bypass_author_privacy(
     change_balance.assert_not_awaited()
 
 
-def test_contact_price_defaults_to_30_cc(monkeypatch):
-    monkeypatch.delenv("CONTACT_MINIMUM_CC", raising=False)
+def test_contact_price_is_fixed_at_30_cc(monkeypatch):
+    monkeypatch.setenv("CONTACT_MINIMUM_CC", "10")
 
     assert marketplace.contact_minimum_cc() == 30
 
