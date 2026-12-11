@@ -60,6 +60,23 @@ OWN_PROFILE_BUTTON_LABELS = {
 }
 
 
+def _profile_setup_complete(profile: CreatorProfile | None) -> bool:
+    """A creator profile becomes manageable only after the full onboarding is submitted."""
+    return bool(
+        profile
+        and (
+            profile.moderation_status in {"pending", "approved"}
+            or profile.has_approved_version
+        )
+    )
+
+
+async def _find_creator_profile(session, user: User) -> CreatorProfile | None:
+    return await session.scalar(
+        select(CreatorProfile).where(CreatorProfile.user_id == user.id)
+    )
+
+
 def profile_keyboard(
     profile: CreatorProfile,
     own: bool = False,
@@ -137,6 +154,14 @@ async def public_profile_text(profile: CreatorProfile, user: User, own: bool = F
 
 @router.callback_query(F.data == "profile_manage")
 async def open_profile_manage(callback: types.CallbackQuery):
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        profile = await _find_creator_profile(session, user) if user else None
+    if not user or not _profile_setup_complete(profile):
+        await callback.answer("Сначала завершите создание анкеты", show_alert=True)
+        if user:
+            await _send_creator_intro(callback.message, callback.from_user.id)
+        return
     await callback.message.edit_reply_markup(reply_markup=profile_manage_keyboard())
     await callback.answer()
 
@@ -148,7 +173,11 @@ async def close_profile_manage(callback: types.CallbackQuery):
         if not user:
             await callback.answer("Профиль не найден", show_alert=True)
             return
-        profile = await get_or_create_profile(session, user)
+        profile = await _find_creator_profile(session, user)
+    if not _profile_setup_complete(profile):
+        await callback.answer("Сначала завершите создание анкеты", show_alert=True)
+        await _send_creator_intro(callback.message, callback.from_user.id)
+        return
     await callback.message.edit_reply_markup(reply_markup=profile_keyboard(
         profile,
         own=True,
@@ -164,9 +193,15 @@ async def show_own_profile(callback: types.CallbackQuery):
         if not user:
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
-        profile = await get_or_create_profile(session, user)
-        await session.commit()
-        text = await public_profile_text(profile, user, own=True)
+        profile = await _find_creator_profile(session, user)
+        if not _profile_setup_complete(profile):
+            profile = None
+        else:
+            text = await public_profile_text(profile, user, own=True)
+    if profile is None:
+        await callback.answer()
+        await _send_creator_intro(callback.message, callback.from_user.id)
+        return
     await callback.message.answer(
         text,
         reply_markup=profile_keyboard(
@@ -185,9 +220,14 @@ async def show_own_profile_message(message: types.Message):
         if not user:
             await message.answer("Сначала откройте /start")
             return
-        profile = await get_or_create_profile(session, user)
-        await session.commit()
-        text = await public_profile_text(profile, user, own=True)
+        profile = await _find_creator_profile(session, user)
+        if not _profile_setup_complete(profile):
+            profile = None
+        else:
+            text = await public_profile_text(profile, user, own=True)
+    if profile is None:
+        await _send_creator_intro(message, message.from_user.id)
+        return
     await message.answer(
         text,
         reply_markup=profile_keyboard(
@@ -253,6 +293,12 @@ async def show_public_profile(callback: types.CallbackQuery):
 
 @router.callback_query(F.data.startswith("profile_edit:"))
 async def begin_profile_edit(callback: types.CallbackQuery, state: FSMContext):
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        profile = await _find_creator_profile(session, user) if user else None
+    if not user or not _profile_setup_complete(profile):
+        await callback.answer("Сначала завершите создание анкеты", show_alert=True)
+        return
     field = callback.data.rsplit(":", 1)[1]
     if field == "nickname":
         await state.set_state(CreatorProfileEdit.nickname)
@@ -278,7 +324,11 @@ async def edit_nickname(message: types.Message, state: FSMContext):
         if not user:
             await message.answer("Сначала откройте /start")
             return
-        profile = await get_or_create_profile(session, user)
+        profile = await _find_creator_profile(session, user)
+        if not _profile_setup_complete(profile):
+            await state.clear()
+            await message.answer("Сначала завершите создание анкеты.")
+            return
         await submit_profile_for_moderation(session, profile, nickname=value)
         profile_id = profile.id
         author_name = user.full_name or f"User {user.id}"
@@ -305,7 +355,11 @@ async def edit_description(message: types.Message, state: FSMContext):
         if not user:
             await message.answer("Сначала откройте /start")
             return
-        profile = await get_or_create_profile(session, user)
+        profile = await _find_creator_profile(session, user)
+        if not _profile_setup_complete(profile):
+            await state.clear()
+            await message.answer("Сначала завершите создание анкеты.")
+            return
         await submit_profile_for_moderation(session, profile, description=value)
         profile_id = profile.id
         author_name = user.full_name or f"User {user.id}"
@@ -327,7 +381,11 @@ async def edit_photo(message: types.Message, state: FSMContext):
         if not user:
             await message.answer("Сначала откройте /start")
             return
-        profile = await get_or_create_profile(session, user)
+        profile = await _find_creator_profile(session, user)
+        if not _profile_setup_complete(profile):
+            await state.clear()
+            await message.answer("Сначала завершите создание анкеты.")
+            return
         await submit_profile_for_moderation(
             session,
             profile,
@@ -353,8 +411,10 @@ async def privacy(callback: types.CallbackQuery):
         if not user:
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
-        profile = await get_or_create_profile(session, user)
-        await session.commit()
+        profile = await _find_creator_profile(session, user)
+        if not _profile_setup_complete(profile):
+            await callback.answer("Сначала завершите создание анкеты", show_alert=True)
+            return
     text, keyboard = _privacy_content(profile, user)
     await callback.message.edit_text(text, reply_markup=keyboard)
     await callback.answer()
@@ -398,9 +458,10 @@ async def _save_privacy_settings(
         if not user:
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
-        # get_or_create_profile locks the user row and profile row so concurrent
-        # privacy changes are serialized before the exact desired state is saved.
-        profile = await get_or_create_profile(session, user)
+        profile = await _find_creator_profile(session, user)
+        if not _profile_setup_complete(profile):
+            await callback.answer("Сначала завершите создание анкеты", show_alert=True)
+            return
         if contact_enabled is not None:
             if contact_enabled and getattr(user, "is_anonymous", False):
                 await callback.answer(
@@ -710,14 +771,14 @@ CREATOR_INTRO_TEXT = (
     "После одобрения кружок появится в ленте.\n\n"
     "💼 За каждый одобренный кружок начисляется разовый бонус 6 CC. Начисления за просмотры и выплаты авторам за продажи отключены.\n"
     "Старый баланс VC можно вывести вручную после проверки через Telegram Stars или TON.\n\n"
-    "Доступно только с 18 лет. Материалы с несовершеннолетними, незаконный контент и насилие запрещены. Публикации проходят модерацию."
+    "Материалы с несовершеннолетними, незаконный контент и насилие запрещены. Публикации проходят модерацию."
 )
 
 
 def creator_intro_keyboard() -> types.InlineKeyboardMarkup:
     return types.InlineKeyboardMarkup(inline_keyboard=[
         [types.InlineKeyboardButton(
-            text="✅ Мне есть 18 лет, согласен продолжить",
+            text="🚀 Начать создание анкеты",
             callback_data="creator:onboarding:agree",
         )],
         [types.InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu")],
@@ -730,9 +791,8 @@ async def _send_creator_intro(message: types.Message, telegram_id: int) -> None:
         if not user:
             await message.answer("Сначала откройте /start.")
             return
-        profile = await get_or_create_profile(session, user)
-        status = profile.moderation_status
-        await session.commit()
+        profile = await _find_creator_profile(session, user)
+        status = profile.moderation_status if profile else None
     if status == "pending":
         await message.answer("⏳ Ваша анкета уже отправлена на модерацию. Дождитесь решения.")
         return
@@ -764,14 +824,13 @@ async def creator_onboarding_agree(callback: types.CallbackQuery, state: FSMCont
         if not user:
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
-        profile = await get_or_create_profile(session, user)
-        if profile.moderation_status == "pending":
+        profile = await _find_creator_profile(session, user)
+        if profile and profile.moderation_status == "pending":
             await callback.answer("Анкета уже находится на модерации.", show_alert=True)
             return
-        if profile.moderation_status == "approved":
+        if profile and profile.moderation_status == "approved":
             await callback.answer("Вы уже стали автором.", show_alert=True)
             return
-        await session.commit()
     await state.clear()
     await state.set_state(CreatorOnboarding.photo)
     await callback.message.answer(
