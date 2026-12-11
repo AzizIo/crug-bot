@@ -88,6 +88,62 @@ def get_reactivation_config() -> ReactivationConfig:
     )
 
 
+def next_reactivation_at(
+    now: datetime,
+    config: ReactivationConfig,
+    *,
+    random_seconds: int | None = None,
+) -> datetime:
+    """Persist a per-user random interval, bounded to 30 minutes–5 hours."""
+    seconds = (
+        random_seconds
+        if random_seconds is not None
+        else random.randint(config.min_repeat_seconds, config.max_repeat_seconds)
+    )
+    if not config.min_repeat_seconds <= seconds <= config.max_repeat_seconds:
+        raise ValueError("Random reactivation delay is outside the configured range")
+    return now + timedelta(seconds=seconds)
+
+
+def next_reactivation_at(
+    now: datetime,
+    config: ReactivationConfig,
+    *,
+    random_seconds: int | None = None,
+) -> datetime:
+    """Persist a per-user random interval, bounded to 30 minutes–5 hours."""
+    seconds = next_reactivation_delay_seconds(config, random_seconds=random_seconds)
+    return now + timedelta(seconds=seconds)
+
+
+def next_reactivation_delay_seconds(
+    config: ReactivationConfig,
+    *,
+    random_seconds: int | None = None,
+) -> int:
+    seconds = (
+        random_seconds
+        if random_seconds is not None
+        else random.randint(config.min_repeat_seconds, config.max_repeat_seconds)
+    )
+    if not config.min_repeat_seconds <= seconds <= config.max_repeat_seconds:
+        raise ValueError("Random reactivation delay is outside the configured range")
+    return seconds
+
+
+def reactivation_eligibility_filter(now: datetime, config: ReactivationConfig):
+    inactivity_cutoff = now - timedelta(hours=config.inactive_hours)
+    return and_(
+        User.is_blocked.is_(False),
+        User.disable_reactivation.is_(False),
+        User.last_activity_at <= inactivity_cutoff,
+        or_(
+            User.next_reactivation_at.is_(None),
+            User.next_reactivation_at <= now,
+        ),
+    )
+
+
 def reactivation_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
@@ -128,19 +184,12 @@ async def send_due_reactivation_notifications(
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
-    inactivity_cutoff = now - timedelta(hours=config.inactive_hours)
     stale_claim_cutoff = now - CLAIM_TTL
     limit = batch_size if batch_size is not None else config.batch_size
     limit = max(1, min(int(limit), 5000))
 
     eligible = and_(
-        User.is_blocked.is_(False),
-        User.disable_reactivation.is_(False),
-        User.last_activity_at <= inactivity_cutoff,
-        or_(
-            User.next_reactivation_at.is_(None),
-            User.next_reactivation_at <= now,
-        ),
+        reactivation_eligibility_filter(now, config),
         or_(
             User.reactivation_claimed_at.is_(None),
             User.reactivation_claimed_at <= stale_claim_cutoff,
@@ -179,13 +228,7 @@ async def send_due_reactivation_notifications(
                 .where(
                     User.id == user_id,
                     User.reactivation_claimed_at == now,
-                    User.is_blocked.is_(False),
-                    User.disable_reactivation.is_(False),
-                    User.last_activity_at <= inactivity_cutoff,
-                    or_(
-                        User.next_reactivation_at.is_(None),
-                        User.next_reactivation_at <= now,
-                    ),
+                    reactivation_eligibility_filter(now, config),
                 )
                 .with_for_update()
             )
@@ -214,12 +257,7 @@ async def send_due_reactivation_notifications(
                     )
                     .values(
                         last_reactivation_at=now,
-                        next_reactivation_at=now + timedelta(
-                            seconds=random.randint(
-                                config.min_repeat_seconds,
-                                config.max_repeat_seconds,
-                            )
-                        ),
+                        next_reactivation_at=next_reactivation_at(now, config),
                         reactivation_claimed_at=None,
                     )
                 )
@@ -246,12 +284,7 @@ async def send_due_reactivation_notifications(
                 )
                 .values(
                     last_reactivation_at=now,
-                    next_reactivation_at=now + timedelta(
-                        seconds=random.randint(
-                            config.min_repeat_seconds,
-                            config.max_repeat_seconds,
-                        )
-                    ),
+                    next_reactivation_at=next_reactivation_at(now, config),
                     reactivation_claimed_at=None,
                 )
             )
