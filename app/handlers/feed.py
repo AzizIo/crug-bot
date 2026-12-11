@@ -213,6 +213,18 @@ async def _record_unique_view(session, user: User, circle: VideoCircle) -> bool:
     return True
 
 
+def _public_feed_circle_filters() -> list:
+    """Visibility rules shared by feed cards and their callback actions."""
+    return [
+        VideoCircle.status == "approved",
+        VideoCircle.is_moderated.is_(True),
+        ~exists().where(
+            User.id == VideoCircle.author_id,
+            User.is_blocked.is_(True),
+        ),
+    ]
+
+
 async def _get_feed(
     session,
     mode: str,
@@ -223,14 +235,7 @@ async def _get_feed(
     circle_id: int | None = None,
     is_admin: bool = False,
 ) -> tuple[VideoCircle | None, int, int]:
-    filters = [
-        VideoCircle.status == "approved",
-        VideoCircle.is_moderated.is_(True),
-        ~exists().where(
-            User.id == VideoCircle.author_id,
-            User.is_blocked.is_(True),
-        ),
-    ]
+    filters = _public_feed_circle_filters()
     if user_id is not None:
         if not is_admin:
             filters.append(VideoCircle.author_id != user_id)
@@ -872,11 +877,7 @@ async def rate(callback: types.CallbackQuery, state: FSMContext):
         # against the nullable side of an outer join.
         locked_circle_id = await session.scalar(
             select(VideoCircle.id)
-            .where(
-                VideoCircle.id == circle_id,
-                VideoCircle.status == "approved",
-                VideoCircle.is_moderated.is_(True),
-            )
+            .where(VideoCircle.id == circle_id, *_public_feed_circle_filters())
             .with_for_update()
         )
         circle = (
@@ -972,7 +973,12 @@ async def circle_tags(callback: types.CallbackQuery):
         await callback.answer("Некорректный кружок", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
-        circle = await session.scalar(select(VideoCircle).where(VideoCircle.id == circle_id))
+        circle = await session.scalar(
+            select(VideoCircle).where(
+                VideoCircle.id == circle_id,
+                *_public_feed_circle_filters(),
+            )
+        )
     if not circle:
         await callback.answer("Кружок не найден", show_alert=True)
         return
@@ -1053,8 +1059,7 @@ async def submit_complaint(callback: types.CallbackQuery):
         circle = await session.scalar(
             select(VideoCircle).where(
                 VideoCircle.id == circle_id,
-                VideoCircle.status == "approved",
-                VideoCircle.is_moderated.is_(True),
+                *_public_feed_circle_filters(),
             )
         )
         if not user or not circle:
