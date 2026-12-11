@@ -1,3 +1,4 @@
+import logging
 import os
 from datetime import datetime, timezone
 from html import escape
@@ -30,6 +31,7 @@ from app.services.marketplace import (
     validate_nickname,
 )
 router = Router(name="profiles")
+logger = logging.getLogger(__name__)
 
 
 def _is_admin_user(telegram_id: int) -> bool:
@@ -748,6 +750,32 @@ async def complain_profile(callback: types.CallbackQuery):
 
 @router.callback_query(F.data.startswith("admin_contact_buy:"))
 async def buy_admin_circle_author_contact(callback: types.CallbackQuery) -> None:
+    try:
+        await _buy_admin_circle_author_contact(callback)
+    except Exception:
+        logger.exception(
+            "Unexpected admin circle author reveal failure",
+            extra={
+                "telegram_user_id": callback.from_user.id,
+                "callback_data": callback.data,
+            },
+        )
+        try:
+            await callback.answer(
+                "Не удалось открыть автора из-за технической ошибки. Попробуйте ещё раз.",
+                show_alert=True,
+            )
+        except Exception:
+            if isinstance(callback.message, types.Message):
+                try:
+                    await callback.message.answer(
+                        "Не удалось открыть автора из-за технической ошибки. Попробуйте ещё раз."
+                    )
+                except Exception:
+                    logger.exception("Could not send admin author reveal error message")
+
+
+async def _buy_admin_circle_author_contact(callback: types.CallbackQuery) -> None:
     parts = (callback.data or "").split(":")
     circle_id = (
         parse_bounded_int(parts[1], minimum=1)
@@ -811,12 +839,14 @@ async def buy_admin_circle_author_contact(callback: types.CallbackQuery) -> None
         if created
         else "Вы уже открывали автора этого кружка. Повторное списание не требуется."
     )
+    # Acknowledge the callback before sending a chat message so Telegram never
+    # leaves the button in a permanent loading state if message delivery fails.
+    await callback.answer("Автор открыт")
     await callback.message.answer(
         "<b>Автор открыт</b>\n"
         f"@{escape(username)}\nhttps://t.me/{escape(username)}\n"
         f"{payment_note}"
     )
-    await callback.answer("Автор открыт")
 
 
 @router.callback_query(F.data.startswith("contact_buy:"))
