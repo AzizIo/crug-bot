@@ -429,19 +429,19 @@ async def _save_privacy_settings(
 @router.callback_query(F.data.startswith("privacy_contact_set:"))
 async def set_privacy_contact(callback: types.CallbackQuery) -> None:
     parts = (callback.data or "").split(":")
-    if len(parts) != 3 or parts[2] not in {"0", "1"}:
+    if len(parts) != 2 or parts[1] not in {"0", "1"}:
         await callback.answer("Некорректная настройка приватности", show_alert=True)
         return
-    await _save_privacy_settings(callback, contact_enabled=parts[2] == "1")
+    await _save_privacy_settings(callback, contact_enabled=parts[1] == "1")
 
 
 @router.callback_query(F.data.startswith("privacy_anonymous_set:"))
 async def set_privacy_anonymous(callback: types.CallbackQuery) -> None:
     parts = (callback.data or "").split(":")
-    if len(parts) != 3 or parts[2] not in {"0", "1"}:
+    if len(parts) != 2 or parts[1] not in {"0", "1"}:
         await callback.answer("Некорректная настройка приватности", show_alert=True)
         return
-    await _save_privacy_settings(callback, is_anonymous=parts[2] == "1")
+    await _save_privacy_settings(callback, is_anonymous=parts[1] == "1")
 
 
 @router.callback_query(F.data == "privacy_contact_toggle")
