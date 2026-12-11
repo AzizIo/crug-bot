@@ -694,3 +694,140 @@ async def test_admin_block_confirmation_encodes_desired_state_and_rejects_admin_
         show_alert=True,
     )
     assert edit_text.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_first_purchase_campaign_enable_is_idempotent(monkeypatch):
+    from app.models.promotion import FirstPurchaseCampaign
+
+    monkeypatch.setenv("ADMIN_IDS", "42")
+    campaign = SimpleNamespace(is_active=True)
+    admin_user = SimpleNamespace(id=1)
+
+    class Session:
+        def __init__(self):
+            self.added = []
+            self.committed = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def execute(self, statement):
+            return None
+
+        async def scalar(self, statement):
+            entity = statement.column_descriptions[0].get("entity")
+            if entity is FirstPurchaseCampaign:
+                return campaign
+            if entity is User:
+                return admin_user
+            return None
+
+        def add(self, value):
+            self.added.append(value)
+
+        async def commit(self):
+            self.committed = True
+
+    sessions = []
+
+    def session_factory():
+        session = Session()
+        sessions.append(session)
+        return session
+
+    monkeypatch.setattr(admin, "AsyncSessionLocal", session_factory)
+    monkeypatch.setattr(
+        admin,
+        "configured_first_purchase_bonus",
+        lambda: {"percent": 20, "hours": 24},
+    )
+    refresh = AsyncMock()
+    monkeypatch.setattr(admin, "_show_first_purchase_bonus", refresh)
+    callback = SimpleNamespace(from_user=SimpleNamespace(id=42), answer=AsyncMock())
+
+    await admin._set_first_purchase_bonus(callback, enabled=True)
+    await admin._set_first_purchase_bonus(callback, enabled=True)
+
+    assert campaign.is_active is True
+    assert all(not session.added for session in sessions)
+    assert all(session.committed for session in sessions)
+    refresh.assert_awaited_with(callback)
+
+
+@pytest.mark.asyncio
+async def test_advertising_task_set_active_is_idempotent(monkeypatch):
+    task = SimpleNamespace(id=5, is_active=False)
+
+    class Session:
+        committed = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return task
+
+        async def commit(self):
+            self.committed = True
+
+    sessions = []
+
+    def session_factory():
+        session = Session()
+        sessions.append(session)
+        return session
+
+    monkeypatch.setattr(admin, "AsyncSessionLocal", session_factory)
+    refresh = AsyncMock()
+    monkeypatch.setattr(admin, "_show_advertising_tasks", refresh)
+    callback = SimpleNamespace(answer=AsyncMock())
+
+    await admin._set_advertising_task_active(callback, "5", active=True)
+    await admin._set_advertising_task_active(callback, "5", active=True)
+
+    assert task.is_active is True
+    assert all(session.committed for session in sessions)
+    refresh.assert_awaited_with(callback)
+
+
+@pytest.mark.asyncio
+async def test_first_purchase_bonus_legacy_toggle_only_refreshes_state(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "42")
+    refresh = AsyncMock()
+    monkeypatch.setattr(admin, "_show_first_purchase_bonus", refresh)
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=42),
+        data="admin:first_purchase_bonus_toggle",
+        answer=AsyncMock(),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+    )
+    state = FakeState({})
+
+    await admin.admin_callbacks(callback, state)
+
+    refresh.assert_awaited_once_with(callback)
+
+
+@pytest.mark.asyncio
+async def test_advertising_task_legacy_toggle_only_refreshes_state(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "42")
+    refresh = AsyncMock()
+    monkeypatch.setattr(admin, "_show_advertising_tasks", refresh)
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=42),
+        data="admin:advertising_task_toggle:5",
+        answer=AsyncMock(),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+    )
+    state = FakeState({})
+
+    await admin.admin_callbacks(callback, state)
+
+    refresh.assert_awaited_once_with(callback)
