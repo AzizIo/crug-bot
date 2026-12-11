@@ -2,7 +2,7 @@ from html import escape
 
 from aiogram import F, Router, types
 from aiogram.fsm.context import FSMContext
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 
 from app.db import AsyncSessionLocal
 from app.handlers.states import CreatorBundle
@@ -693,6 +693,10 @@ async def open_purchased_item(callback: types.CallbackQuery) -> None:
                     VideoCircle.author_id == purchase.author_id,
                     VideoCircle.status == "approved",
                     VideoCircle.is_moderated.is_(True),
+                    ~exists().where(
+                        User.id == VideoCircle.author_id,
+                        User.is_blocked.is_(True),
+                    ),
                 )
             )
         else:
