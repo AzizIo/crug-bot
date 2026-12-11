@@ -112,7 +112,7 @@ def test_catalog_no_longer_promises_disabled_creator_earnings():
     current_creator_copy = {
         "Создай анкету, публикуй кружки и собери их в коллекцию. Цена набора — на твой выбор.\n",
         "После одобрения кружок появится в ленте.\n\n",
-        "💼 Начисления за публикации, просмотры и продажи сейчас отключены.\n",
+        "💼 За каждый одобренный кружок начисляется разовый бонус 6 CC. Начисления за просмотры и выплаты авторам за продажи отключены.\n",
         "Старый баланс VC можно вывести вручную после проверки через Telegram Stars или TON.\n\n",
         "Доступно только с 18 лет. Материалы с несовершеннолетними, незаконный контент и насилие запрещены. Публикации проходят модерацию.",
     }
@@ -190,3 +190,19 @@ def test_catalog_reloads_after_file_edit(tmp_path, monkeypatch):
     second = SendMessage(chat_id=123, text="Hello")
     text_catalog.apply_text_catalog(second)
     assert second.text == "Welcome"
+
+
+
+def test_runtime_catalog_contains_truthful_creator_approval_bonus_copy():
+    payload = json.loads(text_catalog.CATALOG_PATH.read_text(encoding="utf-8"))
+    originals = {entry["original"] for entry in payload["texts"]}
+
+    assert (
+        "💡 За одобренный кружок начисляется разовый бонус 6 CC. "
+        "Начисления за просмотры и выплаты авторам за продажи отключены. "
+        "Покупки наборов и открытие контактов доступны; выручка остаётся проекту."
+    ) in originals
+    assert (
+        "💼 За каждый одобренный кружок начисляется разовый бонус 6 CC. "
+        "Начисления за просмотры и выплаты авторам за продажи отключены.\n"
+    ) in originals
