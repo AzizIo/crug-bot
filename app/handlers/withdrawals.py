@@ -332,10 +332,12 @@ async def admin_withdrawal_view(callback: types.CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith("admin:withdrawal:paid-confirm:"))
 async def admin_withdrawal_paid_confirm(callback: types.CallbackQuery) -> None:
+    if callback.from_user.id not in _admin_ids():
+        await callback.answer("Нет доступа", show_alert=True)
+        return
     if not payouts_enabled():
         await callback.answer("Выплаты авторам временно отключены.", show_alert=True)
         return
-    if callback.from_user.id not in _admin_ids():
         await callback.answer("Нет доступа", show_alert=True)
         return
     value_text = (callback.data or "").rsplit(":", 1)[-1]
@@ -356,10 +358,12 @@ async def admin_withdrawal_paid_confirm(callback: types.CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith("admin:withdrawal:paid:"))
 async def admin_withdrawal_paid(callback: types.CallbackQuery) -> None:
+    if callback.from_user.id not in _admin_ids():
+        await callback.answer("Нет доступа", show_alert=True)
+        return
     if not payouts_enabled():
         await callback.answer("Выплаты авторам временно отключены.", show_alert=True)
         return
-    if callback.from_user.id not in _admin_ids():
         await callback.answer("Нет доступа", show_alert=True)
         return
     value_text = (callback.data or "").rsplit(":", 1)[-1]
