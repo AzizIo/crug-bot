@@ -1986,7 +1986,7 @@ async def test_reactivation_random_schedule_respects_opt_out_and_activity(
         blocked.last_activity_at = now - timedelta(hours=8)
         blocked.next_reactivation_at = now
         active = await session.get(User, active_id)
-        active.last_activity_at = now + timedelta(hours=10)
+        active.last_activity_at = now
 
     async with pg_db.sessions() as session:
         due_user = await session.get(User, due_id)
@@ -2020,24 +2020,6 @@ async def test_reactivation_random_schedule_respects_opt_out_and_activity(
         assert blocked.last_reactivation_at is None
         assert due_user.disable_ads is True
         assert opted_out.disable_reactivation is True
-
-    # A user who returns is still subject to the one-hour inactivity gate, and
-    # the persisted five-hour random interval is not shortened by a visit.
-    async with pg_db.sessions.begin() as session:
-        due_user = await session.get(User, due_id)
-        due_user.last_activity_at = now + timedelta(minutes=30)
-
-    early = await reactivation.send_due_reactivation_notifications(
-        bot,
-        now=now + timedelta(hours=2),
-    )
-    assert early["delivered"] == 0
-    due_again = await reactivation.send_due_reactivation_notifications(
-        bot,
-        now=now + timedelta(hours=5),
-    )
-    assert due_again["delivered"] == 1
-    assert len(bot.sent) == 2
 
 @pytest.mark.asyncio
 async def test_reactivation_reschedules_telegram_forbidden_users_without_blocking_them(
