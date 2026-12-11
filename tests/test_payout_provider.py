@@ -1,0 +1,103 @@
+import pytest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from app.services.payouts import (
+    DisabledPayoutProvider,
+    PayoutConfigurationError,
+    get_payout_config,
+)
+from app.services.withdrawals import create_withdrawal_request
+
+
+def _clear_payout_env(monkeypatch):
+    for key in (
+        "CREATOR_PAYOUTS_ENABLED",
+        "PAYOUT_PROVIDER",
+        "PAYOUT_API_BASE_URL",
+        "PAYOUT_API_KEY",
+        "PAYOUT_WEBHOOK_SECRET",
+        "PAYOUT_HTTP_TIMEOUT_SECONDS",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+
+def test_payouts_are_disabled_by_default(monkeypatch):
+    _clear_payout_env(monkeypatch)
+
+    config = get_payout_config()
+
+    assert config.enabled is False
+    assert config.provider == "disabled"
+    assert config.ready_for_provider is False
+
+
+def test_enabled_payouts_fail_closed_without_provider_credentials(monkeypatch):
+    _clear_payout_env(monkeypatch)
+    monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "true")
+    monkeypatch.setenv("PAYOUT_PROVIDER", "future-provider")
+
+    with pytest.raises(PayoutConfigurationError, match="require"):
+        get_payout_config()
+
+
+def test_payout_provider_requires_https_and_no_embedded_credentials(monkeypatch):
+    _clear_payout_env(monkeypatch)
+    monkeypatch.setenv("PAYOUT_API_BASE_URL", "http://payments.example")
+    with pytest.raises(PayoutConfigurationError, match="HTTPS"):
+        get_payout_config()
+
+    monkeypatch.setenv("PAYOUT_API_BASE_URL", "https://user:password@payments.example")
+    with pytest.raises(PayoutConfigurationError, match="HTTPS"):
+        get_payout_config()
+
+
+def test_enabled_payout_config_requires_all_secrets_and_bounded_timeout(monkeypatch):
+    _clear_payout_env(monkeypatch)
+    monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "true")
+    monkeypatch.setenv("PAYOUT_PROVIDER", "future-provider")
+    monkeypatch.setenv("PAYOUT_API_BASE_URL", "https://payments.example/v1")
+    monkeypatch.setenv("PAYOUT_API_KEY", "test-api-key")
+    monkeypatch.setenv("PAYOUT_WEBHOOK_SECRET", "test-webhook-secret")
+    monkeypatch.setenv("PAYOUT_HTTP_TIMEOUT_SECONDS", "61")
+
+    with pytest.raises(PayoutConfigurationError, match="between 1 and 60"):
+        get_payout_config()
+
+    monkeypatch.setenv("PAYOUT_HTTP_TIMEOUT_SECONDS", "15")
+    config = get_payout_config()
+    assert config.enabled is True
+    assert config.ready_for_provider is True
+    assert config.timeout_seconds == 15
+
+
+@pytest.mark.asyncio
+async def test_disabled_provider_never_sends_or_accepts_webhooks():
+    provider = DisabledPayoutProvider()
+
+    with pytest.raises(Exception, match="disabled"):
+        await provider.create_transfer(
+            amount_minor=100,
+            currency="USD",
+            destination="recipient",
+            idempotency_key="creator-withdrawal:1",
+        )
+
+    assert provider.verify_webhook(payload=b"{}", signature="anything") is False
+
+
+@pytest.mark.asyncio
+async def test_withdrawal_request_cannot_be_created_while_payouts_are_disabled(monkeypatch):
+    _clear_payout_env(monkeypatch)
+    session = SimpleNamespace(scalar=AsyncMock())
+
+    with pytest.raises(ValueError, match="временно отключены"):
+        await create_withdrawal_request(
+            session,
+            SimpleNamespace(id=1),
+            100,
+            "ton",
+            "EQ-wallet-address",
+        )
+
+    session.scalar.assert_not_awaited()
