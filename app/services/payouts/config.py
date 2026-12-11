@@ -98,8 +98,6 @@ def get_payout_config() -> PayoutConfig:
     )
 
 
-
-
 def creator_earnings_enabled() -> bool:
     """Feature gate for author revenue accruals; disabled until the bot earns."""
     try:
