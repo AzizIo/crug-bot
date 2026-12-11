@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 from aiogram import F
 from aiogram.types import Chat, Message, User as TelegramUser
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from app.handlers import feed, premium, profiles
 from app.middleware import PublishNavigationMiddleware, _PUBLISH_NAVIGATION_LABELS
@@ -429,3 +430,85 @@ async def test_malformed_feed_navigation_callbacks_are_rejected_before_render(
     await feed.show_feed(callback, SimpleNamespace())
 
     callback.answer.assert_awaited_once()
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("handler", "data", "results", "circle_query_index", "expected_alert"),
+    [
+        (
+            feed.rate,
+            "rate:like:12:0",
+            [SimpleNamespace(id=7), None],
+            1,
+            "Не удалось сохранить оценку",
+        ),
+        (
+            feed.circle_tags,
+            "circle_tags:12",
+            [None],
+            0,
+            "Кружок не найден",
+        ),
+        (
+            feed.complain,
+            "complain:12:0",
+            [None],
+            0,
+            "Кружок больше недоступен",
+        ),
+        (
+            feed.submit_complaint,
+            "complain_reason:12:spam",
+            [SimpleNamespace(id=7), None],
+            1,
+            "Кружок больше недоступен",
+        ),
+    ],
+)
+async def test_feed_callbacks_do_not_access_hidden_or_blocked_circles(
+    monkeypatch,
+    handler,
+    data,
+    results,
+    circle_query_index,
+    expected_alert,
+):
+    statements = []
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, statement):
+            statements.append(statement)
+            return results[len(statements) - 1]
+
+    monkeypatch.setattr(feed, "AsyncSessionLocal", Session)
+    callback = SimpleNamespace(
+        data=data,
+        from_user=SimpleNamespace(id=900),
+        message=SimpleNamespace(answer=AsyncMock()),
+        answer=AsyncMock(),
+    )
+
+    if handler is feed.rate:
+        await handler(callback, object())
+    else:
+        await handler(callback)
+
+    callback.answer.assert_awaited_once_with(expected_alert, show_alert=True)
+    callback.message.answer.assert_not_awaited()
+
+    statement = statements[circle_query_index]
+    sql = str(
+        statement.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert "videocircles.status = 'approved'" in sql
+    assert "videocircles.is_moderated IS true" in sql
+    assert "users.is_blocked IS true" in sql
