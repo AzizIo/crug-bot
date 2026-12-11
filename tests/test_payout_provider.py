@@ -147,3 +147,33 @@ async def test_creator_withdrawal_entry_point_is_closed_while_disabled(monkeypat
         show_alert=True,
     )
     callback.message.answer.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_manual_completion_is_blocked_while_provider_is_unavailable(monkeypatch):
+    _clear_payout_env(monkeypatch)
+    from app.services.withdrawals import complete_withdrawal
+
+    session = SimpleNamespace(scalar=AsyncMock())
+    with pytest.raises(ValueError, match="временно отключены"):
+        await complete_withdrawal(
+            session,
+            1,
+            SimpleNamespace(id=99),
+        )
+    session.scalar.assert_not_awaited()
+
+
+def test_admin_cannot_mark_old_request_paid_while_payouts_are_disabled(monkeypatch):
+    _clear_payout_env(monkeypatch)
+    from app.handlers.withdrawals import _request_keyboard
+
+    keyboard = _request_keyboard(123)
+    callbacks = [
+        button.callback_data
+        for row in keyboard.inline_keyboard
+        for button in row
+    ]
+
+    assert "admin:withdrawal:paid-confirm:123" not in callbacks
+    assert "admin:withdrawal:reject:123" in callbacks
