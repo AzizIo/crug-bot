@@ -2,6 +2,7 @@ import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
+from app.models.user import User
 from app.models.content_engagement import (
     CircleCategoryVote,
     ContentNotificationCampaign,
@@ -22,6 +23,13 @@ async def test_ten_approved_circles_create_campaign_and_deliver_one_grant_per_us
 ):
     author_id = await pg_db.create_user()
     recipient_ids = [await pg_db.create_user(), await pg_db.create_user()]
+    async with pg_db.sessions() as session:
+        expected_recipient_ids = set((await session.scalars(
+            select(User.id).where(
+                User.is_blocked.is_(False),
+                User.disable_new_circle_notifications.is_(False),
+            )
+        )).all())
     circle_ids = [await pg_db.create_circle(author_id) for _ in range(10)]
 
     campaign_id = None
@@ -55,8 +63,13 @@ async def test_ten_approved_circles_create_campaign_and_deliver_one_grant_per_us
     bot = Bot()
     stats = await dispatch_one_content_campaign(bot)
 
-    assert stats == {"delivered": 3, "failed": 0, "processed": 3}
-    assert len(bot.sent) == 3
+    expected_count = len(expected_recipient_ids)
+    assert stats == {
+        "delivered": expected_count,
+        "failed": 0,
+        "processed": expected_count,
+    }
+    assert len(bot.sent) == expected_count
     assert all("1 кружок бесплатно" in item[1] for item in bot.sent)
     assert all(
         item[2].inline_keyboard[0][0].callback_data.startswith("feed:free:")
@@ -77,11 +90,11 @@ async def test_ten_approved_circles_create_campaign_and_deliver_one_grant_per_us
         )).all())
 
     assert campaign.completed_at is not None
-    assert campaign.delivered_count == 3
+    assert campaign.delivered_count == expected_count
     assert event_count == 10
-    assert len(grants) == 3
+    assert len(grants) == expected_count
     assert all(grant.sent_at is not None for grant in grants)
-    assert {grant.user_id for grant in grants} == {author_id, *recipient_ids}
+    assert {grant.user_id for grant in grants} == expected_recipient_ids
 
     async with pg_db.sessions.begin() as session:
         await session.execute(
@@ -148,7 +161,7 @@ async def test_category_votes_require_a_view_and_are_one_per_user_circle(pg_db):
     assert votes == 1
 
     async with pg_db.sessions.begin() as session:
-        with pytest.raises(ValueError, match="own"):
+        with pytest.raises(ValueError, match="собственного"):
             await vote_circle_category(
                 session,
                 user_id=author_id,
