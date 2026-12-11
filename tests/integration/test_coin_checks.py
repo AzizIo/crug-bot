@@ -284,7 +284,16 @@ async def test_check_reward_used_to_cover_existing_debt_is_not_expirable(pg_db):
     assert user.balance == 10
 
 @pytest.mark.asyncio
-async def test_payment_refund_reverses_permanent_coins_before_check_rewards(pg_db):
+@pytest.mark.parametrize(
+    ("refund_amount", "expected_balance", "expected_check_remainder"),
+    [(-10, 5, 5), (-12, 3, 3)],
+)
+async def test_payment_refund_reverses_permanent_coins_before_check_rewards(
+    pg_db,
+    refund_amount,
+    expected_balance,
+    expected_check_remainder,
+):
     user_id = await pg_db.create_user(balance=10)
     code = f"pg-check-refund-priority-{user_id}"
 
@@ -309,7 +318,7 @@ async def test_payment_refund_reverses_permanent_coins_before_check_rewards(pg_d
         await change_balance(
             session,
             user,
-            -10,
+            refund_amount,
             "stars_pack_refund",
             "refund purchased coins",
             allow_negative=True,
@@ -320,8 +329,8 @@ async def test_payment_refund_reverses_permanent_coins_before_check_rewards(pg_d
                 CoinCheckRedemption.user_id == user_id,
             )
         )
-        assert user.balance == 5
-        assert lot.remaining_amount == 5
+        assert user.balance == expected_balance
+        assert lot.remaining_amount == expected_check_remainder
         lot.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
 
     async with pg_db.sessions.begin() as session:
@@ -329,7 +338,7 @@ async def test_payment_refund_reverses_permanent_coins_before_check_rewards(pg_d
             session,
             now=datetime.now(timezone.utc),
         )
-        assert expired == 5
+        assert expired == expected_check_remainder
 
     async with pg_db.sessions() as session:
         user = await session.get(User, user_id)
