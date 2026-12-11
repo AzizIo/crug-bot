@@ -1276,6 +1276,12 @@ def test_legacy_notification_control_callback_remains_reachable_before_sponsor_s
         chat_instance="private-chat",
         data="notifications:reactivation:disable",
     )
+    new_circles_callback = CallbackQuery(
+        id="new-circles-opt-out",
+        from_user=telegram_user,
+        chat_instance="private-chat",
+        data="notifications:new_circles:disable",
+    )
     feed_callback = CallbackQuery(
         id="feed",
         from_user=telegram_user,
@@ -1286,6 +1292,7 @@ def test_legacy_notification_control_callback_remains_reachable_before_sponsor_s
     assert RequiredSponsorsMiddleware._is_allowed_entry(message)
     assert RequiredSponsorsMiddleware._is_allowed_entry(settings_callback)
     assert RequiredSponsorsMiddleware._is_allowed_entry(opt_out_callback)
+    assert RequiredSponsorsMiddleware._is_allowed_entry(new_circles_callback)
     assert not RequiredSponsorsMiddleware._is_allowed_entry(feed_callback)
 
 

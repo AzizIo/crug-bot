@@ -289,6 +289,7 @@ class RequiredSponsorsMiddleware(BaseMiddleware):
                 data == "sponsors:check"
                 or data == "notifications:settings"
                 or data.startswith("notifications:reactivation:")
+                or data.startswith("notifications:new_circles:")
             )
         return False
 
