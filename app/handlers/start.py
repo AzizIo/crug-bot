@@ -66,9 +66,9 @@ def _notification_settings_view(user: User) -> tuple[str, types.InlineKeyboardMa
         [types.InlineKeyboardButton(text="⌂ Главное меню", callback_data="menu")],
     ]
     text = (
-        "<b>🔔 УВЕДОМЛЕНИЯ</b>\\n"
-        f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\\n"
-        f"Уведомления о новых кружках: <b>{'отключены' if new_circles_disabled else 'включены'}</b>.\\n"
+        "<b>🔔 УВЕДОМЛЕНИЯ</b>\n"
+        f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\n"
+        f"Уведомления о новых кружках: <b>{'отключены' if new_circles_disabled else 'включены'}</b>.\n"
         "Напоминания о возвращении: <b>включены</b>."
     )
     return text, types.InlineKeyboardMarkup(inline_keyboard=rows)
