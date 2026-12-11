@@ -362,7 +362,14 @@ async def purchase_contact(session: AsyncSession, buyer: User, author_id: int) -
         )
     )
     if existing:
-        return existing, existing.username, False
+        # Keep the paid entitlement, but resolve the author's current public
+        # username so a rename does not leave the buyer with a dead t.me link.
+        current_username = (author.username or "").strip().lstrip("@")
+        if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", current_username):
+            raise ValueError("Актуальный Telegram username автора отсутствует")
+        if existing.username != current_username:
+            existing.username = current_username
+        return existing, current_username, False
 
     if not profile.allow_contact_purchase:
         raise ValueError("Автор запретил платное раскрытие контакта")
