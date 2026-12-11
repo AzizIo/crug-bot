@@ -1,5 +1,4 @@
 from dataclasses import replace
-from datetime import datetime, timezone
 import hashlib
 import hmac
 import json
@@ -146,6 +145,19 @@ async def test_tgsuperstars_creates_stars_order_after_recipient_validation(monke
     assert result.raw_status == "processing"
     assert result.idempotent_replay is True
     assert len(seen) == 2
+
+
+@pytest.mark.asyncio
+async def test_tgsuperstars_refuses_real_network_calls_while_features_are_disabled(monkeypatch):
+    provider = TgSuperstarsProvider(_provider_config(monkeypatch))
+
+    with pytest.raises(PayoutProviderError, match="disabled"):
+        await provider.create_transfer(
+            amount_minor=50,
+            currency="XTR",
+            destination="@creator_name",
+            idempotency_key="withdrawal-live-disabled",
+        )
 
 
 @pytest.mark.asyncio
