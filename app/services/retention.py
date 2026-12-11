@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.profile_support import AdvertisingTask, AdvertisingTaskCompletion
 from app.models.user import User
-from app.services.economy import change_balance
+from app.services.economy import change_balance, lock_user_balances
 
 
 async def complete_advertising_task(
@@ -13,6 +13,13 @@ async def complete_advertising_task(
     *,
     membership_verified: bool = False,
 ) -> tuple[AdvertisingTask, bool]:
+    # Serialize completion against the user's opt-out action. The flag must
+    # be read from the locked, refreshed row, not from a potentially stale
+    # User object loaded before Telegram membership verification.
+    locked_users = await lock_user_balances(session, [user.id])
+    if not locked_users:
+        raise ValueError("Пользователь не найден")
+    user = locked_users[0]
     if user.disable_ads:
         raise ValueError("Рекламные задания отключены")
 
@@ -59,7 +66,11 @@ async def set_advertising_enabled(
     user: User,
     enabled: bool,
 ) -> None:
-    user.disable_ads = not enabled
+    locked_users = await lock_user_balances(session, [user.id])
+    if not locked_users:
+        raise ValueError("Пользователь не найден")
+    locked_user = locked_users[0]
+    locked_user.disable_ads = not enabled
     await session.flush()
 
 
