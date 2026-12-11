@@ -168,3 +168,60 @@ async def test_check_coins_are_spent_before_permanent_balance(pg_db):
     async with pg_db.sessions() as session:
         user = await session.get(User, user_id)
     assert user.balance == 8  # Only 2 permanent coins were used after all 5 check coins.
+
+@pytest.mark.asyncio
+async def test_negative_refund_adjustment_consumes_check_lot_before_later_top_up(pg_db):
+    user_id = await pg_db.create_user(balance=0)
+    code = f"pg-check-refund-{user_id}"
+
+    async with pg_db.sessions.begin() as session:
+        check = CoinCheck(
+            code=code,
+            amount=5,
+            max_activations=1,
+            created_by_telegram_id=user_id,
+        )
+        session.add(check)
+        await session.flush()
+        check_id = check.id
+    pg_db.track_coin_check(check_id)
+
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        await redeem_coin_check(session, user, code)
+
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        await change_balance(
+            session,
+            user,
+            -7,
+            "refund_reversal",
+            "test refund reversal",
+            allow_negative=True,
+        )
+        lot = await session.scalar(
+            select(CoinCheckRedemption).where(
+                CoinCheckRedemption.coin_check_id == check_id,
+                CoinCheckRedemption.user_id == user_id,
+            )
+        )
+        assert user.balance == -2
+        assert lot.remaining_amount == 0
+        lot.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+
+    async with pg_db.sessions.begin() as session:
+        user = await session.get(User, user_id)
+        await change_balance(session, user, 10, "stars_pack", "later top-up")
+
+    async with pg_db.sessions.begin() as session:
+        expired = await expire_due_coin_check_credits(
+            session,
+            now=datetime.now(timezone.utc),
+        )
+        assert expired == 0
+
+    async with pg_db.sessions() as session:
+        user = await session.get(User, user_id)
+
+    assert user.balance == 8
