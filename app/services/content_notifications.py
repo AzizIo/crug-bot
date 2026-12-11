@@ -130,12 +130,10 @@ async def dispatch_one_content_campaign(bot: Bot) -> dict[str, int] | None:
             select(ContentNotificationCampaign)
             .where(
                 ContentNotificationCampaign.completed_at.is_(None),
-                (
-                    ContentNotificationCampaign.claimed_at.is_(None)
-                    | (
-                        ContentNotificationCampaign.claimed_at
-                        <= now - CAMPAIGN_CLAIM_TTL
-                    )
+                or_(
+                    ContentNotificationCampaign.claimed_at.is_(None),
+                    ContentNotificationCampaign.claimed_at
+                    <= now - CAMPAIGN_CLAIM_TTL,
                 ),
             )
             .order_by(ContentNotificationCampaign.id.asc())
