@@ -22,7 +22,7 @@ async def test_own_profile_explains_creator_earnings_are_disabled(monkeypatch):
             return 0
 
     monkeypatch.setattr(profiles, "AsyncSessionLocal", Session)
-    profile = SimpleNamespace(nickname="Автор", description="")
+    profile = SimpleNamespace(nickname="Автор", description="", moderation_status="draft")
     user = SimpleNamespace(id=1, withdrawable_balance=0)
 
     text = await profiles.public_profile_text(profile, user, own=True)
