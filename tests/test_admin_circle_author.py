@@ -98,6 +98,10 @@ async def test_each_admin_circle_requires_its_own_author_reveal_payment(monkeypa
         async def scalar(self, statement):
             entity = statement.column_descriptions[0].get("entity")
             if entity is VideoCircle:
+                from sqlalchemy.dialects import postgresql
+
+                sql = str(statement.compile(dialect=postgresql.dialect()))
+                assert "FOR UPDATE OF videocircles" in sql
                 return circles[self.active_circle_id]
             if entity is AdminCircleAuthorPurchase:
                 return self.purchases.get(self.active_circle_id)
