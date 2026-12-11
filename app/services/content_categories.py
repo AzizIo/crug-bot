@@ -56,10 +56,13 @@ async def category_vote_options(
     circle_id: int,
 ) -> tuple[list[ContentCategory], int | None, bool]:
     circle = await session.scalar(
-        select(VideoCircle).where(
+        select(VideoCircle)
+        .join(User, User.id == VideoCircle.author_id)
+        .where(
             VideoCircle.id == circle_id,
             VideoCircle.status == "approved",
             VideoCircle.is_moderated.is_(True),
+            User.is_blocked.is_(False),
         )
     )
     if circle is None:
@@ -98,10 +101,13 @@ async def vote_circle_category(
     category_id: int,
 ) -> None:
     circle_author_id = await session.scalar(
-        select(VideoCircle.author_id).where(
+        select(VideoCircle.author_id)
+        .join(User, User.id == VideoCircle.author_id)
+        .where(
             VideoCircle.id == circle_id,
             VideoCircle.status == "approved",
             VideoCircle.is_moderated.is_(True),
+            User.is_blocked.is_(False),
         )
     )
     if circle_author_id is None:
