@@ -495,13 +495,13 @@ async def test_profile_contact_purchase_does_not_credit_author(pg_db, monkeypatc
         assert username == "profile_author"
         assert purchase.amount == 30
         assert purchase.creator_amount == 0
-        assert purchase.commission_amount == 10
+        assert purchase.commission_amount == 30
 
     async with pg_db.sessions() as session:
         buyer = await session.get(User, buyer_id)
         author = await session.get(User, author_id)
 
-    assert buyer.balance == 90
+    assert buyer.balance == 70
     assert author.balance == 0
     assert author.withdrawable_balance == 0
 
