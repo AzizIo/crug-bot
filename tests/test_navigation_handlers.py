@@ -559,3 +559,88 @@ async def test_open_feed_preview_rechecks_author_visibility(monkeypatch):
     assert "videocircles.status = 'approved'" in sql
     assert "videocircles.is_moderated IS true" in sql
     assert "users.is_blocked IS true" in sql
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("moderation_status", "has_approved_version", "expected_allowed"),
+    [
+        ("pending", True, True),
+        ("rejected", True, True),
+        ("pending", False, False),
+        ("draft", False, False),
+    ],
+)
+async def test_profile_complaint_matches_visible_profile_version(
+    monkeypatch,
+    moderation_status,
+    has_approved_version,
+    expected_allowed,
+):
+    monkeypatch.setenv("ADMIN_IDS", "999")
+
+    complainer = SimpleNamespace(id=1, full_name="Reporter")
+    profile = SimpleNamespace(
+        id=3,
+        user_id=2,
+        nickname="Creator",
+        moderation_status=moderation_status,
+        has_approved_version=has_approved_version,
+        is_hidden=False,
+    )
+    author = SimpleNamespace(
+        id=2,
+        telegram_id=222,
+        is_blocked=False,
+        is_anonymous=False,
+    )
+
+    class InsertResult:
+        def scalar_one_or_none(self):
+            return 7
+
+    class Session:
+        def __init__(self):
+            self.values = [complainer, profile, author]
+            self.committed = False
+            self.executed = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return self.values.pop(0)
+
+        async def execute(self, _statement):
+            self.executed = True
+            return InsertResult()
+
+        async def commit(self):
+            self.committed = True
+
+    session = Session()
+    notify_admins = AsyncMock()
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", lambda: session)
+    monkeypatch.setattr(profiles, "notify_admins", notify_admins)
+    callback = SimpleNamespace(
+        data="profile_complain:3",
+        from_user=SimpleNamespace(id=123),
+        bot=object(),
+        answer=AsyncMock(),
+    )
+
+    await profiles.complain_profile(callback)
+
+    if expected_allowed:
+        assert session.executed
+        assert session.committed
+        notify_admins.assert_awaited_once()
+        callback.answer.assert_awaited_once_with("Жалоба отправлена", show_alert=True)
+    else:
+        assert not session.executed
+        assert not session.committed
+        notify_admins.assert_not_awaited()
+        callback.answer.assert_awaited_once_with("Анкета не найдена", show_alert=True)

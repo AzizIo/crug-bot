@@ -601,7 +601,7 @@ async def complain_profile(callback: types.CallbackQuery):
             not profile
             or not is_public_author(profile_author)
             or profile.user_id == complainer.id
-            or profile.moderation_status != "approved"
+            or not profile_is_public(profile)
             or profile.is_hidden
         ):
             await callback.answer("Анкета не найдена", show_alert=True)
