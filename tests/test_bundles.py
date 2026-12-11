@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from app.handlers import bundles
 
@@ -9,6 +10,7 @@ from app.handlers import bundles
 class FakeSession:
     def __init__(self, values):
         self.values = list(values)
+        self.statements = []
 
     async def __aenter__(self):
         return self
@@ -16,7 +18,8 @@ class FakeSession:
     async def __aexit__(self, *_args):
         return None
 
-    async def scalar(self, _statement):
+    async def scalar(self, statement):
+        self.statements.append(statement)
         return self.values.pop(0)
 
 
@@ -60,6 +63,21 @@ async def test_open_purchased_item_requires_original_circle_to_remain_approved(
     )
 
     await bundles.open_purchased_item(callback)
+
+    if circle_id is not None:
+        circle_query = next(
+            statement for statement in session.statements
+            if "videocircles" in str(statement).lower()
+        )
+        sql = str(
+            circle_query.compile(
+                dialect=postgresql.dialect(),
+                compile_kwargs={"literal_binds": True},
+            )
+        )
+        assert "videocircles.status = 'approved'" in sql
+        assert "videocircles.is_moderated IS true" in sql
+        assert "users.is_blocked IS true" in sql
 
     if expected_available:
         callback.message.answer_video_note.assert_awaited_once_with("telegram-file-id")
