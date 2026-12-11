@@ -93,7 +93,7 @@ jobs:
         run: |
           alembic downgrade 0007_feed_random_key
           alembic upgrade head
-          test "$(alembic current | awk '{print $1}')" = "0024_content_engagement"
+          test "$(alembic current | awk '{print $1}')" = "0026_admin_circle_author_purchases"
 
       - name: Run complete test suite
         run: pytest -q
