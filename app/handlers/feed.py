@@ -1,3 +1,4 @@
+import logging
 import os
 from html import escape
 import random
@@ -36,6 +37,7 @@ from app.utils.ui import FEED_BUTTON_TEXT, format_number
 from app.utils.callbacks import parse_bounded_int
 from app.utils.telegram_ids import parse_telegram_id_list
 
+logger = logging.getLogger(__name__)
 router = Router(name="feed")
 FEED_BUTTON_LABELS = {FEED_BUTTON_TEXT, "👀 Смотреть кружки", "Смотреть кружки"}
 
