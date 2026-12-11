@@ -800,18 +800,13 @@ async def cancel_admin_circle_author_contact(callback: types.CallbackQuery) -> N
 
 async def _show_admin_circle_author_confirmation(callback: types.CallbackQuery) -> None:
     parts = (callback.data or "").split(":")
-    requester_id = (
-        parse_bounded_int(parts[2], minimum=1)
-        if len(parts) == 3 and parts[0] == "admin_contact_buy"
-        else None
-    )
     circle_id = (
         parse_bounded_int(parts[1], minimum=1)
-        if requester_id == callback.from_user.id
+        if len(parts) == 2 and parts[0] == "admin_contact_buy"
         else None
     )
     if circle_id is None:
-        await callback.answer("Кнопка больше недействительна", show_alert=True)
+        await callback.answer("Кружок не найден", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
         buyer = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
