@@ -279,3 +279,172 @@ def test_marketplace_admin_filter_uses_strict_bounded_allowlist(monkeypatch):
     )
 
     assert configured_admin_telegram_ids() == {42, 900000001}
+
+
+@pytest.mark.asyncio
+async def test_privacy_anonymous_setting_is_idempotent_and_revokes_contact_consent(monkeypatch):
+    from app.handlers import profiles
+
+    user = SimpleNamespace(
+        id=1,
+        telegram_id=101,
+        is_anonymous=False,
+        username="sample_user",
+    )
+    profile = SimpleNamespace(allow_contact_purchase=True)
+
+    class Session:
+        commits = 0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return user
+
+        async def commit(self):
+            self.commits += 1
+
+    session = Session()
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", lambda: session)
+    monkeypatch.setattr(
+        profiles,
+        "get_or_create_profile",
+        AsyncMock(return_value=profile),
+    )
+    callback = SimpleNamespace(
+        data="privacy_anonymous_set:1",
+        from_user=SimpleNamespace(id=101),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+        answer=AsyncMock(),
+    )
+
+    await profiles.set_privacy_anonymous(callback)
+    await profiles.set_privacy_anonymous(callback)
+
+    assert user.is_anonymous is True
+    assert profile.allow_contact_purchase is False
+    assert session.commits == 2
+    assert callback.message.edit_text.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_contact_consent_cannot_be_enabled_while_anonymous(monkeypatch):
+    from app.handlers import profiles
+
+    user = SimpleNamespace(id=1, telegram_id=101, is_anonymous=True)
+    profile = SimpleNamespace(allow_contact_purchase=False)
+
+    class Session:
+        committed = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return user
+
+        async def commit(self):
+            self.committed = True
+
+    session = Session()
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", lambda: session)
+    monkeypatch.setattr(
+        profiles,
+        "get_or_create_profile",
+        AsyncMock(return_value=profile),
+    )
+    callback = SimpleNamespace(
+        data="privacy_contact_set:1",
+        from_user=SimpleNamespace(id=101),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+        answer=AsyncMock(),
+    )
+
+    await profiles.set_privacy_contact(callback)
+
+    assert profile.allow_contact_purchase is False
+    assert session.committed is False
+    callback.answer.assert_awaited_once_with(
+        "Сначала выключите анонимность, чтобы разрешить открытие контакта.",
+        show_alert=True,
+    )
+    callback.message.edit_text.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_contact_consent_setting_is_idempotent(monkeypatch):
+    from app.handlers import profiles
+
+    user = SimpleNamespace(id=1, telegram_id=101, is_anonymous=False)
+    profile = SimpleNamespace(allow_contact_purchase=False)
+
+    class Session:
+        commits = 0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return user
+
+        async def commit(self):
+            self.commits += 1
+
+    session = Session()
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", lambda: session)
+    monkeypatch.setattr(
+        profiles,
+        "get_or_create_profile",
+        AsyncMock(return_value=profile),
+    )
+    callback = SimpleNamespace(
+        data="privacy_contact_set:1",
+        from_user=SimpleNamespace(id=101),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+        answer=AsyncMock(),
+    )
+
+    await profiles.set_privacy_contact(callback)
+    await profiles.set_privacy_contact(callback)
+
+    assert profile.allow_contact_purchase is True
+    assert session.commits == 2
+    assert callback.message.edit_text.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("handler", "callback_data"),
+    [
+        ("privacy_toggle", "privacy_contact_toggle"),
+        ("privacy_anonymous_toggle_legacy", "privacy_anonymous_toggle"),
+    ],
+)
+async def test_legacy_privacy_toggle_callbacks_only_refresh_screen(
+    monkeypatch,
+    handler,
+    callback_data,
+):
+    from app.handlers import profiles
+
+    refresh = AsyncMock()
+    monkeypatch.setattr(profiles, "privacy", refresh)
+    callback = SimpleNamespace(
+        data=callback_data,
+        from_user=SimpleNamespace(id=101),
+        answer=AsyncMock(),
+    )
+
+    await getattr(profiles, handler)(callback)
+
+    refresh.assert_awaited_once_with(callback)

@@ -361,65 +361,99 @@ async def privacy(callback: types.CallbackQuery):
 
 
 def _privacy_content(profile: CreatorProfile, user: User) -> tuple[str, types.InlineKeyboardMarkup]:
+    is_anonymous = bool(getattr(user, "is_anonymous", False))
+    contact_enabled = bool(profile.allow_contact_purchase)
     text = (
         "<b>Настройки приватности</b>\n\n"
         "Анонимность в ленте: "
-        + ("<b>включена</b>" if getattr(user, "is_anonymous", False) else "<b>выключена</b>")
+        + ("<b>включена</b>" if is_anonymous else "<b>выключена</b>")
         + "\nTelegram-имя и @username не показываются другим пользователям, "
         "если анонимность включена.\n\n"
         "Платное открытие username: "
-        + ("<b>включено</b>" if profile.allow_contact_purchase else "<b>выключено</b>")
+        + ("<b>включено</b>" if contact_enabled else "<b>выключено</b>")
     )
     rows = [[types.InlineKeyboardButton(
-        text="🙈 Выключить анонимность" if getattr(user, "is_anonymous", False) else "🕶 Включить анонимность",
-        callback_data="privacy_anonymous_toggle",
+        text="🙈 Выключить анонимность" if is_anonymous else "🕶 Включить анонимность",
+        callback_data=f"privacy_anonymous_set:{0 if is_anonymous else 1}",
     )], [types.InlineKeyboardButton(
-        text="Отключить" if profile.allow_contact_purchase else "Включить",
-        callback_data="privacy_contact_toggle",
+        text="Отключить" if contact_enabled else "Включить",
+        callback_data=f"privacy_contact_set:{0 if contact_enabled else 1}",
     )], [types.InlineKeyboardButton(text="◀️ Назад", callback_data="profile")]]
     return text, types.InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-@router.callback_query(F.data == "privacy_contact_toggle")
-async def privacy_toggle(callback: types.CallbackQuery):
+async def _save_privacy_settings(
+    callback: types.CallbackQuery,
+    *,
+    is_anonymous: bool | None = None,
+    contact_enabled: bool | None = None,
+) -> None:
+    if is_anonymous is None and contact_enabled is None:
+        await callback.answer("Настройка не выбрана", show_alert=True)
+        return
     async with AsyncSessionLocal() as session:
-        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        user = await session.scalar(
+            select(User).where(User.telegram_id == callback.from_user.id)
+        )
         if not user:
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
+        # get_or_create_profile locks the user row and profile row so concurrent
+        # privacy changes are serialized before the exact desired state is saved.
         profile = await get_or_create_profile(session, user)
-        if getattr(user, "is_anonymous", False) and not profile.allow_contact_purchase:
-            await callback.answer(
-                "Сначала выключите анонимность, чтобы разрешить открытие контакта.",
-                show_alert=True,
-            )
-            return
-        profile.allow_contact_purchase = not profile.allow_contact_purchase
-        enabled = profile.allow_contact_purchase
+        if contact_enabled is not None:
+            if contact_enabled and getattr(user, "is_anonymous", False):
+                await callback.answer(
+                    "Сначала выключите анонимность, чтобы разрешить открытие контакта.",
+                    show_alert=True,
+                )
+                return
+            profile.allow_contact_purchase = contact_enabled
+        if is_anonymous is not None:
+            user.is_anonymous = is_anonymous
+            if is_anonymous:
+                profile.allow_contact_purchase = False
         await session.commit()
     text, keyboard = _privacy_content(profile, user)
     await callback.message.edit_text(text, reply_markup=keyboard)
-    await callback.answer(
-        "Согласие сохранено" if enabled else "Платное раскрытие отключено"
-    )
+    if is_anonymous is not None:
+        await callback.answer(
+            "Анонимность включена" if is_anonymous else "Анонимность выключена"
+        )
+    else:
+        await callback.answer(
+            "Согласие сохранено" if contact_enabled else "Платное раскрытие отключено"
+        )
+
+
+@router.callback_query(F.data.startswith("privacy_contact_set:"))
+async def set_privacy_contact(callback: types.CallbackQuery) -> None:
+    parts = (callback.data or "").split(":")
+    if len(parts) != 2 or parts[1] not in {"0", "1"}:
+        await callback.answer("Некорректная настройка приватности", show_alert=True)
+        return
+    await _save_privacy_settings(callback, contact_enabled=parts[1] == "1")
+
+
+@router.callback_query(F.data.startswith("privacy_anonymous_set:"))
+async def set_privacy_anonymous(callback: types.CallbackQuery) -> None:
+    parts = (callback.data or "").split(":")
+    if len(parts) != 2 or parts[1] not in {"0", "1"}:
+        await callback.answer("Некорректная настройка приватности", show_alert=True)
+        return
+    await _save_privacy_settings(callback, is_anonymous=parts[1] == "1")
+
+
+@router.callback_query(F.data == "privacy_contact_toggle")
+async def privacy_toggle(callback: types.CallbackQuery) -> None:
+    # Old keyboards only requested a toggle; replaying them must not reverse consent.
+    await privacy(callback)
 
 
 @router.callback_query(F.data == "privacy_anonymous_toggle")
-async def privacy_anonymous_toggle(callback: types.CallbackQuery):
-    async with AsyncSessionLocal() as session:
-        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
-        if not user:
-            await callback.answer("Сначала откройте /start", show_alert=True)
-            return
-        profile = await get_or_create_profile(session, user)
-        user.is_anonymous = not getattr(user, "is_anonymous", False)
-        if getattr(user, "is_anonymous", False):
-            profile.allow_contact_purchase = False
-        enabled = getattr(user, "is_anonymous", False)
-        await session.commit()
-    text, keyboard = _privacy_content(profile, user)
-    await callback.message.edit_text(text, reply_markup=keyboard)
-    await callback.answer("Анонимность включена" if enabled else "Анонимность выключена")
+async def privacy_anonymous_toggle_legacy(callback: types.CallbackQuery) -> None:
+    # Old keyboards only requested a toggle; replaying them must not reverse privacy.
+    await privacy(callback)
 
 
 @router.callback_query(F.data == "profile_mycircles")

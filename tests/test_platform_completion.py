@@ -174,8 +174,8 @@ def test_anonymous_profile_hides_telegram_identity_and_contact_button(monkeypatc
 
     assert "Анонимность в ленте: <b>включена</b>" in text
     assert "Telegram-имя и @username не показываются" in text
-    assert "privacy_anonymous_toggle" in callbacks
-    assert "privacy_contact_toggle" in callbacks
+    assert "privacy_anonymous_set:0" in callbacks
+    assert "privacy_contact_set:1" in callbacks
 
 
 def test_admin_identity_is_never_publicly_linked_from_feed(monkeypatch):

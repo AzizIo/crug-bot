@@ -216,9 +216,9 @@ async def test_profile_edit_state_clears_before_menu_navigation(text):
 
 
 @pytest.mark.asyncio
-async def test_privacy_toggle_answers_callback_only_once(monkeypatch):
+async def test_legacy_privacy_toggle_refreshes_screen_without_changing_consent(monkeypatch):
     profile = SimpleNamespace(allow_contact_purchase=False)
-    user = SimpleNamespace(id=1)
+    user = SimpleNamespace(id=1, is_anonymous=False)
 
     class Session:
         async def __aenter__(self):
@@ -247,9 +247,9 @@ async def test_privacy_toggle_answers_callback_only_once(monkeypatch):
 
     await profiles.privacy_toggle(callback)
 
-    callback.answer.assert_awaited_once_with("Согласие сохранено")
+    callback.answer.assert_awaited_once()
     callback.message.edit_text.assert_awaited_once()
-    assert profile.allow_contact_purchase is True
+    assert profile.allow_contact_purchase is False
 
 
 @pytest.mark.asyncio
