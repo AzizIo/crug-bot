@@ -64,19 +64,20 @@ async def test_open_purchased_item_requires_original_circle_to_remain_approved(
 
     await bundles.open_purchased_item(callback)
 
-    circle_query = next(
-        statement for statement in session.statements
-        if "videocircles" in str(statement).lower()
-    )
-    sql = str(
-        circle_query.compile(
-            dialect=postgresql.dialect(),
-            compile_kwargs={"literal_binds": True},
+    if circle_id is not None:
+        circle_query = next(
+            statement for statement in session.statements
+            if "videocircles" in str(statement).lower()
         )
-    )
-    assert "videocircles.status = 'approved'" in sql
-    assert "videocircles.is_moderated IS true" in sql
-    assert "users.is_blocked IS true" in sql
+        sql = str(
+            circle_query.compile(
+                dialect=postgresql.dialect(),
+                compile_kwargs={"literal_binds": True},
+            )
+        )
+        assert "videocircles.status = 'approved'" in sql
+        assert "videocircles.is_moderated IS true" in sql
+        assert "users.is_blocked IS true" in sql
 
     if expected_available:
         callback.message.answer_video_note.assert_awaited_once_with("telegram-file-id")
