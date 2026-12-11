@@ -426,7 +426,7 @@ async def test_contact_consent_setting_is_idempotent(monkeypatch):
 @pytest.mark.parametrize(
     ("handler", "callback_data"),
     [
-        ("privacy_toggle_legacy", "privacy_contact_toggle"),
+        ("privacy_toggle", "privacy_contact_toggle"),
         ("privacy_anonymous_toggle_legacy", "privacy_anonymous_toggle"),
     ],
 )
