@@ -621,10 +621,16 @@ async def _send_feed_preview(
 ) -> None:
     title = escape(circle.title or f"Кружок #{circle.id}")
     description = escape(circle.description or "Описание не добавлено.")
-    category_name = (
-        f"{circle.category_record.emoji} {circle.category_record.name}".strip()
-        if circle.category_record
-        else "Без категории"
+    async with AsyncSessionLocal() as session:
+        category_name, category_votes = await get_circle_category(
+            session,
+            circle.id,
+            legacy_category_id=circle.category_id,
+        )
+    category_label = (
+        f"{escape(category_name)} · {category_votes} голос."
+        if category_name and category_votes
+        else escape(category_name or "Категория не выбрана")
     )
     access_message = (
         "Доступ уже открыт."
@@ -633,7 +639,7 @@ async def _send_feed_preview(
     )
     preview_text = (
         f"<b>{title}</b>\n"
-        f"Категория: {escape(category_name)}\n\n"
+        f"Категория: {category_label}\n\n"
         f"{description}\n\n"
         f"{access_message}\n"
         f"Баланс: <b>{format_number(balance)} CC</b>"
@@ -986,22 +992,110 @@ async def circle_tags(callback: types.CallbackQuery):
         await callback.answer("Некорректный кружок", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
-        circle = await session.scalar(
-            select(VideoCircle).where(
-                VideoCircle.id == circle_id,
-                *_public_feed_circle_filters(),
-            )
+        user = await session.scalar(
+            select(User).where(User.telegram_id == callback.from_user.id)
         )
-    if not circle:
-        await callback.answer("Кружок не найден", show_alert=True)
+        if not user:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+        try:
+            categories, current_category_id, _ = await category_vote_options(
+                session,
+                user_id=user.id,
+                circle_id=circle_id,
+            )
+        except ValueError as exc:
+            await callback.answer(str(exc), show_alert=True)
+            return
+        category_name, votes = await get_circle_category(
+            session,
+            circle_id,
+            legacy_category_id=(
+                await session.scalar(
+                    select(VideoCircle.category_id).where(VideoCircle.id == circle_id)
+                )
+            ),
+        )
+    if not categories:
+        await callback.answer("Активных категорий пока нет", show_alert=True)
         return
-    category_name = (
-        f"{circle.category_record.emoji} {circle.category_record.name}".strip()
-        if circle.category_record
-        else "Категория не выбрана"
+
+    rows = []
+    for category in categories:
+        selected = category.id == current_category_id
+        label = f"{'✅ ' if selected else ''}{category.emoji} {category.name}".strip()
+        rows.append([types.InlineKeyboardButton(
+            text=label[:64],
+            callback_data=f"circle_cat_vote:{circle_id}:{category.id}",
+        )])
+    rows.append([types.InlineKeyboardButton(
+        text="✖️ Закрыть",
+        callback_data="circle_category:close",
+    )])
+    current = (
+        f"Сейчас чаще всего отмечают: <b>{escape(category_name)}</b> "
+        f"({votes} голосов).\n\n"
+        if category_name
+        else "Категория пока не выбрана зрителями.\n\n"
     )
-    text = f"📂 <b>Категория</b>: {escape(category_name)}"
-    await callback.message.answer(text)
+    await callback.message.answer(
+        "🏷 <b>Отметить категорию кружка</b>\n"
+        f"{current}"
+        "Выберите наиболее подходящую категорию. Голос можно изменить после просмотра.",
+        reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("circle_cat_vote:"))
+async def submit_circle_category_vote(callback: types.CallbackQuery):
+    parts = (callback.data or "").split(":")
+    circle_id = (
+        parse_bounded_int(parts[1], minimum=1)
+        if len(parts) == 3 and parts[0] == "circle_cat_vote"
+        else None
+    )
+    category_id = (
+        parse_bounded_int(parts[2], minimum=1)
+        if len(parts) == 3 and parts[0] == "circle_cat_vote"
+        else None
+    )
+    if circle_id is None or category_id is None:
+        await callback.answer("Некорректная категория", show_alert=True)
+        return
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(
+            select(User).where(User.telegram_id == callback.from_user.id)
+        )
+        if not user:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+        try:
+            await vote_circle_category(
+                session,
+                user_id=user.id,
+                circle_id=circle_id,
+                category_id=category_id,
+            )
+            category = await session.scalar(
+                select(ContentCategory).where(ContentCategory.id == category_id)
+            )
+            await session.commit()
+        except ValueError as exc:
+            await session.rollback()
+            await callback.answer(str(exc), show_alert=True)
+            return
+    label = f"{category.emoji} {category.name}".strip()
+    await callback.answer(f"Спасибо! Вы отметили: {label}")
+    try:
+        await callback.message.edit_reply_markup(reply_markup=None)
+    except TelegramBadRequest:
+        pass
+
+
+@router.callback_query(F.data == "circle_category:close")
+async def close_circle_category_vote(callback: types.CallbackQuery):
+    await callback.message.delete()
     await callback.answer()
 
 
