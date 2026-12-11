@@ -125,3 +125,25 @@ async def test_withdrawal_request_cannot_be_created_while_payouts_are_disabled(m
         )
 
     session.scalar.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_creator_withdrawal_entry_point_is_closed_while_disabled(monkeypatch):
+    _clear_payout_env(monkeypatch)
+    from app.handlers import withdrawals
+
+    state = SimpleNamespace(clear=AsyncMock())
+    callback = SimpleNamespace(
+        answer=AsyncMock(),
+        from_user=SimpleNamespace(id=123),
+        message=SimpleNamespace(answer=AsyncMock()),
+    )
+
+    await withdrawals.start_withdrawal(callback, state)
+
+    state.clear.assert_awaited_once()
+    callback.answer.assert_awaited_once_with(
+        "Выплаты авторам временно отключены.",
+        show_alert=True,
+    )
+    callback.message.answer.assert_not_awaited()
