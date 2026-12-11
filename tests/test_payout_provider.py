@@ -7,6 +7,7 @@ from app.services.payouts import (
     PayoutConfigurationError,
     PayoutProviderError,
     get_payout_config,
+    payouts_enabled,
 )
 from app.services.withdrawals import create_withdrawal_request
 
@@ -30,7 +31,28 @@ def test_payouts_are_disabled_by_default(monkeypatch):
 
     assert config.enabled is False
     assert config.provider == "disabled"
-    assert config.ready_for_provider is False
+    assert config.credentials_configured is False
+
+
+def test_unknown_provider_cannot_enable_payouts_even_with_credentials(monkeypatch):
+    _clear_payout_env(monkeypatch)
+    monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "true")
+    monkeypatch.setenv("PAYOUT_PROVIDER", "future-provider")
+    monkeypatch.setenv("PAYOUT_API_BASE_URL", "https://payments.example/v1")
+    monkeypatch.setenv("PAYOUT_API_KEY", "test-api-key")
+    monkeypatch.setenv("PAYOUT_WEBHOOK_SECRET", "test-webhook-secret")
+
+    config = get_payout_config()
+    assert config.credentials_configured is True
+    assert payouts_enabled() is False
+
+
+def test_invalid_payout_boolean_fails_closed(monkeypatch):
+    _clear_payout_env(monkeypatch)
+    monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "sometimes")
+
+    with pytest.raises(PayoutConfigurationError, match="must be a boolean"):
+        get_payout_config()
 
 
 def test_enabled_payouts_fail_closed_without_provider_credentials(monkeypatch):
@@ -68,7 +90,8 @@ def test_enabled_payout_config_requires_all_secrets_and_bounded_timeout(monkeypa
     monkeypatch.setenv("PAYOUT_HTTP_TIMEOUT_SECONDS", "15")
     config = get_payout_config()
     assert config.enabled is True
-    assert config.ready_for_provider is True
+    assert config.credentials_configured is True
+    assert payouts_enabled() is False  # credentials alone do not enable an unimplemented adapter
     assert config.timeout_seconds == 15
 
 
