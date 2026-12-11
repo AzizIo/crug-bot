@@ -21,6 +21,10 @@ class AdminBulkAddCircles(StatesGroup):
     waiting_for_video = State()
 
 
+class AdminCircleAuthor(StatesGroup):
+    waiting_for_username = State()
+
+
 class AdminCampaign(StatesGroup):
     waiting_for_content = State()
     waiting_for_button_url = State()
