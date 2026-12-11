@@ -784,6 +784,15 @@ async def confirm_admin_circle_author_contact(callback: types.CallbackQuery) -> 
 
 @router.callback_query(F.data.startswith("admin_contact_cancel:"))
 async def cancel_admin_circle_author_contact(callback: types.CallbackQuery) -> None:
+    parts = (callback.data or "").split(":")
+    requester_id = (
+        parse_bounded_int(parts[2], minimum=1)
+        if len(parts) == 3 and parts[0] == "admin_contact_cancel"
+        else None
+    )
+    if requester_id != callback.from_user.id:
+        await callback.answer("Эта кнопка предназначена другому пользователю", show_alert=True)
+        return
     await callback.answer("Покупка отменена")
     if isinstance(callback.message, types.Message):
         await callback.message.edit_reply_markup(reply_markup=None)
@@ -791,9 +800,18 @@ async def cancel_admin_circle_author_contact(callback: types.CallbackQuery) -> N
 
 async def _show_admin_circle_author_confirmation(callback: types.CallbackQuery) -> None:
     parts = (callback.data or "").split(":")
-    circle_id = parse_bounded_int(parts[1], minimum=1) if len(parts) == 2 else None
+    requester_id = (
+        parse_bounded_int(parts[2], minimum=1)
+        if len(parts) == 3 and parts[0] == "admin_contact_buy"
+        else None
+    )
+    circle_id = (
+        parse_bounded_int(parts[1], minimum=1)
+        if requester_id == callback.from_user.id
+        else None
+    )
     if circle_id is None:
-        await callback.answer("Кружок не найден", show_alert=True)
+        await callback.answer("Кнопка больше недействительна", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
         buyer = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
@@ -824,8 +842,8 @@ async def _show_admin_circle_author_confirmation(callback: types.CallbackQuery) 
             await callback.answer("Автор админских кружков пока не указан", show_alert=True)
             return
     keyboard = types.InlineKeyboardMarkup(inline_keyboard=[
-        [types.InlineKeyboardButton(text="✅ Подтвердить · 30 CC", callback_data=f"admin_contact_confirm:{circle_id}")],
-        [types.InlineKeyboardButton(text="✖️ Отмена", callback_data=f"admin_contact_cancel:{circle_id}")],
+        [types.InlineKeyboardButton(text="✅ Подтвердить · 30 CC", callback_data=f"admin_contact_confirm:{circle_id}:{callback.from_user.id}")],
+        [types.InlineKeyboardButton(text="✖️ Отмена", callback_data=f"admin_contact_cancel:{circle_id}:{callback.from_user.id}")],
     ])
     await callback.answer()
     await callback.message.answer(
@@ -838,13 +856,18 @@ async def _show_admin_circle_author_confirmation(callback: types.CallbackQuery) 
 
 async def _buy_admin_circle_author_contact(callback: types.CallbackQuery) -> None:
     parts = (callback.data or "").split(":")
+    requester_id = (
+        parse_bounded_int(parts[2], minimum=1)
+        if len(parts) == 3 and parts[0] == "admin_contact_confirm"
+        else None
+    )
     circle_id = (
         parse_bounded_int(parts[1], minimum=1)
-        if len(parts) == 2 and parts[0] == "admin_contact_confirm"
+        if requester_id == callback.from_user.id
         else None
     )
     if circle_id is None:
-        await callback.answer("Кружок не найден", show_alert=True)
+        await callback.answer("Эта кнопка предназначена другому пользователю или устарела", show_alert=True)
         return
 
     async with AsyncSessionLocal() as session:
