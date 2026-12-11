@@ -60,6 +60,27 @@ def test_text_catalog_json_is_valid_complete_and_has_unique_originals():
     assert required_runtime_files <= covered_files
 
 
+def test_catalog_no_longer_promises_disabled_creator_earnings():
+    payload = json.loads(text_catalog.CATALOG_PATH.read_text(encoding="utf-8"))
+    originals = {entry["original"] for entry in payload["texts"]}
+
+    obsolete_claims = {
+        "💡 За одобренный кружок начисляется ",
+        "уникальный просмотр приносит 1 CC на основной баланс.",
+        "<b>Станьте автором OnlyКружки и зарабатывайте на своих кружках</b>\\n\\n",
+        "<b>Как работает доход:</b>\\n",
+        "• За каждый уникальный просмотр вашего кружка — <b>1 CC</b> ",
+        "Доход с продажи набора #",
+        "Доход от открытия контакта #",
+        "Доход зачисляется в отдельную валюту VC для вывода и не попадает в баланс CC.\\n",
+    }
+    assert originals.isdisjoint(obsolete_claims)
+    assert (
+        "Продажи доступны покупателям, но выплаты авторам за наборы сейчас отключены. "
+        "Списанные CC не зачисляются на ваш баланс.\\n"
+    ) in originals
+
+
 def test_short_words_are_replaced_only_as_whole_words(monkeypatch):
     replacements = {
         "Да": "Конечно",
