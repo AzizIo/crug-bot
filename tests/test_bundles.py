@@ -5,6 +5,7 @@ import pytest
 from sqlalchemy.dialects import postgresql
 
 from app.handlers import bundles
+from app.services.bundles import MAX_BUNDLE_PRICE, validate_bundle_price
 
 
 class FakeSession:
@@ -129,6 +130,28 @@ async def test_owned_bundle_screen_does_not_promise_disabled_creator_payouts(mon
     assert "выплаты авторам за наборы сейчас отключены" in text
     assert "Ваша доля с каждой продажи" not in text
     assert "не зачисляются на ваш баланс" in text
+
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (0, 0),
+        (2_147_483_647, 2_147_483_647),
+        (-1, None),
+        (2_147_483_648, None),
+        (True, None),
+        (1.5, None),
+    ],
+)
+def test_bundle_price_matches_profile_integer_range(value, expected):
+    if expected is None:
+        with pytest.raises(ValueError):
+            validate_bundle_price(value)
+    else:
+        assert validate_bundle_price(value) == expected
+
+    assert MAX_BUNDLE_PRICE == 2_147_483_647
 
 
 @pytest.mark.parametrize(
