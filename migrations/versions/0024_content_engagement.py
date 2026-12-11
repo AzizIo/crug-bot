@@ -40,10 +40,12 @@ def upgrade() -> None:
     op.execute(
         """
         UPDATE users
-        SET next_reactivation_at = last_reactivation_at
+        SET next_reactivation_at = GREATEST(
+            COALESCE(last_reactivation_at, last_activity_at),
+            last_activity_at
+        )
             + INTERVAL '30 minutes'
             + random() * INTERVAL '4 hours 30 minutes'
-        WHERE last_reactivation_at IS NOT NULL
         """
     )
 
@@ -90,6 +92,7 @@ def upgrade() -> None:
         sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
         sa.Column("videocircle_id", sa.Integer(), sa.ForeignKey("videocircles.id", ondelete="SET NULL"), nullable=True),
         sa.Column("sent_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("delivery_started_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("redeemed_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("delivery_failed", sa.Boolean(), server_default=sa.false(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
