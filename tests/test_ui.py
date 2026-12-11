@@ -143,6 +143,25 @@ def test_feed_keyboard_preserves_mode_within_telegram_limit():
     assert all(len(callback.encode("utf-8")) <= 64 for callback in callbacks)
 
 
+def test_exhausted_feed_offers_profiles_bonuses_and_referrals():
+    from app.handlers.feed import _feed_exhausted_keyboard
+
+    keyboard = _feed_exhausted_keyboard("new")
+    callbacks = [
+        button.callback_data
+        for row in keyboard.inline_keyboard
+        for button in row
+    ]
+
+    assert callbacks == [
+        "feed:refresh:new",
+        "profile_feed:next",
+        "daily",
+        "referral",
+        "menu",
+    ]
+
+
 def test_feed_card_sends_only_video_note_and_inline_controls():
     import asyncio
     from types import SimpleNamespace
