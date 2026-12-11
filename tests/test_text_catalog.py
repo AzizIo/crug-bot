@@ -45,6 +45,8 @@ def test_text_catalog_json_is_valid_complete_and_has_unique_originals():
         "app/handlers/withdrawals.py",
         "app/middleware.py",
         "app/services/admin_notifications.py",
+        "app/services/content_categories.py",
+        "app/services/content_notifications.py",
         "app/services/bundles.py",
         "app/services/economy.py",
         "app/services/marketplace.py",

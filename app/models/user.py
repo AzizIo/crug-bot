@@ -17,6 +17,18 @@ class User(Base):
                 "is_blocked = 0 AND disable_reactivation = 0"
             ),
         ),
+        Index(
+            "ix_users_next_reactivation_candidates",
+            "next_reactivation_at",
+            "last_activity_at",
+            "id",
+            postgresql_where=text(
+                "is_blocked IS FALSE AND disable_reactivation IS FALSE"
+            ),
+            sqlite_where=text(
+                "is_blocked = 0 AND disable_reactivation = 0"
+            ),
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -51,9 +63,19 @@ class User(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    next_reactivation_at: Mapped[DateTime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
     is_blocked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_anonymous: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"), nullable=False)
     disable_ads: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    disable_new_circle_notifications: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default=text("false"),
+        nullable=False,
+    )
     disable_reactivation: Mapped[bool] = mapped_column(
         Boolean,
         default=False,

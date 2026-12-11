@@ -31,6 +31,13 @@ from .promotion import FirstPurchaseCampaign, FirstPurchaseBonusGrant
 from .platform_setting import PlatformSetting
 from .creator_withdrawal import CreatorWithdrawal
 from .coin_check import CoinCheck, CoinCheckRedemption
+from .content_engagement import (
+    CircleCategoryVote,
+    ContentNotificationCampaign,
+    ContentNotificationCounter,
+    ContentNotificationEvent,
+    FreeViewGrant,
+)
 
 __all__ = [
     "Base", "User", "VideoCircle", "Transaction", "PremiumSubscription",
@@ -42,4 +49,6 @@ __all__ = [
     "ProfileModerationDecision", "ProfileView", "ProfileComplaint", "AdvertisingTask", "AdvertisingTaskCompletion",
     "FirstPurchaseCampaign", "FirstPurchaseBonusGrant",
     "PlatformSetting", "CreatorWithdrawal", "CoinCheck", "CoinCheckRedemption",
+    "CircleCategoryVote", "ContentNotificationCampaign", "ContentNotificationCounter",
+    "ContentNotificationEvent", "FreeViewGrant",
 ]

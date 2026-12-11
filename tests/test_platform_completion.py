@@ -77,6 +77,8 @@ def test_reactivation_configuration_has_safe_defaults_and_valid_overrides(monkey
         "REACTIVATION_REPEAT_DAYS",
         "REACTIVATION_INACTIVE_HOURS",
         "REACTIVATION_REPEAT_HOURS",
+        "REACTIVATION_REPEAT_MIN_SECONDS",
+        "REACTIVATION_REPEAT_MAX_SECONDS",
         "REACTIVATION_CHECK_INTERVAL_SECONDS",
         "REACTIVATION_BATCH_SIZE",
     ):
@@ -85,20 +87,23 @@ def test_reactivation_configuration_has_safe_defaults_and_valid_overrides(monkey
     config = get_reactivation_config()
     assert config.enabled is True
     assert config.inactive_hours == 1
-    assert config.repeat_hours == 1
-    assert config.interval_seconds == 3600
+    assert config.min_repeat_seconds == 1800
+    assert config.max_repeat_seconds == 18000
+    assert config.interval_seconds == 60
     assert config.batch_size == 100
 
     monkeypatch.setenv("REACTIVATION_ENABLED", "false")
     monkeypatch.setenv("REACTIVATION_INACTIVE_HOURS", "14")
-    monkeypatch.setenv("REACTIVATION_REPEAT_HOURS", "45")
+    monkeypatch.setenv("REACTIVATION_REPEAT_MIN_SECONDS", "5400")
+    monkeypatch.setenv("REACTIVATION_REPEAT_MAX_SECONDS", "16200")
     monkeypatch.setenv("REACTIVATION_CHECK_INTERVAL_SECONDS", "600")
     monkeypatch.setenv("REACTIVATION_BATCH_SIZE", "250")
     config = get_reactivation_config()
     assert config.enabled is False
     assert config.inactive_hours == 14
-    assert config.repeat_hours == 45
-    assert config.interval_seconds == 600
+    assert config.min_repeat_seconds == 5400
+    assert config.max_repeat_seconds == 16200
+    assert config.interval_seconds == 60
     assert config.batch_size == 250
 
 

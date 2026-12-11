@@ -1,22 +1,31 @@
+import logging
 import os
 from html import escape
 import random
+from datetime import datetime, timezone
 
 from aiogram import F, Router, types
 from aiogram.enums import ButtonStyle
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from sqlalchemy import case, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.db import AsyncSessionLocal
 from app.models.rating import Rating
+from app.models.content_category import ContentCategory
+from app.models.content_engagement import FreeViewGrant
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.models.viewrecord import ViewRecord
 from app.services.admin_notifications import notify_admins
 from app.services.marketplace import is_public_author
+from app.services.content_categories import (
+    category_vote_options,
+    get_circle_category,
+    vote_circle_category,
+)
 from app.services.economy import (
     charge_feed_view,
     configured_feed_view_cost,
@@ -28,6 +37,7 @@ from app.utils.ui import FEED_BUTTON_TEXT, format_number
 from app.utils.callbacks import parse_bounded_int
 from app.utils.telegram_ids import parse_telegram_id_list
 
+logger = logging.getLogger(__name__)
 router = Router(name="feed")
 FEED_BUTTON_LABELS = {FEED_BUTTON_TEXT, "👀 Смотреть кружки", "Смотреть кружки"}
 
@@ -62,10 +72,14 @@ def feed_keyboard(
     if author_id:
         rows.append([
             types.InlineKeyboardButton(text="👤 Профиль автора", callback_data=f"profile_author:{author_id}"),
-            types.InlineKeyboardButton(text="🏷 Теги", callback_data=f"circle_tags:{circle_id}"),
+            types.InlineKeyboardButton(text="🏷 Отметить категорию", callback_data=f"circle_tags:{circle_id}"),
         ])
         if allow_contact:
             rows.append([types.InlineKeyboardButton(text="🔓 Открыть контакт", callback_data=f"contact_buy:{author_id}")])
+    else:
+        rows.append([
+            types.InlineKeyboardButton(text="🏷 Отметить категорию", callback_data=f"circle_tags:{circle_id}"),
+        ])
     rows.append([
         types.InlineKeyboardButton(text="Следующий кружок  ▶️", callback_data=f"feed:next:{index}:{mode}", style=ButtonStyle.PRIMARY),
     ])
@@ -104,6 +118,7 @@ def _feed_mode_is_valid(mode: str) -> bool:
 
 def _insufficient_balance_keyboard() -> types.InlineKeyboardMarkup:
     return types.InlineKeyboardMarkup(inline_keyboard=[
+        [types.InlineKeyboardButton(text="🎬 Загрузить кружок · +6 CC после одобрения", callback_data="publish:start")],
         [types.InlineKeyboardButton(text="🎁 Заработать CC", callback_data="daily")],
         [types.InlineKeyboardButton(text="⭐ Купить CC", callback_data="coins")],
         [types.InlineKeyboardButton(text="🔗 Пригласить", callback_data="referral")],
@@ -561,7 +576,7 @@ async def _render_feed(
             preserve_cards=navigation_action is not None,
         )
         await message.answer(
-            "Недостаточно CC для просмотра. Заработай монеты в бонусах и заданиях или купи CC.",
+            "Недостаточно CC для просмотра. Можно получить +6 CC: загрузи кружок и дождись одобрения модерацией. Также доступны бонусы и задания.",
             reply_markup=_insufficient_balance_keyboard(),
         )
         return True
@@ -609,10 +624,16 @@ async def _send_feed_preview(
 ) -> None:
     title = escape(circle.title or f"Кружок #{circle.id}")
     description = escape(circle.description or "Описание не добавлено.")
-    category_name = (
-        f"{circle.category_record.emoji} {circle.category_record.name}".strip()
-        if circle.category_record
-        else "Без категории"
+    async with AsyncSessionLocal() as session:
+        category_name, category_votes = await get_circle_category(
+            session,
+            circle.id,
+            legacy_category_id=getattr(circle, "category_id", None),
+        )
+    category_label = (
+        f"{escape(category_name)} · {category_votes} голос."
+        if category_name and category_votes
+        else escape(category_name or "Категория не выбрана")
     )
     access_message = (
         "Доступ уже открыт."
@@ -621,7 +642,7 @@ async def _send_feed_preview(
     )
     preview_text = (
         f"<b>{title}</b>\n"
-        f"Категория: {escape(category_name)}\n\n"
+        f"Категория: {category_label}\n\n"
         f"{description}\n\n"
         f"{access_message}\n"
         f"Баланс: <b>{format_number(balance)} CC</b>"
@@ -729,7 +750,7 @@ async def open_feed_circle(
             show_alert=True,
         )
         await callback.message.answer(
-            "Недостаточно CC для просмотра. Заработай монеты в бонусах и заданиях или купи CC.",
+            "Недостаточно CC для просмотра. Можно получить +6 CC: загрузи кружок и дождись одобрения модерацией. Также доступны бонусы и задания.",
             reply_markup=_insufficient_balance_keyboard(),
         )
         return
@@ -846,6 +867,207 @@ async def clear_feed_messages(
         feed_details_message_id=None,
         feed_prompt_message_id=None,
     )
+
+
+@router.callback_query(F.data.startswith("feed:free:"))
+async def open_free_view_grant(callback: types.CallbackQuery, state: FSMContext) -> None:
+    parts = (callback.data or "").split(":")
+    grant_id = (
+        parse_bounded_int(parts[2], minimum=1)
+        if len(parts) == 3 and parts[0] == "feed" and parts[1] == "free"
+        else None
+    )
+    if grant_id is None:
+        await callback.answer("Некорректный бесплатный просмотр", show_alert=True)
+        return
+
+    now = datetime.now(timezone.utc)
+    async with AsyncSessionLocal() as session:
+        user_snapshot = await session.scalar(
+            select(User).where(User.telegram_id == callback.from_user.id)
+        )
+        if user_snapshot is None:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+
+        # Use the same per-viewer advisory lock and ordered user-row lock used
+        # by the normal feed. This avoids reversing viewer/author row lock order.
+        await session.execute(
+            select(func.pg_advisory_xact_lock(184227, user_snapshot.id))
+        )
+        candidate = (
+            await session.execute(
+                select(VideoCircle.id, VideoCircle.author_id)
+                .where(
+                    *_public_feed_circle_filters(),
+                    VideoCircle.author_id != user_snapshot.id,
+                    ~exists().where(
+                        ViewRecord.user_id == user_snapshot.id,
+                        ViewRecord.videocircle_id == VideoCircle.id,
+                    ),
+                    ~exists().where(
+                        Transaction.user_id == user_snapshot.id,
+                        Transaction.type == "feed_view",
+                        Transaction.description
+                        == func.concat("Просмотр кружка #", VideoCircle.id),
+                    ),
+                )
+                .order_by(func.random())
+                .limit(1)
+            )
+        ).first()
+        if candidate is None:
+            await callback.answer(
+                "Сейчас нет новых кружков для бесплатного просмотра. Попробуйте позже.",
+                show_alert=True,
+            )
+            return
+        candidate_circle_id, candidate_author_id = candidate
+
+        locked_users = await lock_user_balances(
+            session,
+            (user_snapshot.id, candidate_author_id),
+        )
+        users_by_id = {locked.id: locked for locked in locked_users}
+        user = users_by_id.get(user_snapshot.id)
+        author = users_by_id.get(candidate_author_id)
+        if user is None or author is None or user.is_blocked:
+            await callback.answer("Пользователь не найден", show_alert=True)
+            return
+
+        grant = await session.scalar(
+            select(FreeViewGrant)
+            .where(
+                FreeViewGrant.id == grant_id,
+                FreeViewGrant.user_id == user.id,
+                FreeViewGrant.sent_at.is_not(None),
+                FreeViewGrant.delivery_failed.is_(False),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if grant is None:
+            await callback.answer("Бесплатный просмотр не найден", show_alert=True)
+            return
+        if grant.redeemed_at is not None:
+            await callback.answer("Этот бесплатный просмотр уже использован", show_alert=True)
+            return
+
+        # Revalidate and lock only the circle's base row after ordered user locks.
+        locked_circle_id = await session.scalar(
+            select(VideoCircle.id)
+            .where(
+                VideoCircle.id == candidate_circle_id,
+                VideoCircle.author_id == author.id,
+                *_public_feed_circle_filters(),
+                VideoCircle.author_id != user.id,
+                ~exists().where(
+                    ViewRecord.user_id == user.id,
+                    ViewRecord.videocircle_id == VideoCircle.id,
+                ),
+                ~exists().where(
+                    Transaction.user_id == user.id,
+                    Transaction.type == "feed_view",
+                    Transaction.description
+                    == func.concat("Просмотр кружка #", VideoCircle.id),
+                ),
+            )
+            .with_for_update()
+        )
+        if locked_circle_id is None:
+            await callback.answer(
+                "Кружок уже недоступен. Нажмите ещё раз, чтобы выбрать другой.",
+                show_alert=True,
+            )
+            return
+        circle = await session.get(VideoCircle, locked_circle_id)
+        if circle is None:
+            await callback.answer("Кружок больше недоступен", show_alert=True)
+            return
+
+        if not await _record_unique_view(session, user, circle):
+            await session.rollback()
+            await callback.answer(
+                "Этот кружок уже был просмотрен. Нажмите ещё раз, чтобы выбрать другой.",
+                show_alert=True,
+            )
+            return
+
+        grant.videocircle_id = circle.id
+        grant.redeemed_at = now
+        rating = await session.scalar(
+            select(Rating.value).where(
+                Rating.user_id == user.id,
+                Rating.videocircle_id == circle.id,
+            )
+        ) or 0
+        from app.models.creator_profile import CreatorProfile
+
+        author_profile = await session.scalar(
+            select(CreatorProfile).where(CreatorProfile.user_id == circle.author_id)
+        )
+        public_author_id = (
+            circle.author_id
+            if not getattr(circle, "is_anonymous", False)
+            and is_public_author(author)
+            else None
+        )
+        allow_contact = bool(
+            public_author_id
+            and author_profile
+            and author_profile.allow_contact_purchase
+            and author.username
+        )
+        circle_id = circle.id
+        circle_file_id = circle.file_id
+        markup = feed_keyboard(
+            circle_id,
+            0,
+            "new",
+            likes=circle.likes,
+            dislikes=circle.dislikes,
+            rating=rating,
+            author_id=public_author_id,
+            allow_contact=allow_contact,
+        )
+        balance_after = user.balance
+        # Consume this grant and record the unique feed view before Telegram send.
+        # A retry cannot select a second random circle if the process is interrupted.
+        await session.commit()
+
+    try:
+        video_message = await callback.message.answer_video_note(
+            video_note=circle_file_id,
+            reply_markup=markup,
+        )
+    except TelegramAPIError:
+        logger.exception(
+            "Could not deliver redeemed free view grant=%s circle=%s",
+            grant_id,
+            circle_id,
+        )
+        await callback.answer(
+            "Бесплатный просмотр зарезервирован, но Telegram не смог доставить кружок. Обратитесь в поддержку.",
+            show_alert=True,
+        )
+        return
+
+    details = await callback.message.answer(
+        "🎁 <b>Бесплатный просмотр использован</b>\n"
+        f"💰 Баланс: <b>{format_number(balance_after)} CC</b>"
+    )
+    await state.update_data(
+        feed_video_message_id=video_message.message_id,
+        feed_details_message_id=details.message_id,
+        feed_prompt_message_id=None,
+        feed_index=0,
+        feed_mode="new",
+        feed_sequence=[circle_id],
+        feed_cursor=0,
+        feed_pending_circle_id=None,
+        feed_pending_has_access=False,
+    )
+    await callback.answer("Один кружок открыт бесплатно")
 
 
 @router.callback_query(F.data.startswith("rate:"))
@@ -974,22 +1196,110 @@ async def circle_tags(callback: types.CallbackQuery):
         await callback.answer("Некорректный кружок", show_alert=True)
         return
     async with AsyncSessionLocal() as session:
-        circle = await session.scalar(
-            select(VideoCircle).where(
-                VideoCircle.id == circle_id,
-                *_public_feed_circle_filters(),
-            )
+        user = await session.scalar(
+            select(User).where(User.telegram_id == callback.from_user.id)
         )
-    if not circle:
-        await callback.answer("Кружок не найден", show_alert=True)
+        if not user:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+        try:
+            categories, current_category_id, _ = await category_vote_options(
+                session,
+                user_id=user.id,
+                circle_id=circle_id,
+            )
+        except ValueError as exc:
+            await callback.answer(str(exc), show_alert=True)
+            return
+        category_name, votes = await get_circle_category(
+            session,
+            circle_id,
+            legacy_category_id=(
+                await session.scalar(
+                    select(VideoCircle.category_id).where(VideoCircle.id == circle_id)
+                )
+            ),
+        )
+    if not categories:
+        await callback.answer("Активных категорий пока нет", show_alert=True)
         return
-    category_name = (
-        f"{circle.category_record.emoji} {circle.category_record.name}".strip()
-        if circle.category_record
-        else "Категория не выбрана"
+
+    rows = []
+    for category in categories:
+        selected = category.id == current_category_id
+        label = f"{'✅ ' if selected else ''}{category.emoji} {category.name}".strip()
+        rows.append([types.InlineKeyboardButton(
+            text=label[:64],
+            callback_data=f"circle_cat_vote:{circle_id}:{category.id}",
+        )])
+    rows.append([types.InlineKeyboardButton(
+        text="✖️ Закрыть",
+        callback_data="circle_category:close",
+    )])
+    current = (
+        f"Сейчас чаще всего отмечают: <b>{escape(category_name)}</b> "
+        f"({votes} голосов).\n\n"
+        if category_name
+        else "Категория пока не выбрана зрителями.\n\n"
     )
-    text = f"📂 <b>Категория</b>: {escape(category_name)}"
-    await callback.message.answer(text)
+    await callback.message.answer(
+        "🏷 <b>Отметить категорию кружка</b>\n"
+        f"{current}"
+        "Выберите наиболее подходящую категорию. Голос можно изменить после просмотра.",
+        reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("circle_cat_vote:"))
+async def submit_circle_category_vote(callback: types.CallbackQuery):
+    parts = (callback.data or "").split(":")
+    circle_id = (
+        parse_bounded_int(parts[1], minimum=1)
+        if len(parts) == 3 and parts[0] == "circle_cat_vote"
+        else None
+    )
+    category_id = (
+        parse_bounded_int(parts[2], minimum=1)
+        if len(parts) == 3 and parts[0] == "circle_cat_vote"
+        else None
+    )
+    if circle_id is None or category_id is None:
+        await callback.answer("Некорректная категория", show_alert=True)
+        return
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(
+            select(User).where(User.telegram_id == callback.from_user.id)
+        )
+        if not user:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+        try:
+            await vote_circle_category(
+                session,
+                user_id=user.id,
+                circle_id=circle_id,
+                category_id=category_id,
+            )
+            category = await session.scalar(
+                select(ContentCategory).where(ContentCategory.id == category_id)
+            )
+            await session.commit()
+        except ValueError as exc:
+            await session.rollback()
+            await callback.answer(str(exc), show_alert=True)
+            return
+    label = f"{category.emoji} {category.name}".strip()
+    await callback.answer(f"Спасибо! Вы отметили: {label}")
+    try:
+        await callback.message.edit_reply_markup(reply_markup=None)
+    except TelegramBadRequest:
+        pass
+
+
+@router.callback_query(F.data == "circle_category:close")
+async def close_circle_category_vote(callback: types.CallbackQuery):
+    await callback.message.delete()
     await callback.answer()
 
 

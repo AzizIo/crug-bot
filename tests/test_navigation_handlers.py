@@ -303,6 +303,9 @@ def test_bounded_callback_integer_rejects_non_ascii_and_out_of_range_values():
         (feed.circle_tags, "circle_tags:not-an-id"),
         (feed.circle_tags, "circle_tags:1:extra"),
         (feed.circle_tags, "circle_tags:2147483648"),
+        (feed.submit_circle_category_vote, "circle_cat_vote:not-an-id:2"),
+        (feed.submit_circle_category_vote, "circle_cat_vote:1:2147483648"),
+        (feed.submit_circle_category_vote, "circle_cat_vote:1"),
         (feed.complain, "complain:abc:0"),
         (feed.complain, "complain:1"),
         (feed.complain, "complain:1:99999999999"),
@@ -445,13 +448,6 @@ async def test_malformed_feed_navigation_callbacks_are_rejected_before_render(
             [SimpleNamespace(id=7), None],
             1,
             "Не удалось сохранить оценку",
-        ),
-        (
-            feed.circle_tags,
-            "circle_tags:12",
-            [None],
-            0,
-            "Кружок не найден",
         ),
         (
             feed.complain,

@@ -523,7 +523,7 @@ def test_navigation_clears_dynamic_publish_and_admin_user_fsm_states():
             self.current = None
 
     cases = [
-        (PublishCircle.waiting_for_category.state, "👀 Смотреть кружки"),
+        (PublishCircle.waiting_for_metadata.state, "👀 Смотреть кружки"),
         (PublishCircle.waiting_for_metadata.state, "/cancel"),
         (AdminUserSearch.waiting_for_query.state, "/admin"),
         (AdminBalanceChange.waiting_for_reason.state, "/cancel"),
@@ -732,6 +732,7 @@ def test_admin_users_action_builds_working_list(monkeypatch):
 def test_admin_bulk_add_publishes_video_note_immediately(monkeypatch):
     import asyncio
     from types import SimpleNamespace
+    from unittest.mock import AsyncMock
 
     from app.handlers import admin as admin_handlers
     from app.models.videocircle import VideoCircle
@@ -760,6 +761,11 @@ def test_admin_bulk_add_publishes_video_note_immediately(monkeypatch):
 
     monkeypatch.setattr(admin_handlers, "AsyncSessionLocal", Session)
     monkeypatch.setattr(admin_handlers, "get_or_create_user", get_or_create_user)
+    monkeypatch.setattr(
+        admin_handlers,
+        "register_published_circle",
+        AsyncMock(return_value=None),
+    )
 
     class Message:
         from_user = SimpleNamespace(id=123)
@@ -1198,6 +1204,7 @@ def test_reactivation_reminders_are_mandatory_and_ads_remain_independent(monkeyp
     user = SimpleNamespace(
         disable_ads=True,
         disable_reactivation=False,
+        disable_new_circle_notifications=False,
     )
     text, keyboard = _notification_settings_view(user)
     assert "Рекламные задания: <b>отключены</b>" in text
@@ -1291,6 +1298,7 @@ def test_notification_settings_keep_reactivation_reminders_enabled(monkeypatch):
     user = SimpleNamespace(
         disable_ads=True,
         disable_reactivation=True,
+        disable_new_circle_notifications=False,
     )
     text, keyboard = _notification_settings_view(user)
     assert "Рекламные задания: <b>отключены</b>" in text
