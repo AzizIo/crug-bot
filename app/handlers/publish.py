@@ -9,7 +9,6 @@ from app.handlers.states import PublishCircle
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.services.admin_notifications import notify_admins
-from app.services.marketplace import get_or_create_profile
 from app.utils.ui import back_menu
 
 router = Router(name="publish")
@@ -180,7 +179,6 @@ async def confirm_publication(callback: types.CallbackQuery, state: FSMContext) 
             await state.clear()
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
-        await get_or_create_profile(session, user)
         circle = VideoCircle(
             author_id=user.id,
             file_id=file_id,
