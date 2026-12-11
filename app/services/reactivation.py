@@ -95,23 +95,6 @@ def next_reactivation_at(
     random_seconds: int | None = None,
 ) -> datetime:
     """Persist a per-user random interval, bounded to 30 minutes–5 hours."""
-    seconds = (
-        random_seconds
-        if random_seconds is not None
-        else random.randint(config.min_repeat_seconds, config.max_repeat_seconds)
-    )
-    if not config.min_repeat_seconds <= seconds <= config.max_repeat_seconds:
-        raise ValueError("Random reactivation delay is outside the configured range")
-    return now + timedelta(seconds=seconds)
-
-
-def next_reactivation_at(
-    now: datetime,
-    config: ReactivationConfig,
-    *,
-    random_seconds: int | None = None,
-) -> datetime:
-    """Persist a per-user random interval, bounded to 30 minutes–5 hours."""
     seconds = next_reactivation_delay_seconds(config, random_seconds=random_seconds)
     return now + timedelta(seconds=seconds)
 
