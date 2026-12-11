@@ -22,8 +22,7 @@ from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.handlers.publish import (
     PublishCircle,
-    _onboarding_text,
-    _parse_metadata,
+    _upload_prompt,
     confirm_publication,
     receive_video,
 )
