@@ -10,15 +10,18 @@ from app.models.author_bundle import (
 from app.models.creator_profile import CreatorProfile
 from app.models.user import User
 from app.models.videocircle import VideoCircle
-from app.services.economy import MAX_BALANCE, change_balance, lock_user_balances
+from app.services.economy import change_balance, lock_user_balances
 from app.services.marketplace import is_public_author, profile_is_public
+
+
+MAX_BUNDLE_PRICE = 2_147_483_647  # CreatorProfile.collection_price is a PostgreSQL INTEGER.
 
 
 def validate_bundle_price(value: int) -> int:
     if not isinstance(value, int) or isinstance(value, bool):
         raise ValueError("Цена набора должна быть целым числом")
-    if value < 0 or value > MAX_BALANCE:
-        raise ValueError(f"Цена должна быть от 0 до {MAX_BALANCE} CC")
+    if value < 0 or value > MAX_BUNDLE_PRICE:
+        raise ValueError(f"Цена должна быть от 0 до {MAX_BUNDLE_PRICE} CC")
     return value
 
 
