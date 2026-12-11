@@ -126,7 +126,7 @@ async def test_disabled_provider_never_sends_or_accepts_webhooks():
             idempotency_key="creator-withdrawal:1",
         )
 
-    assert provider.verify_webhook(payload=b"{}", signature="anything") is False
+    assert provider.verify_webhook(payload=b"{}", headers={}) is False
 
 
 @pytest.mark.asyncio
