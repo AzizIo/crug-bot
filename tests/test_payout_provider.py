@@ -38,6 +38,7 @@ def test_payouts_are_disabled_by_default(monkeypatch):
 def test_unknown_provider_cannot_enable_payouts_even_with_credentials(monkeypatch):
     _clear_payout_env(monkeypatch)
     monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "true")
+    monkeypatch.setenv("CREATOR_EARNINGS_ENABLED", "true")
     monkeypatch.setenv("PAYOUT_PROVIDER", "future-provider")
     monkeypatch.setenv("PAYOUT_API_BASE_URL", "https://payments.example/v1")
     monkeypatch.setenv("PAYOUT_API_KEY", "test-api-key")
@@ -65,6 +66,7 @@ def test_disabled_mode_returns_noop_provider(monkeypatch):
 def test_unregistered_provider_cannot_be_instantiated(monkeypatch):
     _clear_payout_env(monkeypatch)
     monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "true")
+    monkeypatch.setenv("CREATOR_EARNINGS_ENABLED", "true")
     monkeypatch.setenv("PAYOUT_PROVIDER", "future-provider")
     monkeypatch.setenv("PAYOUT_API_BASE_URL", "https://payments.example/v1")
     monkeypatch.setenv("PAYOUT_API_KEY", "test-api-key")
@@ -97,6 +99,7 @@ def test_payout_provider_requires_https_and_no_embedded_credentials(monkeypatch)
 def test_enabled_payout_config_requires_all_secrets_and_bounded_timeout(monkeypatch):
     _clear_payout_env(monkeypatch)
     monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "true")
+    monkeypatch.setenv("CREATOR_EARNINGS_ENABLED", "true")
     monkeypatch.setenv("PAYOUT_PROVIDER", "future-provider")
     monkeypatch.setenv("PAYOUT_API_BASE_URL", "https://payments.example/v1")
     monkeypatch.setenv("PAYOUT_API_KEY", "test-api-key")
