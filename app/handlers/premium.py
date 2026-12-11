@@ -528,7 +528,7 @@ async def successful_payment(message: types.Message):
                     expected_stars=expected_stars,
                 )
             else:
-                _, created = await apply_stars_pack_payment(
+                payment_record, created = await apply_stars_pack_payment(
                     session,
                     user,
                     charge_id,
@@ -537,6 +537,14 @@ async def successful_payment(message: types.Message):
                     expected_stars=expected_stars,
                 )
                 expires = None
+                bonus_amount = 0
+                if created:
+                    bonus_grant = await session.scalar(
+                        select(FirstPurchaseBonusGrant).where(
+                            FirstPurchaseBonusGrant.payment_id == payment_record.id
+                        )
+                    )
+                    bonus_amount = int(getattr(bonus_grant, "amount", 0) or 0)
             await session.commit()
         except IntegrityError:
             await session.rollback()
@@ -566,9 +574,13 @@ async def successful_payment(message: types.Message):
             coins = coin_pack_amount_from_token(product_id)
             if coins is None:
                 raise ValueError("Не удалось определить количество CC в платеже")
-            await message.answer(
-                f"✅ +{coins:,} CC зачислено.".replace(",", " ")
-            )
+            receipt = f"✅ +{coins:,} CC зачислено.".replace(",", " ")
+            if bonus_amount:
+                receipt += (
+                    "\n🎁 Бонус к первому пополнению: "
+                    f"+{format_number(bonus_amount)} CC."
+                )
+            await message.answer(receipt)
     else:
         await message.answer("✅ Этот платеж уже обработан")
 
