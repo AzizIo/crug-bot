@@ -34,8 +34,9 @@ async def get_circle_category(
         )
     ).first()
     if row:
-        label = f"{row.emoji} {row.name}".strip()
-        return label, int(row.votes or 0)
+        name, emoji, vote_count = row
+        label = f"{emoji} {name}".strip()
+        return label, int(vote_count or 0)
 
     if legacy_category_id is not None:
         category = await session.scalar(
