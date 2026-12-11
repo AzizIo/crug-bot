@@ -102,7 +102,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
         sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
         sa.Column("videocircle_id", sa.Integer(), sa.ForeignKey("videocircles.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("category_id", sa.Integer(), sa.ForeignKey("content_categories.id", ondelete="RESTRICT"), nullable=False),
+        sa.Column("category_id", sa.Integer(), sa.ForeignKey("content_categories.id", ondelete="CASCADE"), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.UniqueConstraint("user_id", "videocircle_id", name="uq_circle_category_vote_user_circle"),
