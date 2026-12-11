@@ -29,10 +29,9 @@ class PayoutConfig:
     timeout_seconds: int
 
     @property
-    def ready_for_provider(self) -> bool:
+    def credentials_configured(self) -> bool:
         return bool(
-            self.enabled
-            and self.provider not in {"", "none", "disabled"}
+            self.provider not in {"", "none", "disabled"}
             and self.api_base_url
             and self.api_key
             and self.webhook_secret
@@ -79,5 +78,11 @@ def get_payout_config() -> PayoutConfig:
     )
 
 
+# No concrete provider has passed review yet. Add its factory here only after
+# sandbox, webhook-signature and reconciliation tests are in place.
+_IMPLEMENTED_PROVIDER_NAMES: frozenset[str] = frozenset()
+
+
 def payouts_enabled() -> bool:
-    return get_payout_config().enabled
+    config = get_payout_config()
+    return config.enabled and config.provider in _IMPLEMENTED_PROVIDER_NAMES
