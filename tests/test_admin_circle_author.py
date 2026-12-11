@@ -240,7 +240,7 @@ async def test_admin_author_reveal_requires_confirmation_before_charging(monkeyp
     callback.answer.assert_awaited_once_with()
     body = callback.message.answer.await_args.args[0]
     assert "Подтвердите раскрытие автора" in body
-    assert "30</b> CC" in body
+    assert "<b>30 CC</b>" in body
     keyboard = callback.message.answer.await_args.kwargs["reply_markup"]
     callbacks = [button.callback_data for row in keyboard.inline_keyboard for button in row]
     assert "admin_contact_confirm:55" in callbacks
@@ -419,7 +419,7 @@ def test_regular_author_feed_card_does_not_show_admin_author_button():
 
 
 @pytest.mark.asyncio
-async def test_admin_circle_author_callback_reports_unexpected_failure(monkeypatch):
+async def test_admin_circle_author_confirmation_reports_unexpected_failure(monkeypatch):
     from app.handlers import profiles
 
     class BrokenSession:
@@ -440,7 +440,7 @@ async def test_admin_circle_author_callback_reports_unexpected_failure(monkeypat
     await profiles.buy_admin_circle_author_contact(callback)
 
     callback.answer.assert_awaited_once_with(
-        "Не удалось открыть автора из-за технической ошибки. Попробуйте ещё раз.",
+        "Не удалось подготовить покупку. Попробуйте ещё раз.",
         show_alert=True,
     )
     callback.message.answer.assert_not_awaited()
