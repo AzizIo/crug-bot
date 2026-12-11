@@ -7,6 +7,7 @@ from app.models.creator_withdrawal import CreatorWithdrawal
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.services.economy import MAX_BALANCE
+from app.services.payouts import payouts_enabled
 
 SUPPORTED_WITHDRAWAL_METHODS = {"stars", "ton"}
 
@@ -18,6 +19,8 @@ async def create_withdrawal_request(
     method: str,
     payout_details: str,
 ) -> CreatorWithdrawal:
+    if not payouts_enabled():
+        raise ValueError("Выплаты авторам временно отключены.")
     if not isinstance(amount_vc, int) or isinstance(amount_vc, bool) or amount_vc <= 0:
         raise ValueError("Укажите положительную сумму VC.")
     if method not in SUPPORTED_WITHDRAWAL_METHODS:
@@ -75,6 +78,8 @@ async def complete_withdrawal(
     *,
     paid_reference: str | None = None,
 ) -> CreatorWithdrawal:
+    if not payouts_enabled():
+        raise ValueError("Выплаты авторам временно отключены.")
     request = await session.scalar(
         select(CreatorWithdrawal)
         .where(CreatorWithdrawal.id == request_id)
