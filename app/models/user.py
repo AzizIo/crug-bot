@@ -51,9 +51,19 @@ class User(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    next_reactivation_at: Mapped[DateTime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
     is_blocked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_anonymous: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"), nullable=False)
     disable_ads: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    disable_new_circle_notifications: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default=text("false"),
+        nullable=False,
+    )
     disable_reactivation: Mapped[bool] = mapped_column(
         Boolean,
         default=False,
