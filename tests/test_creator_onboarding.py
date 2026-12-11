@@ -24,7 +24,7 @@ class IntroSession:
 @pytest.mark.asyncio
 async def test_creator_intro_does_not_create_an_empty_profile(monkeypatch):
     user = SimpleNamespace(id=1)
-    session = IntroSession([user, None])
+    session = IntroSession([user, user, None])
     monkeypatch.setattr(profiles, "AsyncSessionLocal", lambda: session)
     create_profile = AsyncMock()
     monkeypatch.setattr(profiles, "get_or_create_profile", create_profile)
@@ -40,7 +40,7 @@ async def test_creator_intro_does_not_create_an_empty_profile(monkeypatch):
 @pytest.mark.asyncio
 async def test_starting_onboarding_does_not_create_profile_before_all_steps(monkeypatch):
     user = SimpleNamespace(id=1)
-    session = IntroSession([user, None])
+    session = IntroSession([user, user, None])
     monkeypatch.setattr(profiles, "AsyncSessionLocal", lambda: session)
     create_profile = AsyncMock()
     monkeypatch.setattr(profiles, "get_or_create_profile", create_profile)
