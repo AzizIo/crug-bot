@@ -72,8 +72,22 @@ def _profile_setup_complete(profile: CreatorProfile | None) -> bool:
 
 
 async def _find_creator_profile(session, user: User) -> CreatorProfile | None:
+    # Lock the stable parent row before reading the optional profile row. This
+    # preserves serialization for concurrent privacy updates without creating
+    # a draft profile as a side effect of opening settings.
+    locked_user = await session.scalar(
+        select(User)
+        .where(User.id == user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked_user is None:
+        return None
     return await session.scalar(
-        select(CreatorProfile).where(CreatorProfile.user_id == user.id)
+        select(CreatorProfile)
+        .where(CreatorProfile.user_id == locked_user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
 
 
