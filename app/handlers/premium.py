@@ -121,7 +121,7 @@ def _premium_keyboard(
                 "buy_premium:year",
             )
         ],
-        [types.InlineKeyboardButton(text="💰 Circles Coin", callback_data="coins")],
+        [types.InlineKeyboardButton(text="💰 Купить CC", callback_data="coins")],
         [types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")],
     ])
 
@@ -163,7 +163,7 @@ async def buy_premium(callback: types.CallbackQuery):
     async with AsyncSessionLocal() as session:
         prices = await get_star_prices(session)
     stars = prices[f"premium:{period}"]
-    title = "Circle Nova Premium — месяц" if period == "month" else "Circle Nova Premium — год"
+    title = "KRUGIO Premium — месяц" if period == "month" else "KRUGIO Premium — год"
     await callback.message.answer_invoice(
         title=title,
         description="Безлимитные просмотры кружков на срок подписки.",
@@ -217,7 +217,7 @@ def _coins_keyboard(
 def _balance_keyboard() -> types.InlineKeyboardMarkup:
     return types.InlineKeyboardMarkup(inline_keyboard=[
         [
-            types.InlineKeyboardButton(text="💸 Зарабатывать", callback_data="daily"),
+            types.InlineKeyboardButton(text="🎁 Получить CC", callback_data="daily"),
             types.InlineKeyboardButton(text="⭐ Купить", callback_data="coins"),
         ],
         [types.InlineKeyboardButton(text="🔗 Пригласить друга", callback_data="referral")],

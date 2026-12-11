@@ -40,7 +40,7 @@ from app.utils.telegram_ids import parse_telegram_id_list
 
 logger = logging.getLogger(__name__)
 router = Router(name="feed")
-FEED_BUTTON_LABELS = {FEED_BUTTON_TEXT, "👀 Смотреть кружки", "Смотреть кружки"}
+FEED_BUTTON_LABELS = {FEED_BUTTON_TEXT, "🎲 Смотреть кружки", "🎬 Смотреть кружки", "👀 Смотреть кружки", "Смотреть кружки"}
 
 POPULAR_BOOST_CHANCE = 0.10
 FRESH_BOOST_CHANCE = 0.15

@@ -1,5 +1,3 @@
-import os
-
 from aiogram.enums import ButtonStyle
 from aiogram.types import (
     InlineKeyboardButton,
@@ -10,18 +8,17 @@ from aiogram.types import (
 
 
 LOGO = "🎬"
-NAME = "Circle Nova"
-FEED_BUTTON_TEXT = "🎲 Смотреть кружки"
+NAME = "KRUGIO BOT"
+FEED_BUTTON_TEXT = "🎬 Смотреть кружки"
 BALANCE_BUTTON_TEXT = "💰 Баланс"
 
 
 def premium_button(text: str, callback_data: str) -> InlineKeyboardButton:
-    emoji_id = os.getenv("PREMIUM_EMOJI_ID", "").strip()
+    """Create a styled button; shared middleware applies only known emoji IDs."""
     return InlineKeyboardButton(
         text=text,
         callback_data=callback_data,
         style=ButtonStyle.SUCCESS,
-        icon_custom_emoji_id=emoji_id or None,
     )
 
 
@@ -44,17 +41,14 @@ def progress_bar(current: int, total: int, length: int = 8) -> str:
 
 
 def main_menu(is_premium: bool = False) -> ReplyKeyboardMarkup:
-    emoji_id = os.getenv("PREMIUM_EMOJI_ID", "").strip()
-    premium_label = "Premium ✓" if is_premium else "Premium"
-    if not emoji_id:
-        premium_label = f"💎 {premium_label}"
+    premium_label = "💎 Premium ✓" if is_premium else "💎 Premium"
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text=FEED_BUTTON_TEXT, style=ButtonStyle.PRIMARY)],
             [KeyboardButton(text="👥 Смотреть анкеты", style=ButtonStyle.PRIMARY)],
             [
                 KeyboardButton(text="👤 Мой профиль", style=ButtonStyle.PRIMARY),
-                KeyboardButton(text="➕ Загрузить кружок", style=ButtonStyle.SUCCESS),
+                KeyboardButton(text="📹 Загрузить кружок", style=ButtonStyle.SUCCESS),
             ],
             [
                 KeyboardButton(text=BALANCE_BUTTON_TEXT, style=ButtonStyle.SUCCESS),
@@ -62,7 +56,7 @@ def main_menu(is_premium: bool = False) -> ReplyKeyboardMarkup:
             ],
             [
                 KeyboardButton(text="🔗 Пригласить друга", style=ButtonStyle.PRIMARY),
-                KeyboardButton(text=premium_label, style=ButtonStyle.SUCCESS, icon_custom_emoji_id=emoji_id or None),
+                KeyboardButton(text=premium_label, style=ButtonStyle.SUCCESS),
             ],
         ],
         resize_keyboard=True,
