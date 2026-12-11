@@ -7,6 +7,10 @@ class PayoutConfigurationError(ValueError):
     """Raised when payout integration settings are unsafe or incomplete."""
 
 
+MIN_CREATOR_PAYOUT_STARS = 50
+MAX_CREATOR_PAYOUT_STARS = 50_000
+
+
 def _read_bool(name: str, default: bool = False) -> bool:
     raw = os.getenv(name)
     if raw is None:
@@ -22,11 +26,13 @@ def _read_bool(name: str, default: bool = False) -> bool:
 @dataclass(frozen=True, slots=True)
 class PayoutConfig:
     enabled: bool
+    earnings_enabled: bool
     provider: str
     api_base_url: str | None
     api_key: str | None
     webhook_secret: str | None
     timeout_seconds: int
+    minimum_stars: int
 
     @property
     def credentials_configured(self) -> bool:
@@ -40,7 +46,19 @@ class PayoutConfig:
 
 def get_payout_config() -> PayoutConfig:
     enabled = _read_bool("CREATOR_PAYOUTS_ENABLED", False)
+    earnings_enabled = _read_bool("CREATOR_EARNINGS_ENABLED", False)
     provider = (os.getenv("PAYOUT_PROVIDER") or "disabled").strip().lower()
+    try:
+        minimum_stars = int(
+            os.getenv("CREATOR_PAYOUT_MIN_STARS", str(MIN_CREATOR_PAYOUT_STARS))
+        )
+    except ValueError as exc:
+        raise PayoutConfigurationError("CREATOR_PAYOUT_MIN_STARS must be an integer") from exc
+    if not MIN_CREATOR_PAYOUT_STARS <= minimum_stars <= MAX_CREATOR_PAYOUT_STARS:
+        raise PayoutConfigurationError(
+            f"CREATOR_PAYOUT_MIN_STARS must be between {MIN_CREATOR_PAYOUT_STARS} "
+            f"and {MAX_CREATOR_PAYOUT_STARS}"
+        )
     base_url = (os.getenv("PAYOUT_API_BASE_URL") or "").strip() or None
     api_key = (os.getenv("PAYOUT_API_KEY") or "").strip() or None
     webhook_secret = (os.getenv("PAYOUT_WEBHOOK_SECRET") or "").strip() or None
@@ -70,11 +88,19 @@ def get_payout_config() -> PayoutConfig:
         )
     return PayoutConfig(
         enabled=enabled,
+        earnings_enabled=earnings_enabled,
         provider=provider,
         api_base_url=base_url,
         api_key=api_key,
         webhook_secret=webhook_secret,
         timeout_seconds=timeout,
+        minimum_stars=minimum_stars,
     )
 
 
+def creator_earnings_enabled() -> bool:
+    """Feature gate for author revenue accruals; disabled until the bot earns."""
+    try:
+        return get_payout_config().earnings_enabled
+    except PayoutConfigurationError:
+        return False

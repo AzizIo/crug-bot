@@ -27,12 +27,16 @@ def payouts_enabled() -> bool:
         # Invalid settings must disable payouts, never crash a bot callback or
         # accidentally fall back to an alternate/manual transfer path.
         return False
-    return config.enabled and config.provider in _PROVIDER_FACTORIES
+    return (
+        config.enabled
+        and config.earnings_enabled
+        and config.provider in _PROVIDER_FACTORIES
+    )
 
 
 def get_payout_provider() -> PayoutProvider:
     config = get_payout_config()
-    if not config.enabled:
+    if not config.enabled or not config.earnings_enabled:
         return DisabledPayoutProvider()
     factory = _PROVIDER_FACTORIES.get(config.provider)
     if factory is None:
