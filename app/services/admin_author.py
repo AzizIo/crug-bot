@@ -37,8 +37,11 @@ async def get_admin_circle_author_username(session: AsyncSession) -> str | None:
     )
     if setting is None:
         return None
+    setting_value = getattr(setting, "setting_value", None)
+    if not isinstance(setting_value, str):
+        return None
     try:
-        return normalize_admin_circle_author_username(setting.setting_value)
+        return normalize_admin_circle_author_username(setting_value)
     except ValueError:
         # A corrupt legacy value must never be exposed as a Telegram link.
         return None
