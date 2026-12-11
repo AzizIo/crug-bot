@@ -14,13 +14,11 @@ from app.services.withdrawals import (
 
 @pytest.fixture(autouse=True)
 def enable_legacy_withdrawal_tests(monkeypatch):
-    # These integration tests exercise the already-reviewed manual workflow;
-    # production remains fail-closed by default.
-    monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "true")
-    monkeypatch.setenv("PAYOUT_PROVIDER", "test")
-    monkeypatch.setenv("PAYOUT_API_BASE_URL", "https://payout-test.example")
-    monkeypatch.setenv("PAYOUT_API_KEY", "test-only")
-    monkeypatch.setenv("PAYOUT_WEBHOOK_SECRET", "test-only")
+    # Exercise reserve/refund bookkeeping in isolation. This does not register
+    # or enable a production payout provider.
+    from app.services import withdrawals
+
+    monkeypatch.setattr(withdrawals, "payouts_enabled", lambda: True)
 
 
 @pytest.mark.asyncio
