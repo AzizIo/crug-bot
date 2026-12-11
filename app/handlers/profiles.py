@@ -13,6 +13,7 @@ from app.models.author_bundle import AuthorBundle
 from app.models.creator_profile import CreatorProfile
 from app.models.user import User
 from app.models.videocircle import VideoCircle
+from app.services.admin_author import get_admin_circle_author_username
 from app.services.admin_notifications import notify_admins
 from app.utils.callbacks import parse_bounded_int
 from app.utils.telegram_ids import parse_telegram_id_list
@@ -21,6 +22,7 @@ from app.services.marketplace import (
     claim_next_creator_profile,
     get_or_create_profile,
     is_public_author,
+    purchase_admin_circle_author_contact,
     purchase_contact,
     profile_is_public,
     submit_profile_for_moderation,
@@ -741,6 +743,80 @@ async def complain_profile(callback: types.CallbackQuery):
         callback_data="admin:profile_complaints",
     )
     await callback.answer("Жалоба отправлена", show_alert=True)
+
+
+
+@router.callback_query(F.data.startswith("admin_contact_buy:"))
+async def buy_admin_circle_author_contact(callback: types.CallbackQuery) -> None:
+    parts = (callback.data or "").split(":")
+    circle_id = (
+        parse_bounded_int(parts[1], minimum=1)
+        if len(parts) == 2 and parts[0] == "admin_contact_buy"
+        else None
+    )
+    if circle_id is None:
+        await callback.answer("Кружок не найден", show_alert=True)
+        return
+
+    async with AsyncSessionLocal() as session:
+        buyer = await session.scalar(
+            select(User).where(User.telegram_id == callback.from_user.id)
+        )
+        if not buyer:
+            await callback.answer("Сначала откройте /start", show_alert=True)
+            return
+        circle = await session.scalar(
+            select(VideoCircle).where(
+                VideoCircle.id == circle_id,
+                VideoCircle.status == "approved",
+                VideoCircle.is_moderated.is_(True),
+            )
+        )
+        if not circle:
+            await callback.answer("Кружок больше недоступен", show_alert=True)
+            return
+        uploader = await session.scalar(
+            select(User).where(User.id == circle.author_id)
+        )
+        is_admin_circle = bool(
+            getattr(circle, "is_anonymous", False)
+            or (uploader and _is_admin_user(uploader.telegram_id))
+        )
+        if not is_admin_circle or not uploader:
+            await callback.answer(
+                "Раскрытие доступно только для кружков, загруженных администратором",
+                show_alert=True,
+            )
+            return
+
+        username = await get_admin_circle_author_username(session)
+        if not username:
+            await callback.answer(
+                "Автор админских кружков пока не указан",
+                show_alert=True,
+            )
+            return
+        try:
+            purchase, username, created = await purchase_admin_circle_author_contact(
+                session, buyer, uploader.id, circle.id, username
+            )
+            await session.commit()
+        except (ValueError, AttributeError) as exc:
+            await session.rollback()
+            await callback.answer(str(exc), show_alert=True)
+            return
+
+    payment_note = (
+        f"Списано: <b>{purchase.amount}</b> CC\nНовый баланс: <b>{buyer.balance}</b> CC"
+        if created
+        else "Вы уже открывали автора этого кружка. Повторное списание не требуется."
+    )
+    await callback.message.answer(
+        "<b>Автор открыт</b>\n"
+        f"@{escape(username)}\nhttps://t.me/{escape(username)}\n"
+        f"{payment_note}"
+    )
+    await callback.answer("Автор открыт")
 
 
 @router.callback_query(F.data.startswith("contact_buy:"))

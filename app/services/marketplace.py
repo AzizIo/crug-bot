@@ -5,6 +5,7 @@ import re
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.admin_circle_author_purchase import AdminCircleAuthorPurchase
 from app.models.author_bundle import AuthorBundle
 from app.models.creator_collection_purchase import CreatorCollectionPurchase, CreatorCollectionPurchaseItem
 from app.models.creator_contact_purchase import CreatorContactPurchase
@@ -12,6 +13,7 @@ from app.models.creator_profile import CreatorProfile
 from app.models.profile_support import ProfileView
 from app.models.user import User
 from app.models.videocircle import VideoCircle
+from app.services.admin_author import normalize_admin_circle_author_username
 from app.services.economy import change_balance
 from app.utils.telegram_ids import parse_telegram_id_list
 
@@ -402,6 +404,88 @@ async def purchase_contact(session: AsyncSession, buyer: User, author_id: int) -
     await session.flush()
     await change_balance(session, buyer, -price, "contact_purchase", f"Открытие контакта автора #{author.id}", idempotency_key=f"{idempotency_key}:buyer")
     return purchase, username, True
+
+
+
+async def purchase_admin_circle_author_contact(
+    session: AsyncSession,
+    buyer: User,
+    admin_user_id: int,
+    videocircle_id: int,
+    username: str,
+) -> tuple[AdminCircleAuthorPurchase, str, bool]:
+    """Unlock one admin-imported circle's global author attribution for one buyer."""
+    normalized_username = normalize_admin_circle_author_username(username)
+    if not normalized_username:
+        raise ValueError("Автор админских кружков пока не указан")
+
+    locked_users = await _lock_marketplace_users(session, buyer.id, admin_user_id)
+    buyer = locked_users.get(buyer.id)
+    admin_user = locked_users.get(admin_user_id)
+    if not buyer or not admin_user:
+        raise ValueError("Пользователь не найден")
+    if buyer.id == admin_user.id:
+        raise ValueError("Нельзя открыть собственный контакт")
+
+    circle = await session.scalar(
+        select(VideoCircle)
+        .where(
+            VideoCircle.id == videocircle_id,
+            VideoCircle.author_id == admin_user.id,
+            VideoCircle.status == "approved",
+            VideoCircle.is_moderated.is_(True),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if circle is None:
+        raise ValueError("Кружок больше недоступен")
+    is_admin_circle = bool(
+        getattr(circle, "is_anonymous", False)
+        or admin_user.telegram_id in configured_admin_telegram_ids()
+    )
+    if not is_admin_circle:
+        raise ValueError("Раскрытие доступно только для кружков, загруженных администратором")
+
+    existing = await session.scalar(
+        select(AdminCircleAuthorPurchase)
+        .where(
+            AdminCircleAuthorPurchase.buyer_id == buyer.id,
+            AdminCircleAuthorPurchase.videocircle_id == circle.id,
+        )
+        .with_for_update()
+    )
+    if existing:
+        # The configured global username can be changed by the admin.
+        # An entitlement remains attached to this circle and follows that username.
+        if existing.username != normalized_username:
+            existing.username = normalized_username
+        return existing, normalized_username, False
+
+    price = contact_minimum_cc()
+    if buyer.balance < price:
+        raise ValueError("Недостаточно Circles Coin")
+
+    idempotency_key = f"admin-circle-contact:{buyer.id}:{circle.id}"
+    purchase = AdminCircleAuthorPurchase(
+        buyer_id=buyer.id,
+        admin_user_id=admin_user.id,
+        videocircle_id=circle.id,
+        amount=price,
+        username=normalized_username,
+        idempotency_key=idempotency_key,
+    )
+    session.add(purchase)
+    await session.flush()
+    await change_balance(
+        session,
+        buyer,
+        -price,
+        "contact_purchase",
+        f"Открытие автора админского кружка #{circle.id}",
+        idempotency_key=f"{idempotency_key}:buyer",
+    )
+    return purchase, normalized_username, True
 
 
 async def author_activity_stats(session: AsyncSession, author_id: int) -> dict:

@@ -40,6 +40,7 @@ from app.handlers.states import (
     AdminBalanceChange,
     AdminAdvertisingTask,
     AdminBulkAddCircles,
+    AdminCircleAuthor,
     AdminCampaign,
     AdminSponsor,
     AdminStarPricing,
@@ -71,6 +72,11 @@ from app.services.economy import (
 from app.services.users import get_or_create_user
 from app.services.content_notifications import register_published_circle
 from app.services.sponsors import invalidate_sponsor_cache
+from app.services.admin_author import (
+    get_admin_circle_author_username,
+    normalize_admin_circle_author_username,
+    set_admin_circle_author_username,
+)
 from app.services.star_pricing import (
     COIN_PACKS,
     DEFAULT_STAR_PRICES,
@@ -161,6 +167,7 @@ def _admin_group_keyboard(group: str) -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="🎟 Создать чек", callback_data="coincheck:create"), InlineKeyboardButton(text="📋 Чеки", callback_data="coincheck:list")],
         ],
         "content": [
+            [InlineKeyboardButton(text="👤 Автор админских кружков", callback_data="admin:circle_author")],
             [InlineKeyboardButton(text="➕ Доверенный импорт кружков", callback_data="admin:add_circles")],
             [InlineKeyboardButton(text="🗑 Удалить кружки", callback_data="admin:delete_circles", style=ButtonStyle.DANGER)],
             [InlineKeyboardButton(text="📂 Управление категориями", callback_data="admin:categories")],
@@ -204,6 +211,49 @@ async def _show_star_pricing(callback: CallbackQuery) -> None:
         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
     )
     await callback.answer()
+
+
+
+async def _show_admin_circle_author(callback: CallbackQuery, *, answer_callback: bool = True) -> None:
+    async with AsyncSessionLocal() as session:
+        username = await get_admin_circle_author_username(session)
+
+    current = (
+        f"Текущий автор: <b>@{escape(username)}</b>"
+        if username
+        else "<i>Username пока не задан.</i>"
+    )
+    rows = [
+        [InlineKeyboardButton(
+            text="✏️ Изменить username",
+            callback_data="admin:circle_author:edit",
+            style=ButtonStyle.PRIMARY,
+        )],
+    ]
+    if username:
+        rows.append([InlineKeyboardButton(
+            text="🗑 Удалить username",
+            callback_data="admin:circle_author:clear",
+            style=ButtonStyle.DANGER,
+        )])
+    rows.append([InlineKeyboardButton(
+        text="↩️ К контенту",
+        callback_data="admin:group:content",
+    )])
+    await callback.message.edit_text(
+        "<b>👤 Автор админских кружков</b>\n\n"
+        f"{current}\n\n"
+        "Этот username показывается после платного раскрытия для всех кружков, "
+        "загруженных через доверенный импорт администратором. Настройка действует "
+        "и на уже загруженные кружки, и на новые. Обычные публикации пользователей "
+        "не затрагиваются.\n\n"
+        "Цена раскрытия — 30 CC за каждый кружок. Открыл автора одного кружка — "
+        "для другого админского кружка потребуется отдельная оплата. Повторное "
+        "открытие того же кружка повторно не списывает CC.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    if answer_callback:
+        await callback.answer()
 
 
 async def _admin_dashboard_text(session: AsyncSession) -> str:
@@ -751,6 +801,35 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
             ]),
         )
         await callback.answer()
+        return
+    if data == "admin:circle_author":
+        await state.clear()
+        await _show_admin_circle_author(callback)
+        return
+    if data == "admin:circle_author:edit":
+        await state.set_state(AdminCircleAuthor.waiting_for_username)
+        await callback.message.edit_text(
+            "<b>Изменить автора админских кружков</b>\n\n"
+            "Отправьте Telegram username, например <code>@creator_name</code>. "
+            "Ссылки и другие символы не принимаются.\n"
+            "Чтобы отменить, нажмите «Назад» или отправьте /cancel.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(
+                    text="↩️ Назад",
+                    callback_data="admin:circle_author",
+                )],
+            ]),
+        )
+        await callback.answer()
+        return
+    if data == "admin:circle_author:clear":
+        async with AsyncSessionLocal() as session:
+            await set_admin_circle_author_username(
+                session, None, callback.from_user.id
+            )
+            await session.commit()
+        await _show_admin_circle_author(callback, answer_callback=False)
+        await callback.answer("Username удалён")
         return
     if data == "admin:add_circles":
         await callback.message.edit_text(
@@ -1684,6 +1763,46 @@ async def receive_admin_user_search(message: Message, state: FSMContext) -> None
     await message.answer(
         f"Найдено пользователей: {len(users)}. Выберите профиль:",
         reply_markup=_admin_search_results_keyboard(users),
+    )
+
+
+
+@router.message(AdminCircleAuthor.waiting_for_username, F.text)
+async def receive_admin_circle_author_username(message: Message, state: FSMContext) -> None:
+    if not await _ensure_admin_message(message, state):
+        return
+    if await _cancel_admin_flow_if_requested(message, state):
+        return
+
+    try:
+        username = normalize_admin_circle_author_username(message.text or "")
+    except ValueError as exc:
+        await message.answer(str(exc))
+        return
+    if not username:
+        await message.answer(
+            "Username не может быть пустым. Для отключения нажмите «Удалить username» в настройке."
+        )
+        return
+
+    async with AsyncSessionLocal() as session:
+        await set_admin_circle_author_username(
+            session, username, message.from_user.id
+        )
+        await session.commit()
+    await state.clear()
+    await message.answer(
+        f"✅ Автор админских кружков установлен: <b>@{escape(username)}</b>.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(
+                text="👤 К настройке автора",
+                callback_data="admin:circle_author",
+            )],
+            [InlineKeyboardButton(
+                text="⌂ Панель администратора",
+                callback_data="admin:main",
+            )],
+        ]),
     )
 
 
