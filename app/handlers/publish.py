@@ -19,9 +19,13 @@ CREATOR_APPROVAL_REWARD_CC = 6
 
 def _upload_prompt() -> str:
     return (
-        "<b>🎬 Загрузка кружка</b>\n\n"
-        "Просто отправь сюда видеокружок Telegram — без названия и описания.\n"
-        "Категорию выберут зрители после просмотра.\n"
+        "<b>🎬 ЗАГРУЗКА КРУЖКА</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "📹 <b>Что отправить</b>\n"
+        "Пришли сюда видеокружок Telegram. Название и описание не нужны.\n\n"
+        "👀 <b>Как это работает</b>\n"
+        "Категорию выберут зрители после просмотра.\n\n"
+        "🎁 <b>Награда</b>\n"
         f"После одобрения модерацией начислим <b>+{CREATOR_APPROVAL_REWARD_CC} CC</b>."
     )
 
@@ -99,9 +103,10 @@ async def receive_video(message: types.Message, state: FSMContext) -> None:
     await state.update_data(publish_file_id=message.video_note.file_id)
     await state.set_state(PublishCircle.confirming)
     await message.answer(
-        "🔎 <b>Предпросмотр кружка</b>\n\n"
-        "Проверь видео ниже. Если всё верно — отправь его на модерацию.\n"
-        f"🎁 После одобрения начислим <b>+{CREATOR_APPROVAL_REWARD_CC} CC</b>.",
+        "🔎 <b>ПРЕДПРОСМОТР КРУЖКА</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "Проверь видео ниже. Если всё верно — отправь его на модерацию.\n\n"
+        f"🎁 <b>Награда после одобрения: +{CREATOR_APPROVAL_REWARD_CC} CC</b>.",
         reply_markup=_confirm_keyboard(),
     )
     await message.answer_video_note(message.video_note.file_id)
@@ -196,7 +201,9 @@ async def confirm_publication(callback: types.CallbackQuery, state: FSMContext) 
         callback_data="admin:moderation",
     )
     await callback.message.edit_text(
-        "✅ Кружок отправлен на модерацию.\n"
+        "🎉 <b>КРУЖОК ОТПРАВЛЕН!</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "⏳ Публикация ожидает проверки модератором.\n"
         f"🎁 После одобрения начислим <b>+{CREATOR_APPROVAL_REWARD_CC} CC</b>.",
         reply_markup=back_menu(),
     )
