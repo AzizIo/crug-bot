@@ -128,7 +128,10 @@ async def transfer_one(
                     disable_notification=True,
                 )
             )
-            if second.video_note is None:
+            if (
+                second.video_note is None
+                or second.video_note.file_unique_id != uploaded.video_note.file_unique_id
+            ):
                 raise RuntimeError("New bot could not reuse the migrated file_id")
             sent_messages.append(second.message_id)
     finally:
@@ -211,7 +214,8 @@ async def run_transfer(args: argparse.Namespace) -> int:
         print(f"Journal saved: {len(mapping)} mapped; {remaining} remaining; {failures} failures.")
         if remaining:
             print("Database was NOT modified. Re-run the transfer command to resume.")
-            return 2
+            # A bounded smoke test is successful when its selected item(s) transfer.
+            return 0 if args.limit else 2
         print("All current unique IDs are mapped. Database was NOT modified.")
         print("Run again with --apply only after reviewing this result.")
         return 0
