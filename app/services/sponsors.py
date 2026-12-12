@@ -82,12 +82,19 @@ def invalidate_sponsor_cache() -> None:
 
 
 def sponsor_keyboard(sponsors: list[SponsorChannel]) -> InlineKeyboardMarkup:
-    rows = [
-        [InlineKeyboardButton(text=f"Подписаться: {sponsor.title}", url=sponsor.invite_url)]
-        for sponsor in sponsors
-    ]
+    rows: list[list[InlineKeyboardButton]] = []
+    for sponsor in sponsors:
+        rows.append([
+            InlineKeyboardButton(text=f"Подписаться: {sponsor.title}", url=sponsor.invite_url)
+        ])
+        rows.append([
+            InlineKeyboardButton(
+                text="🎁 Проверить подписку · +1 CC",
+                callback_data=f"sponsor:reward:check:{sponsor.id}",
+            )
+        ])
     rows.append([
-        InlineKeyboardButton(text="✅ Проверить подписку", callback_data="sponsors:check")
+        InlineKeyboardButton(text="✅ Проверить все подписки", callback_data="sponsors:check")
     ])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
