@@ -238,9 +238,14 @@ def _finance_keyboard(
     balance: CreatorStarsBalance,
     *,
     transfers_enabled: bool,
+    has_active_withdrawal: bool = False,
 ) -> InlineKeyboardMarkup | None:
     rows: list[list[InlineKeyboardButton]] = []
-    if transfers_enabled and balance.available_stars >= _minimum_payout_stars():
+    if (
+        transfers_enabled
+        and not has_active_withdrawal
+        and balance.available_stars >= _minimum_payout_stars()
+    ):
         rows.append([InlineKeyboardButton(
             text=f"💸 Вывести {balance.available_stars} Stars",
             callback_data="creator:payout:request",
@@ -264,6 +269,10 @@ async def _send_finance(message: Message, telegram_id: int) -> None:
         return
     report, history, balance, withdrawals = result
     transfers = payouts_enabled()
+    has_active_withdrawal = any(
+        item.status in {"pending", "processing", "manual_review"}
+        for item in withdrawals
+    )
     await message.answer(
         render_finance_screen(
             report, history, balance,
@@ -271,7 +280,10 @@ async def _send_finance(message: Message, telegram_id: int) -> None:
             withdrawals=withdrawals,
         ),
         reply_markup=_finance_keyboard(
-            history, balance, transfers_enabled=transfers
+            history,
+            balance,
+            transfers_enabled=transfers,
+            has_active_withdrawal=has_active_withdrawal,
         ),
     )
 
@@ -315,14 +327,22 @@ async def show_creator_finance_page(callback: CallbackQuery) -> None:
         await callback.answer("Профиль пользователя не найден.", show_alert=True)
         return
     report, history, balance, withdrawals = result
+    has_active_withdrawal = any(
+        item.status in {"pending", "processing", "manual_review"}
+        for item in withdrawals
+    )
+    transfers = payouts_enabled()
     await callback.message.answer(
         render_finance_screen(
             report, history, balance,
-            transfers_enabled=payouts_enabled(),
+            transfers_enabled=transfers,
             withdrawals=withdrawals,
         ),
         reply_markup=_finance_keyboard(
-            history, balance, transfers_enabled=payouts_enabled()
+            history,
+            balance,
+            transfers_enabled=transfers,
+            has_active_withdrawal=has_active_withdrawal,
         ),
     )
     await callback.answer()
