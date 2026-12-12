@@ -30,7 +30,7 @@ independent from the external payout API credentials.
 
 ## Financial database
 
-Migration 0022_creator_paid_star_ledger adds:
+Migration 0027_creator_paid_star_ledger adds:
 
 - paid_coin_lots: paid CC remaining from a particular completed Stars payment;
 - paid_coin_spends: source-level trace for a paid-CC debit;
@@ -126,7 +126,7 @@ order.
 ## Operational checks
 
 After deployment:
-1. Confirm Alembic head is 0022_creator_paid_star_ledger.
+1. Confirm Alembic head is 0027_creator_paid_star_ledger.
 2. Confirm both flags and provider credentials from the server secret store,
    without printing secret values.
 3. Check GET /me via the provider securely and confirm partner account active
