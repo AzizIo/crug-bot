@@ -262,7 +262,7 @@ def _balance_text(balance: int, transactions: list[Transaction]) -> str:
             description = escape((transaction.description or transaction.type)[:40])
             lines.append(f"• {signed_amount} CC · {description}")
     else:
-        lines.extend(["", "━━━━━━━━━━━━━━━━━━", "📭 Пока нет операций по балансу."])
+        lines.extend(["", "━━━━━━━━━━━━━━━━━━", "📭 Операций пока нет."])
     return "\n".join(lines)
 
 @router.message(F.text.in_(BALANCE_BUTTON_LABELS))
