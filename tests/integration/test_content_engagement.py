@@ -70,7 +70,7 @@ async def test_ten_approved_circles_create_campaign_and_deliver_one_grant_per_us
         "processed": expected_count,
     }
     assert len(bot.sent) == expected_count
-    assert all("1 кружок бесплатно" in item[1] for item in bot.sent)
+    assert all("1 бесплатный просмотр" in item[1] for item in bot.sent)
     assert all(
         item[2].inline_keyboard[0][0].callback_data.startswith("feed:free:")
         for item in bot.sent
