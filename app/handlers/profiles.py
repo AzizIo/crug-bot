@@ -114,7 +114,7 @@ def profile_keyboard(
     elif own:
         rows.append([
             types.InlineKeyboardButton(
-                text="⚙️ Настроить профиль",
+                text="📝 Анкета автора",
                 callback_data="profile_manage",
             )
         ])
@@ -128,6 +128,39 @@ def profile_keyboard(
                 ],
             ])
     rows.append([types.InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu")])
+    return types.InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def own_profile_keyboard(
+    user: User,
+    profile: CreatorProfile | None = None,
+) -> types.InlineKeyboardMarkup:
+    """Inline author entry shown inside My Profile, never in the persistent menu."""
+    if _is_admin_user(user.telegram_id):
+        rows = [[
+            types.InlineKeyboardButton(
+                text="🛡 Админ-панель",
+                callback_data="admin:main",
+            )
+        ]]
+    elif _profile_setup_complete(profile):
+        return profile_keyboard(
+            profile,
+            own=True,
+            is_admin=False,
+            has_withdrawable_balance=getattr(user, "withdrawable_balance", 0) > 0,
+        )
+    else:
+        rows = [[
+            types.InlineKeyboardButton(
+                text="🌟 Стать автором",
+                callback_data="creator:onboarding",
+            )
+        ]]
+    rows.append([types.InlineKeyboardButton(
+        text="🏠 Главное меню",
+        callback_data="menu",
+    )])
     return types.InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -246,23 +279,8 @@ async def show_own_profile(callback: types.CallbackQuery):
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
         profile = await _find_creator_profile(session, user)
-        if not _profile_setup_complete(profile):
-            profile = None
-        else:
-            text = await public_profile_text(profile, user, own=True)
-    if profile is None:
-        await callback.answer()
-        await _send_creator_intro(callback.message, callback.from_user.id)
-        return
-    await callback.message.answer(
-        text,
-        reply_markup=profile_keyboard(
-            profile,
-            own=True,
-            is_admin=_is_admin_user(user.telegram_id),
-            has_withdrawable_balance=getattr(user, "withdrawable_balance", 0) > 0,
-        ),
-    )
+        text, keyboard = await _own_profile_presentation(session, user, profile)
+    await callback.message.answer(text, reply_markup=keyboard)
     await callback.answer()
 
 
@@ -274,21 +292,26 @@ async def show_own_profile_message(message: types.Message):
             await message.answer("Сначала откройте /start")
             return
         profile = await _find_creator_profile(session, user)
-        if not _profile_setup_complete(profile):
-            profile = None
-        else:
-            text = await public_profile_text(profile, user, own=True)
-    if profile is None:
-        await _send_creator_intro(message, message.from_user.id)
-        return
-    await message.answer(
-        text,
-        reply_markup=profile_keyboard(
-            profile,
-            own=True,
-            is_admin=_is_admin_user(user.telegram_id),
-            has_withdrawable_balance=getattr(user, "withdrawable_balance", 0) > 0,
-        ),
+        text, keyboard = await _own_profile_presentation(session, user, profile)
+    await message.answer(text, reply_markup=keyboard)
+
+
+def admin_author_profile_text(
+    published_circles: int,
+    views: int,
+    likes: int,
+    dislikes: int,
+) -> str:
+    """Public, non-personal profile for circles published by KRUGIO admins."""
+    return (
+        "<b>👤 ОФИЦИАЛЬНЫЙ АВТОР KRUGIO</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "<b>Администрация KRUGIO BOT</b>\n"
+        "Контент опубликован администрацией проекта. Личные данные сотрудников не раскрываются.\n\n"
+        f"🎬 Опубликовано кружков: <b>{published_circles}</b>\n"
+        f"👁 Просмотров: <b>{views}</b>\n"
+        f"❤️ Лайков: <b>{likes}</b> · 👎 Дизлайков: <b>{dislikes}</b>\n\n"
+        "Чтобы узнать автора конкретного импортированного кружка, используйте кнопку «Узнать автора» под ним."
     )
 
 
@@ -308,10 +331,34 @@ async def show_public_profile(callback: types.CallbackQuery):
         if not user:
             await callback.answer("Автор не найден", show_alert=True)
             return
-        if (
-            getattr(user, "is_anonymous", False)
-            or _is_admin_user(getattr(user, "telegram_id", 0))
-        ):
+        if _is_admin_user(getattr(user, "telegram_id", 0)):
+            stats = await session.execute(
+                select(
+                    func.count(VideoCircle.id),
+                    func.coalesce(func.sum(VideoCircle.views), 0),
+                    func.coalesce(func.sum(VideoCircle.likes), 0),
+                    func.coalesce(func.sum(VideoCircle.dislikes), 0),
+                ).where(
+                    VideoCircle.author_id == user.id,
+                    VideoCircle.status == "approved",
+                    VideoCircle.is_moderated.is_(True),
+                )
+            )
+            count, views, likes, dislikes = stats.one()
+            text = admin_author_profile_text(count, views, likes, dislikes)
+            await session.commit()
+            await callback.message.answer(
+                text,
+                reply_markup=types.InlineKeyboardMarkup(inline_keyboard=[[
+                    types.InlineKeyboardButton(
+                        text="🏠 Главное меню",
+                        callback_data="menu",
+                    )
+                ]]),
+            )
+            await callback.answer()
+            return
+        if getattr(user, "is_anonymous", False):
             await callback.answer("Пользователь анонимен", show_alert=True)
             return
         profile = await session.scalar(
@@ -1064,13 +1111,13 @@ async def buy_contact(callback: types.CallbackQuery):
 
 
 CREATOR_INTRO_TEXT = (
-    "<b>🌟 Стать автором</b>\n\n"
-    "Создай анкету, публикуй кружки и собери их в коллекцию. Цена набора — на твой выбор.\n"
-    "После одобрения кружок появится в ленте.\n\n"
-    "💼 За каждый одобренный кружок начисляется разовый бонус 6 CC.\n"
+    "<b>🌟 Стать автором KRUGIO</b>\n\n"
+    "Создавайте кружки, публикуйте их после модерации и собирайте полную коллекцию.\n"
+    "Цена набора — на ваш выбор. После одобрения кружок появится в общей ленте.\n\n"
+    "🎁 За каждый одобренный кружок начисляется разовый бонус 6 CC (+6 CC к балансу).\n"
     "💸 Доля автора — 40% по умолчанию от Stars-себестоимости платных просмотров, наборов и открытий контакта. Бонусные и промо-CC не создают выводимый доход.\n"
-    "Старый баланс VC сохраняется отдельно и не конвертируется в Stars. Доступность автоматического вывода зависит от платёжного партнёра.\n\n"
-    "Материалы с несовершеннолетними, незаконный контент и насилие запрещены. Публикации проходят модерацию."
+    "Старый баланс VC сохраняется отдельно. Доступность автоматического вывода зависит от платёжного партнёра.\n\n"
+    "Публикации проходят модерацию. Контент с несовершеннолетними, незаконный контент и насилие запрещены."
 )
 
 
@@ -1104,7 +1151,9 @@ async def _basic_profile_stats_text(session, user: User) -> str:
         select(func.coalesce(func.sum(VideoCircle.dislikes), 0)).where(*approved_filter)
     )
     return (
-        "<b>📊 Твоя статистика</b>\n"
+        "<b>👤 МОЙ ПРОФИЛЬ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "<b>📊 Ваша статистика</b>\n"
         f"🎬 Одобрено кружков: <b>{circle_count or 0}</b>\n"
         f"👁 Просмотров: <b>{views or 0}</b>\n"
         f"👍 Оценки: <b>{likes or 0}</b> / 👎 <b>{dislikes or 0}</b>\n"
@@ -1121,33 +1170,46 @@ async def _send_creator_intro(message: types.Message, telegram_id: int) -> None:
             return
         profile = await _find_creator_profile(session, user)
         status = profile.moderation_status if profile else None
-        stats_text = await _basic_profile_stats_text(session, user)
     if _is_admin_user(telegram_id):
         await message.answer(
-            stats_text
-            + "\n\n🕶 Анкета администратора всегда анонимна. "
-            "Для публикации используй доверенный импорт в админ-панели.",
-            reply_markup=types.InlineKeyboardMarkup(inline_keyboard=[
-                [types.InlineKeyboardButton(
+            "🕶 Анкета администратора всегда анонимна. Для публикации используйте доверенный импорт в админ-панели.",
+            reply_markup=types.InlineKeyboardMarkup(inline_keyboard=[[
+                types.InlineKeyboardButton(
                     text="🛡 Админ-панель",
                     callback_data="admin:main",
-                )],
-                [types.InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu")],
-            ]),
+                )
+            ]]),
         )
         return
     if status == "pending":
-        await message.answer(stats_text + "\n\n⏳ Твоя анкета уже отправлена на модерацию. Дождись решения.")
+        await message.answer("⏳ Ваша анкета уже отправлена на модерацию. Дождитесь решения.")
         return
     if status == "approved":
         await message.answer(
-            stats_text + "\n\n✅ Ты уже стал автором. Управлять профилем и кружками можно в разделе «Мой профиль»."
+            "✅ Вы уже стали автором. Откройте «Мой профиль», чтобы управлять анкетой и кружками."
         )
         return
     await message.answer(
-        stats_text + "\n\n" + CREATOR_INTRO_TEXT,
+        CREATOR_INTRO_TEXT,
         reply_markup=creator_intro_keyboard(),
     )
+
+
+async def _own_profile_presentation(
+    session,
+    user: User,
+    profile: CreatorProfile | None,
+) -> tuple[str, types.InlineKeyboardMarkup]:
+    if _profile_setup_complete(profile):
+        return (
+            await public_profile_text(profile, user, own=True),
+            own_profile_keyboard(user, profile),
+        )
+
+    text = await _basic_profile_stats_text(session, user)
+    if profile and profile.moderation_status == "rejected":
+        text += "\n\nАнкета была отклонена. Нажмите кнопку ниже, чтобы начать заполнение заново."
+    return text, own_profile_keyboard(user, profile)
 
 
 @router.message(F.text.func(lambda value: isinstance(value, str) and value.strip() in {"💸 Стать автором", "🌟 Анкета автора"}))
