@@ -5,6 +5,7 @@ import pytest
 from sqlalchemy.sql import operators
 
 from app.models.payment import Payment
+from app.models.creator_revenue import PaidCoinLot, PaidCoinSpend
 from app.models.premium import PremiumSubscription
 from app.models.transaction import Transaction
 from app.models.user import User
@@ -114,6 +115,21 @@ class FakeSession:
                     return False
             elif condition.operator is operators.is_not:
                 if actual is value:
+                    return False
+            elif condition.operator is operators.ne:
+                if actual == value:
+                    return False
+            elif condition.operator is operators.gt:
+                if actual <= value:
+                    return False
+            elif condition.operator is operators.ge:
+                if actual < value:
+                    return False
+            elif condition.operator is operators.lt:
+                if actual >= value:
+                    return False
+            elif condition.operator is operators.le:
+                if actual > value:
                     return False
             elif actual != value:
                 return False
@@ -616,3 +632,69 @@ def test_creator_circle_reward_has_safe_configurable_default(monkeypatch):
     monkeypatch.setenv("CIRCLE_FEED_REWARD_WITHDRAWAL", "-1")
     with pytest.raises(ValueError, match="between 0 and 1000000"):
         configured_creator_circle_reward()
+
+
+@pytest.mark.asyncio
+async def test_paid_cc_lots_are_spent_only_after_bonus_balance():
+    now = datetime.now(timezone.utc)
+    user = User(id=1, telegram_id=1, balance=100)
+    lot = PaidCoinLot(
+        id=1,
+        user_id=1,
+        payment_id=100,
+        total_cc=70,
+        remaining_cc=70,
+        total_stars_milli=140_000,
+        remaining_stars_milli=140_000,
+        created_at=now,
+    )
+    session = FakeSession(user, lot)
+
+    transaction = await change_balance(
+        session,
+        user,
+        -50,
+        "contact_purchase",
+        "paid CC spend",
+        idempotency_key="test-paid-first",
+    )
+
+    spends = [item for item in session.items if isinstance(item, PaidCoinSpend)]
+    assert user.balance == 50
+    assert lot.remaining_cc == 50
+    assert lot.remaining_stars_milli == 100_000
+    assert len(spends) == 1
+    assert spends[0].transaction_id == transaction.id
+    assert spends[0].paid_cc == 20
+    assert spends[0].paid_stars_milli == 40_000
+
+
+@pytest.mark.asyncio
+async def test_bonus_only_cc_spend_does_not_consume_paid_lot_or_create_paid_spend():
+    now = datetime.now(timezone.utc)
+    user = User(id=1, telegram_id=1, balance=100)
+    lot = PaidCoinLot(
+        id=1,
+        user_id=1,
+        payment_id=100,
+        total_cc=70,
+        remaining_cc=70,
+        total_stars_milli=140_000,
+        remaining_stars_milli=140_000,
+        created_at=now,
+    )
+    session = FakeSession(user, lot)
+
+    await change_balance(
+        session,
+        user,
+        -25,
+        "contact_purchase",
+        "bonus CC spend",
+        idempotency_key="test-bonus-only",
+    )
+
+    assert user.balance == 75
+    assert lot.remaining_cc == 70
+    assert lot.remaining_stars_milli == 140_000
+    assert not [item for item in session.items if isinstance(item, PaidCoinSpend)]

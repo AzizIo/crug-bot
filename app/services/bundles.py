@@ -12,6 +12,7 @@ from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.services.economy import change_balance, lock_user_balances
 from app.services.marketplace import is_public_author, profile_is_public
+from app.services.creator_revenue import record_creator_share_for_transaction
 
 
 MAX_BUNDLE_PRICE = 2_147_483_647  # CreatorProfile.collection_price is a PostgreSQL INTEGER.
@@ -317,7 +318,8 @@ async def purchase_author_bundle(
     if buyer.balance < price:
         raise ValueError("Недостаточно Circles Coin")
 
-    # Purchases remain enabled; creator payouts are disabled.
+    # The 40% creator share is earned only from CC traced to a completed
+    # Stars top-up. Promotional and historical CC stay platform-funded.
     creator_amount = 0
     commission_amount = price
     idempotency_key = f"author-bundle:{buyer.id}:{bundle.id}"
@@ -344,7 +346,7 @@ async def purchase_author_bundle(
     ]
     session.add_all(items)
     if price:
-        await change_balance(
+        transaction = await change_balance(
             session,
             buyer,
             -price,
@@ -352,5 +354,15 @@ async def purchase_author_bundle(
             f"Покупка набора #{bundle.id}: {bundle.name}",
             idempotency_key=f"{idempotency_key}:buyer",
         )
+        accrual = await record_creator_share_for_transaction(
+            session,
+            transaction_id=transaction.id,
+            buyer_user_id=buyer.id,
+            creator_user_id=author.id,
+            source_type="author_bundle",
+            source_id=purchase.id,
+        )
+        purchase.creator_amount = accrual.creator_cc_share
+        purchase.commission_amount = price - accrual.creator_cc_share
     await session.flush()
     return purchase, items, True

@@ -40,7 +40,6 @@ class PayoutConfig:
             self.provider not in {"", "none", "disabled"}
             and self.api_base_url
             and self.api_key
-            and self.webhook_secret
         )
 
 
@@ -82,9 +81,9 @@ def get_payout_config() -> PayoutConfig:
         raise PayoutConfigurationError(
             "CREATOR_PAYOUTS_ENABLED cannot be true while PAYOUT_PROVIDER is disabled"
         )
-    if enabled and not all((base_url, api_key, webhook_secret)):
+    if enabled and not all((base_url, api_key)):
         raise PayoutConfigurationError(
-            "Enabled payouts require PAYOUT_API_BASE_URL, PAYOUT_API_KEY and PAYOUT_WEBHOOK_SECRET"
+            "Enabled payouts require PAYOUT_API_BASE_URL and PAYOUT_API_KEY"
         )
     return PayoutConfig(
         enabled=enabled,
@@ -99,8 +98,8 @@ def get_payout_config() -> PayoutConfig:
 
 
 def creator_earnings_enabled() -> bool:
-    """Feature gate for author revenue accruals; disabled until the bot earns."""
+    """Accrual gate is independent of payment-provider secrets and availability."""
     try:
-        return get_payout_config().earnings_enabled
+        return _read_bool("CREATOR_EARNINGS_ENABLED", False)
     except PayoutConfigurationError:
         return False

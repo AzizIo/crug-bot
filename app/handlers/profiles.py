@@ -121,12 +121,12 @@ def profile_keyboard(
         if getattr(profile, "moderation_status", None) == "approved" and bool(getattr(profile, "has_approved_version", False)):
             rows.extend([
                 [types.InlineKeyboardButton(text="🎁 Мои наборы", callback_data="author_bundle:list")],
+                [types.InlineKeyboardButton(text="💰 Финансы автора", callback_data="creator:finance:open")],
                 [
                     types.InlineKeyboardButton(text="🎬 Мои кружки", callback_data="profile_mycircles"),
                     types.InlineKeyboardButton(text="➕ Загрузить", callback_data="publish:start"),
                 ],
             ])
-        # Payout entry points stay hidden until the provider integration is reviewed and enabled.
     rows.append([types.InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu")])
     return types.InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -168,9 +168,17 @@ async def public_profile_text(profile: CreatorProfile, user: User, own: bool = F
     if own:
         parts.append(f"📦 Покупок наборов: <b>{stats['bundle_sales']}</b>")
         parts.append(f"🔓 Открытий контакта: <b>{stats['contact_sales']}</b>")
-        parts.append(
-            "💡 За одобренный кружок начисляется разовый бонус 6 CC. Начисления за просмотры и выплаты авторам за продажи отключены. Покупки наборов и открытие контактов доступны; выручка остаётся проекту."
-        )
+        parts.append("💼 За каждый одобренный кружок начисляется разовый бонус 6 CC.")
+        from app.services.creator_revenue import creator_share_percent
+        from app.services.payouts import creator_earnings_enabled
+        if creator_earnings_enabled():
+            parts.append(
+                f"💡 Ваша доля — {creator_share_percent()}% с оплаченной части просмотров, наборов и открытий контакта. Бонусные CC не формируют выводимый доход. Подробности и вывод Stars — в разделе «Финансы автора»."
+            )
+        else:
+            parts.append(
+                "💡 Учёт доли автора подготовлен, но начисления в этом окружении пока выключены. Подробности — в разделе «Финансы автора»."
+            )
         if getattr(user, "withdrawable_balance", 0) > 0:
             parts.append(
                 f"💼 Старый баланс VC сохранён: <b>{user.withdrawable_balance} VC</b>. "
@@ -1059,8 +1067,9 @@ CREATOR_INTRO_TEXT = (
     "<b>🌟 Стать автором</b>\n\n"
     "Создай анкету, публикуй кружки и собери их в коллекцию. Цена набора — на твой выбор.\n"
     "После одобрения кружок появится в ленте.\n\n"
-    "💼 За каждый одобренный кружок начисляется разовый бонус 6 CC. Начисления за просмотры и выплаты авторам за продажи отключены.\n"
-    "Старый баланс VC сохраняется. Выплаты авторам временно отключены.\n\n"
+    "💼 За каждый одобренный кружок начисляется разовый бонус 6 CC.\n"
+    "💸 Доля автора — 40% по умолчанию от Stars-себестоимости платных просмотров, наборов и открытий контакта. Бонусные и промо-CC не создают выводимый доход.\n"
+    "Старый баланс VC сохраняется отдельно и не конвертируется в Stars. Доступность автоматического вывода зависит от платёжного партнёра.\n\n"
     "Материалы с несовершеннолетними, незаконный контент и насилие запрещены. Публикации проходят модерацию."
 )
 
