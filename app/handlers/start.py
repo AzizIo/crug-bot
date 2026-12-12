@@ -79,10 +79,13 @@ def _welcome_text(is_premium: bool = False) -> str:
     viewing = "безлимит с Premium" if is_premium else "1 CC за кружок"
     return (
         f"<b>{LOGO} {NAME.upper()}</b>\n"
-        "Кружки · авторы · коллекции.\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "🎬 <b>Кружки</b> · 👥 <b>Авторы</b> · 🎁 <b>Коллекции</b>\n\n"
+        "✨ <b>СМОТРИ И ОТКРЫВАЙ НОВОЕ</b>\n"
         f"🎬 Просмотр — {viewing}.\n"
         "💎 Premium — безлимитные просмотры.\n"
-        f"🎁 Стартовый бонус: +{start_bonus} CC.\n\n"
+        f"🎁 Стартовый бонус: <b>+{start_bonus} CC</b>.\n"
+        "━━━━━━━━━━━━━━━━━━\n"
         "Выберите раздел в меню ниже."
     )
 
