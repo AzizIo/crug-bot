@@ -97,9 +97,11 @@ def _parse_star_invoice_payload(
 
 def _premium_text() -> str:
     return (
-        "<b>💎 PREMIUM</b>\n"
-        "Безлимитные просмотры кружков.\n\n"
-        "Выберите срок подписки."
+        "<b>💎 KRUGIO PREMIUM</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "♾️ <b>Просматривайте без ограничений</b>\n"
+        "С Premium не нужно тратить CC на просмотр кружков.\n\n"
+        "✨ Выберите срок подписки:"
     )
 
 
@@ -298,10 +300,13 @@ async def _show_coins_menu(callback: types.CallbackQuery) -> None:
     promotion = await _first_coin_purchase_offer(callback.from_user.id)
     await callback.message.edit_text(
         "<b>⭐ МАГАЗИН CC</b>\n"
-        "Выбери пакет или введи своё количество. Оплата — Telegram Stars.\n"
-        "Базовый курс: 2 ⭐ = 1 CC. В пакетах побольше есть скидка.\n"
-        "1 CC = 1 просмотр. Premium — безлимит.\n\n"
-        + (f"{promotion}\n\n" if promotion else ""),
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "💳 <b>Пополните баланс</b>\n"
+        "Выберите готовый пакет или укажите своё количество. Оплата проходит через Telegram Stars.\n\n"
+        "📊 <b>Условия</b>\n"
+        "Базовый курс — <b>2 ⭐ = 1 CC</b>. В крупных пакетах действует скидка.\n"
+        "🎬 1 CC = 1 просмотр · 💎 Premium = безлимит.\n"
+        + (f"\n━━━━━━━━━━━━━━━━━━\n{promotion}\n" if promotion else ""),
         reply_markup=_coins_keyboard(prices, coin_pack_amounts),
     )
 
