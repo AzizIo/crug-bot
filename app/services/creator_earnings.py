@@ -4,7 +4,7 @@ This module deliberately does not mutate balances, create withdrawal requests,
 or initiate provider transfers. All monetary facts are read from persisted rows.
 """
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_DOWN
 from typing import Any
 
