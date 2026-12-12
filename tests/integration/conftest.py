@@ -32,7 +32,7 @@ async def pg_db():
     try:
         async with engine.connect() as connection:
             revision = await connection.scalar(text("SELECT version_num FROM alembic_version"))
-        if revision != "0028_immediate_creator_earnings":
+        if revision != "0029_sponsor_notification_rewards":
             pytest.fail(
                 "PostgreSQL integration database must be migrated to "
                 "0028_immediate_creator_earnings; current revision: "
