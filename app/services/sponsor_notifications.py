@@ -117,7 +117,7 @@ async def award_sponsor_subscription_reward(
         user,
         SPONSOR_SUBSCRIPTION_REWARD_CC,
         "sponsor_subscription",
-        f"Награда за подписку на канал спонсора",
+        "Награда за подписку на канал спонсора",
         idempotency_key=idempotency_key,
     )
     return True
@@ -148,7 +148,7 @@ async def _claim_next_campaign(now: datetime) -> int | None:
 
 async def _prepare_next_recipient(
     campaign_id: int,
-) -> tuple[int, int, int, str, str] | None:
+) -> tuple[int, int, int, str, str, bool] | None:
     """Persist an at-most-once send attempt before calling Telegram."""
     now = datetime.now(timezone.utc)
     async with AsyncSessionLocal() as session:
@@ -208,7 +208,7 @@ async def _prepare_next_recipient(
         elif delivery.sent_at is not None or delivery.delivery_failed:
             campaign.last_recipient_user_id = user_id
             await session.commit()
-            return user_id, telegram_id, sponsor.id, sponsor.title, sponsor.invite_url
+            return user_id, telegram_id, sponsor.id, sponsor.title, sponsor.invite_url, False
         elif delivery.delivery_started_at is not None:
             if delivery.delivery_started_at > now - CAMPAIGN_CLAIM_TTL:
                 campaign.claimed_at = None
@@ -218,12 +218,12 @@ async def _prepare_next_recipient(
             campaign.failed_count += 1
             campaign.last_recipient_user_id = user_id
             await session.commit()
-            return user_id, telegram_id, sponsor.id, sponsor.title, sponsor.invite_url
+            return user_id, telegram_id, sponsor.id, sponsor.title, sponsor.invite_url, False
         else:
             delivery.delivery_started_at = now
 
         campaign.claimed_at = now
-        result = (user_id, telegram_id, sponsor.id, sponsor.title, sponsor.invite_url)
+        result = (user_id, telegram_id, sponsor.id, sponsor.title, sponsor.invite_url, True)
         await session.commit()
         return result
 
@@ -364,23 +364,7 @@ async def dispatch_one_sponsor_campaign(bot: Bot) -> dict[str, int] | None:
         recipient = await _prepare_next_recipient(campaign_id)
         if recipient is None:
             break
-        user_id, telegram_id, sponsor_id, title, invite_url = recipient
-        # A stale or previously completed row may be returned only to advance
-        # the cursor. The durable delivery state prevents a second Telegram DM.
-        async with AsyncSessionLocal() as session:
-            delivery = await session.scalar(
-                select(SponsorNotificationDelivery).where(
-                    SponsorNotificationDelivery.campaign_id == campaign_id,
-                    SponsorNotificationDelivery.user_id == user_id,
-                )
-            )
-            should_send = bool(
-                delivery
-                and delivery.sent_at is None
-                and not delivery.delivery_failed
-                and delivery.delivery_started_at is not None
-                and delivery.delivery_started_at > datetime.now(timezone.utc) - CAMPAIGN_CLAIM_TTL
-            )
+        user_id, telegram_id, sponsor_id, title, invite_url, should_send = recipient
         if should_send:
             delivered = await _send_one(
                 bot,
