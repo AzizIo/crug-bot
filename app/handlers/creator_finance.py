@@ -41,6 +41,7 @@ from app.services.creator_revenue import (
 from app.services.payouts import (
     MIN_CREATOR_PAYOUT_STARS,
     PayoutConfigurationError,
+    get_minimum_creator_payout_stars,
     payouts_enabled,
 )
 from app.utils.telegram_ids import parse_telegram_id_list
@@ -71,6 +72,16 @@ _WITHDRAWAL_STATUS_LABELS = {
 
 def _format_stars(milli_stars: int) -> str:
     return f"{milli_stars / 1000:.3f}".rstrip("0").rstrip(".")
+
+
+def _minimum_payout_stars() -> int:
+    try:
+        return get_minimum_creator_payout_stars()
+    except PayoutConfigurationError:
+        # Invalid payout settings disable transfers; keep the screen readable
+        # and show the hard safety floor rather than crashing finance history.
+        logger.exception("Invalid CREATOR_PAYOUT_MIN_STARS; displaying hard minimum")
+        return MIN_CREATOR_PAYOUT_STARS
 
 
 def _format_history(page: EarningsHistoryPage) -> str:
@@ -147,7 +158,7 @@ def render_finance_screen(
         "Начисление рассчитывается только с CC, купленных за Telegram Stars. "
         "Бонусные, реферальные, промо- и старые CC не создают выводимый доход.",
         "⏳ Новое начисление становится доступным после 21-дневного периода сверки.",
-        f"💸 Минимальный вывод — <b>{MIN_CREATOR_PAYOUT_STARS} Stars</b>.",
+        f"💸 Минимальный вывод — <b>{_minimum_payout_stars()} Stars</b>.",
         "",
         "━━━━━━━━━━━━━━━━━━",
         "📊 <b>ИСТОРИЧЕСКАЯ СТАТИСТИКА CC</b>",
@@ -210,7 +221,7 @@ def _finance_keyboard(
     transfers_enabled: bool,
 ) -> InlineKeyboardMarkup | None:
     rows: list[list[InlineKeyboardButton]] = []
-    if transfers_enabled and balance.available_stars >= MIN_CREATOR_PAYOUT_STARS:
+    if transfers_enabled and balance.available_stars >= _minimum_payout_stars():
         rows.append([InlineKeyboardButton(
             text=f"💸 Вывести {balance.available_stars} Stars",
             callback_data="creator:payout:request",
