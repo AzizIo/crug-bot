@@ -498,7 +498,12 @@ def test_privacy_screen_separates_profile_visibility_from_contact_sale(monkeypat
     monkeypatch.setenv("ADMIN_IDS", "")
     from app.handlers.profiles import _privacy_content
 
-    profile = SimpleNamespace(is_hidden=True, allow_contact_purchase=True)
+    profile = SimpleNamespace(
+        is_hidden=True,
+        allow_contact_purchase=True,
+        moderation_status="approved",
+        has_approved_version=True,
+    )
     user = SimpleNamespace(is_anonymous=False, telegram_id=101)
 
     text, keyboard = _privacy_content(profile, user)
@@ -669,7 +674,7 @@ async def test_admin_visibility_action_restores_fixed_anonymous_contact_policy(m
 
 
 @pytest.mark.asyncio
-async def test_admin_circle_author_profile_is_official_even_without_creator_profile(monkeypatch):
+async def test_admin_circle_author_profile_is_reported_as_anonymous(monkeypatch):
     from app.handlers import profiles
 
     monkeypatch.setenv("ADMIN_IDS", "999")
@@ -679,10 +684,6 @@ async def test_admin_circle_author_profile_is_official_even_without_creator_prof
         is_anonymous=True,
         is_blocked=False,
     )
-
-    class Result:
-        def one(self):
-            return 0, 0, 0, 0
 
     class Session:
         async def __aenter__(self):
@@ -694,12 +695,6 @@ async def test_admin_circle_author_profile_is_official_even_without_creator_prof
         async def scalar(self, _statement):
             return admin_user
 
-        async def execute(self, _statement):
-            return Result()
-
-        async def commit(self):
-            return None
-
     monkeypatch.setattr(profiles, "AsyncSessionLocal", Session)
     callback = SimpleNamespace(
         data="profile_author:1",
@@ -710,12 +705,11 @@ async def test_admin_circle_author_profile_is_official_even_without_creator_prof
 
     await profiles.show_public_profile(callback)
 
-    callback.message.answer.assert_awaited_once()
-    shown_text = callback.message.answer.await_args.args[0]
-    assert "ОФИЦИАЛЬНЫЙ АВТОР KRUGIO" in shown_text
-    assert "Администрация KRUGIO BOT" in shown_text
-    assert "@" not in shown_text
-    callback.answer.assert_awaited_once_with()
+    callback.message.answer.assert_not_awaited()
+    callback.answer.assert_awaited_once_with(
+        "Пользователь анонимен",
+        show_alert=True,
+    )
 
 
 @pytest.mark.asyncio
@@ -771,19 +765,61 @@ async def test_contact_sale_cannot_be_enabled_without_telegram_username(monkeypa
     callback.message.edit_text.assert_not_awaited()
 
 
-def test_admin_circle_author_profile_is_official_and_does_not_reveal_personal_identity():
-    from app.handlers.profiles import admin_author_profile_text
 
-    text = admin_author_profile_text(
-        published_circles=12,
-        views=345,
-        likes=67,
-        dislikes=8,
+
+
+@pytest.mark.asyncio
+async def test_non_creator_can_enable_account_anonymity_without_creator_profile(monkeypatch):
+    from app.handlers import profiles
+
+    monkeypatch.setenv("ADMIN_IDS", "")
+    user = SimpleNamespace(
+        id=10,
+        telegram_id=3400000000,
+        username="ordinary_user",
+        is_anonymous=False,
     )
 
-    assert "ОФИЦИАЛЬНЫЙ АВТОР KRUGIO" in text
-    assert "Администрация KRUGIO BOT" in text
-    assert "Опубликовано кружков: <b>12</b>" in text
-    assert "Просмотров: <b>345</b>" in text
-    assert "узнать автора конкретного импортированного кружка" in text.lower()
-    assert "@" not in text
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return user
+
+        async def commit(self):
+            return None
+
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", Session)
+    monkeypatch.setattr(profiles, "_find_creator_profile", AsyncMock(return_value=None))
+    callback = SimpleNamespace(
+        data="privacy_anonymous_set:1",
+        from_user=SimpleNamespace(id=3400000000),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+        answer=AsyncMock(),
+    )
+
+    await profiles.set_privacy_anonymous(callback)
+
+    assert user.is_anonymous is True
+    assert "Анкета автора: <b>не создана</b>" in callback.message.edit_text.await_args.args[0]
+    callback.answer.assert_awaited_once_with("Анонимность включена")
+
+
+def test_non_creator_profile_menu_exposes_privacy_settings(monkeypatch):
+    from app.handlers.profiles import own_profile_keyboard
+
+    monkeypatch.setenv("ADMIN_IDS", "")
+    user = SimpleNamespace(telegram_id=101)
+    keyboard = own_profile_keyboard(user, None)
+    callbacks = [
+        button.callback_data
+        for row in keyboard.inline_keyboard
+        for button in row
+    ]
+
+    assert "profile_privacy" in callbacks
+    assert "creator:onboarding" in callbacks

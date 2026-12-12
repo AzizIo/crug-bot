@@ -288,8 +288,8 @@ async def test_confirmed_admin_author_reveal_charges_and_returns_username(monkey
     monkeypatch.setattr(profiles, "purchase_admin_circle_author_contact", purchase_contact)
 
     callback = SimpleNamespace(
-        data="admin_contact_confirm:55:1001",
-        from_user=SimpleNamespace(id=1001),
+        data="admin_contact_confirm:55:3400000000",
+        from_user=SimpleNamespace(id=3400000000),
         message=SimpleNamespace(answer=AsyncMock()),
         answer=AsyncMock(),
     )
@@ -542,3 +542,14 @@ async def test_admin_circle_import_is_blocked_until_global_contact_is_configured
     state.clear.assert_awaited_once()
     message.answer.assert_awaited_once()
     assert "сначала настройте" in message.answer.await_args.args[0].lower()
+
+
+
+def test_anonymous_admin_circle_keeps_profile_target_for_anonymous_result(monkeypatch):
+    from app.handlers.feed import _profile_link_author_id
+
+    monkeypatch.setenv("ADMIN_IDS", "9000")
+    circle = SimpleNamespace(id=55, author_id=20, is_anonymous=True)
+    admin_user = SimpleNamespace(id=20, telegram_id=9000)
+
+    assert _profile_link_author_id(circle, admin_user, None) == 20
