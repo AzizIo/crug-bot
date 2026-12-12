@@ -113,3 +113,115 @@ def test_creator_share_defaults_to_40_percent_and_rejects_bad_values(monkeypatch
     monkeypatch.setenv("CREATOR_SHARE_PERCENT", "101")
     with pytest.raises(ValueError, match="between 0 and 100"):
         creator_share_percent()
+
+
+class WithdrawalResult:
+    def __init__(self, rows):
+        self.rows = list(rows)
+
+    def all(self):
+        return self.rows
+
+
+class WithdrawalSession:
+    def __init__(self, user, profile, entries):
+        self.scalar_values = [user, profile, None]
+        self.entries = list(entries)
+        self.added = []
+
+    async def scalar(self, _statement):
+        return self.scalar_values.pop(0)
+
+    async def scalars(self, _statement):
+        return WithdrawalResult(self.entries)
+
+    def add(self, item):
+        from app.models.creator_revenue import CreatorStarsWithdrawal
+
+        if isinstance(item, CreatorStarsWithdrawal):
+            item.id = 700
+        self.added.append(item)
+
+    async def flush(self):
+        return None
+
+
+@pytest.mark.asyncio
+async def test_creator_stars_withdrawal_rejects_199_999_milli_stars(monkeypatch):
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    from app.services import creator_revenue
+
+    monkeypatch.setenv("CREATOR_PAYOUT_MIN_STARS", "50")  # old server value is promoted
+    monkeypatch.setattr(creator_revenue, "payouts_enabled", lambda: True)
+    user = SimpleNamespace(
+        id=2,
+        telegram_id=123,
+        username="creator_name",
+        role="user",
+        is_blocked=False,
+    )
+    profile = SimpleNamespace(
+        moderation_status="approved",
+        has_approved_version=True,
+    )
+    entry = SimpleNamespace(
+        id=11,
+        creator_user_id=2,
+        share_stars_milli=199_999,
+        reserved_stars_milli=0,
+        settled_stars_milli=0,
+        available_at=datetime.now(timezone.utc) - timedelta(days=22),
+    )
+    session = WithdrawalSession(user, profile, [entry])
+
+    with pytest.raises(ValueError, match="Минимальный вывод — 200 Stars"):
+        await creator_revenue.create_creator_stars_withdrawal(session, 123)
+
+    assert entry.reserved_stars_milli == 0
+    assert session.added == []
+
+
+@pytest.mark.asyncio
+async def test_creator_stars_withdrawal_reserves_exactly_200_stars(monkeypatch):
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    from app.models.creator_revenue import CreatorStarsWithdrawal, CreatorStarsWithdrawalItem
+    from app.services import creator_revenue
+
+    monkeypatch.setenv("CREATOR_PAYOUT_MIN_STARS", "50")
+    monkeypatch.setattr(creator_revenue, "payouts_enabled", lambda: True)
+    user = SimpleNamespace(
+        id=2,
+        telegram_id=123,
+        username="creator_name",
+        role="user",
+        is_blocked=False,
+    )
+    profile = SimpleNamespace(
+        moderation_status="approved",
+        has_approved_version=True,
+    )
+    entry = SimpleNamespace(
+        id=11,
+        creator_user_id=2,
+        share_stars_milli=200_000,
+        reserved_stars_milli=0,
+        settled_stars_milli=0,
+        available_at=datetime.now(timezone.utc) - timedelta(days=22),
+    )
+    session = WithdrawalSession(user, profile, [entry])
+
+    request = await creator_revenue.create_creator_stars_withdrawal(session, 123)
+
+    assert request.amount_stars == 200
+    assert request.id == 700
+    assert entry.reserved_stars_milli == 200_000
+    items = [item for item in session.added if isinstance(item, CreatorStarsWithdrawalItem)]
+    assert len(items) == 1
+    assert items[0].withdrawal_id == request.id
+    assert items[0].earning_entry_id == entry.id
+    assert items[0].amount_milli_stars == 200_000
+    assert sum(isinstance(item, CreatorStarsWithdrawal) for item in session.added) == 1
