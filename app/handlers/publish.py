@@ -103,7 +103,7 @@ async def receive_video(message: types.Message, state: FSMContext) -> None:
     await state.update_data(publish_file_id=message.video_note.file_id)
     await state.set_state(PublishCircle.confirming)
     await message.answer(
-        "🔎 <b>ПРЕДПРОСМОТР КРУЖКА</b>\n"
+        "🔎 <b>Предпросмотр кружка</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
         "Проверь видео ниже. Если всё верно — отправь его на модерацию.\n\n"
         f"🎁 <b>Награда после одобрения: +{CREATOR_APPROVAL_REWARD_CC} CC</b>.",
