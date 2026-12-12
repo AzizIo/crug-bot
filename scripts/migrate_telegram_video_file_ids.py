@@ -139,9 +139,12 @@ async def transfer_one(
         for message_id in sent_messages:
             try:
                 await new_bot.delete_message(chat_id=chat_id, message_id=message_id)
-            except TelegramAPIError:
-                # The file_id remains valid even if Telegram refuses message deletion.
-                pass
+            except TelegramAPIError as exc:
+                # Preserve the successful file_id but make cleanup failures visible.
+                print(
+                    f"WARNING: could not delete temporary technical message "
+                    f"{message_id}: {type(exc).__name__}: {exc}"
+                )
 
     return new_file_id
 
