@@ -183,8 +183,15 @@ def render_finance_screen(
         "📊 <b>ИСТОРИЧЕСКАЯ СТАТИСТИКА CC</b>",
         f"🎬 Одобренных кружков: {report.approved_circles}.",
         f"🎁 Бонусы за одобрение: {report.approval_bonus_cc} CC.",
-        f"🎁 Продажи наборов: {report.bundle_sales.count}; оборот {report.bundle_sales.gross_cc} CC.",
-        f"🔓 Открытия контактов: {report.contact_openings.count}; оборот {report.contact_openings.gross_cc} CC.",
+        f"🎁 Наборы: {report.bundle_sales.count}; оборот {report.bundle_sales.gross_cc} CC.",
+        "   Доля автора по сохранённым полям: "
+        f"{report.bundle_sales.creator_share_cc} CC; комиссия платформы: "
+        f"{report.bundle_sales.platform_commission_cc} CC.",
+        f"🔓 Контакты: {report.contact_openings.count}; оборот {report.contact_openings.gross_cc} CC.",
+        "   Доля автора по сохранённым полям: "
+        f"{report.contact_openings.creator_share_cc} CC; комиссия платформы: "
+        f"{report.contact_openings.platform_commission_cc} CC.",
+        "Оборот CC — сумма покупок, а не заработок автора; доля и комиссия показаны отдельно.",
         f"💰 Обычный баланс: {report.regular_balance_cc} CC.",
         f"📦 Старый баланс: {report.legacy_vc_balance} VC (не конвертируется в Stars).",
         "",
