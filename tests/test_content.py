@@ -1331,7 +1331,7 @@ async def test_free_view_grant_does_not_charge_user_with_zero_balance(monkeypatc
         async def commit(self):
             self.committed = True
 
-        async def add(self, *_args, **_kwargs):
+        def add(self, *_args, **_kwargs):
             raise AssertionError("free-view redemption must not create a paid transaction")
 
     session = Session()
