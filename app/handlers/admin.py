@@ -2371,15 +2371,22 @@ async def receive_sponsor_channel(message: Message, state: FSMContext) -> None:
         if any(sponsor.chat_id == str(chat.id) for sponsor in sponsors):
             await message.answer("Этот канал уже добавлен.")
             return
-        session.add(SponsorChannel(
+        sponsor = SponsorChannel(
             chat_id=str(chat.id),
             invite_url=invite_url,
             title=f"Спонсор {len(sponsors) + 1}",
-        ))
+        )
+        session.add(sponsor)
+        await session.flush()
+        from app.services.sponsor_notifications import queue_sponsor_notification
+        await queue_sponsor_notification(session, sponsor.id)
         await session.commit()
     invalidate_sponsor_cache()
     await state.clear()
-    await message.answer("Канал добавлен в обязательную подписку.", reply_markup=_admin_keyboard())
+    await message.answer(
+        "Канал добавлен в обязательную подписку. Рассылка приглашений с наградой +1 CC поставлена в очередь.",
+        reply_markup=_admin_keyboard(),
+    )
 
 
 @router.message(AdminSponsor.waiting_for_channel)
