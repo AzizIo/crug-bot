@@ -102,7 +102,7 @@ def _format_history(page: EarningsHistoryPage) -> str:
             label = _WITHDRAWAL_STATUS_LABELS.get(
                 entry.status, entry.status.replace("_", " ")
             )
-            details = f"{entry.amount} VC · {escape(label)}"
+            details = f"{entry.amount} VC · статус: {escape(label)}"
         else:
             details = f"{entry.amount} {escape(entry.currency)} · {escape(entry.status)}"
         lines.append(f"• {date_text} — {details}")

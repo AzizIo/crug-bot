@@ -238,8 +238,9 @@ class _SessionContext:
 
 
 @pytest.mark.asyncio
-async def test_disabled_finance_screen_is_read_only_and_exposes_no_payout_action(monkeypatch):
+async def test_finance_screen_shows_stars_balance_and_hides_transfer_below_minimum(monkeypatch):
     from app.handlers import creator_finance
+    from app.services.creator_revenue import CreatorStarsBalance
 
     creator = SimpleNamespace(id=77, telegram_id=123, balance=0, withdrawable_balance=0)
     session = _ReadOnlySession(scalar_values=[creator])
@@ -255,9 +256,18 @@ async def test_disabled_finance_screen_is_read_only_and_exposes_no_payout_action
         payouts_enabled=False,
     )
     history = EarningsHistoryPage(items=(), offset=0, limit=10, has_next=False)
+    balance = CreatorStarsBalance(
+        available_milli_stars=49_999,
+        pending_milli_stars=1_500,
+        reserved_milli_stars=0,
+        settled_milli_stars=2_000,
+    )
     monkeypatch.setattr(creator_finance, "AsyncSessionLocal", lambda: _SessionContext(session))
     monkeypatch.setattr(creator_finance, "get_creator_earnings", AsyncMock(return_value=report))
     monkeypatch.setattr(creator_finance, "get_creator_earnings_history", AsyncMock(return_value=history))
+    monkeypatch.setattr(creator_finance, "get_creator_stars_balance", AsyncMock(return_value=balance))
+    monkeypatch.setattr(creator_finance, "get_creator_stars_withdrawal_history", AsyncMock(return_value=()))
+    monkeypatch.setattr(creator_finance, "payouts_enabled", lambda: False)
 
     message = SimpleNamespace(
         from_user=SimpleNamespace(id=123),
@@ -268,12 +278,13 @@ async def test_disabled_finance_screen_is_read_only_and_exposes_no_payout_action
 
     message.answer.assert_awaited_once()
     shown_text = message.answer.await_args.args[0]
-    assert "Выплаты авторам сейчас отключены" in shown_text
-    assert "Доступно к выводу через этот экран: нет" in shown_text
-    assert "Оборот проекта не является заработком автора" in shown_text
-    assert not hasattr(creator_finance, "create_withdrawal_request")
-    assert not hasattr(creator_finance, "credit_withdrawable_balance")
-    assert not hasattr(creator_finance, "get_payout_provider")
+    assert "Финансы автора" in shown_text
+    assert "40%" in shown_text and "60%" in shown_text
+    assert "49.999 Stars" in shown_text
+    assert "На удержании: 1.5 Stars" in shown_text
+    assert "Минимальный вывод — <b>50 Stars</b>" in shown_text
+    assert "автоматический вывод пока неактивен" in shown_text
+    assert message.answer.await_args.kwargs["reply_markup"] is None
 
 
 def test_transaction_table_rejects_reuse_of_the_same_idempotency_key():

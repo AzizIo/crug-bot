@@ -116,6 +116,9 @@ class FakeSession:
             elif condition.operator is operators.is_not:
                 if actual is value:
                     return False
+            elif condition.operator is operators.ne:
+                if actual == value:
+                    return False
             elif condition.operator is operators.gt:
                 if actual <= value:
                     return False

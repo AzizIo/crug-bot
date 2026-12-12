@@ -8,7 +8,7 @@ from app.services.marketplace import is_public_author
 
 
 @pytest.mark.asyncio
-async def test_own_profile_explains_approval_bonus_and_disabled_payouts(monkeypatch):
+async def test_own_profile_explains_paid_40_percent_creator_share(monkeypatch):
     from app.handlers import profiles
 
     class Session:
@@ -21,6 +21,8 @@ async def test_own_profile_explains_approval_bonus_and_disabled_payouts(monkeypa
         async def scalar(self, _statement):
             return 0
 
+    monkeypatch.setenv("CREATOR_EARNINGS_ENABLED", "true")
+    monkeypatch.setenv("CREATOR_SHARE_PERCENT", "40")
     monkeypatch.setattr(profiles, "AsyncSessionLocal", Session)
     profile = SimpleNamespace(nickname="Автор", description="", moderation_status="draft")
     user = SimpleNamespace(id=1, withdrawable_balance=0)
@@ -28,18 +30,19 @@ async def test_own_profile_explains_approval_bonus_and_disabled_payouts(monkeypa
     text = await profiles.public_profile_text(profile, user, own=True)
 
     assert "разовый бонус 6 cc" in text.lower()
-    assert "начисления за просмотры" in text.lower()
-    assert "выплаты авторам за продажи отключены" in text.lower()
-    assert "выручка остаётся проекту" in text.lower()
+    assert "ваша доля — 40%" in text.lower()
+    assert "с оплаченной части просмотров" in text.lower()
+    assert "бонусные cc не формируют выводимый доход" in text.lower()
+    assert "финансы автора" in text.lower()
 
 
-def test_creator_onboarding_explains_approval_bonus_and_disabled_payouts():
+def test_creator_onboarding_explains_approval_bonus_and_paid_revenue_share():
     from app.handlers.profiles import CREATOR_INTRO_TEXT
 
     assert "разовый бонус 6 cc" in CREATOR_INTRO_TEXT.lower()
-    assert "начисления за просмотры и выплаты авторам за продажи отключены" in (
-        CREATOR_INTRO_TEXT.lower()
-    )
+    assert "40% по умолчанию" in CREATOR_INTRO_TEXT.lower()
+    assert "бонусные и промо-cc не создают выводимый доход" in CREATOR_INTRO_TEXT.lower()
+    assert "старый баланс vc сохраняется отдельно" in CREATOR_INTRO_TEXT.lower()
 
 
 def test_old_withdrawable_balance_does_not_expose_a_payout_button():
