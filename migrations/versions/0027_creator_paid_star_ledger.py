@@ -1,14 +1,14 @@
 """Track paid CC sources, creator 40/60 earnings and provider-backed Stars payouts.
 
-Revision ID: 0022_creator_paid_star_ledger
-Revises: 0021_creator_withdrawals
+Revision ID: 0027_creator_paid_star_ledger
+Revises: 0026_admin_circle_reveals
 """
 from alembic import op
 import sqlalchemy as sa
 
 
-revision = "0022_creator_paid_star_ledger"
-down_revision = "0021_creator_withdrawals"
+revision = "0027_creator_paid_star_ledger"
+down_revision = "0026_admin_circle_reveals"
 branch_labels = None
 depends_on = None
 
