@@ -282,6 +282,8 @@ async def test_finance_screen_shows_stars_balance_and_hides_transfer_below_minim
     shown_text = message.answer.await_args.args[0]
     assert "Финансы автора" in shown_text
     assert "40%" in shown_text and "60%" in shown_text
+    assert "становится доступным сразу" in shown_text
+    assert "21-дневного периода" not in shown_text
     assert "49.999 Stars" in shown_text
     assert "На удержании: 1.5 Stars" in shown_text
     assert "Минимальный вывод — <b>200 Stars</b>" in shown_text
