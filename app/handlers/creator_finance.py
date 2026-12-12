@@ -109,6 +109,25 @@ def _format_history(page: EarningsHistoryPage) -> str:
                 f"оборот {entry.amount} CC; доля автора "
                 f"{entry.creator_amount} CC; комиссия {entry.commission_amount} CC"
             )
+        elif entry.kind == "creator_earning":
+            total = _format_stars(entry.amount)
+            reserved = _format_stars(entry.creator_amount)
+            settled = _format_stars(entry.commission_amount)
+            remaining_milli = max(
+                0,
+                entry.amount - entry.creator_amount - entry.commission_amount,
+            )
+            remaining = _format_stars(remaining_milli)
+            if entry.status == "pending":
+                details = f"доля автора {total} Stars · на удержании: {remaining} Stars"
+            else:
+                details = f"доля автора {total} Stars · доступно: {remaining} Stars"
+            if entry.creator_amount:
+                details += f" · зарезервировано: {reserved} Stars"
+            if entry.commission_amount:
+                details += f" · выплачено: {settled} Stars"
+            if description:
+                details += f" — {description}"
         elif entry.kind == "withdrawal":
             label = _WITHDRAWAL_STATUS_LABELS.get(
                 entry.status, entry.status.replace("_", " ")
