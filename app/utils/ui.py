@@ -45,11 +45,9 @@ def main_menu(is_premium: bool = False) -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text=FEED_BUTTON_TEXT, style=ButtonStyle.PRIMARY)],
+            [KeyboardButton(text="🌟 Анкета автора", style=ButtonStyle.PRIMARY)],
             [KeyboardButton(text="👥 Смотреть анкеты", style=ButtonStyle.PRIMARY)],
-            [
-                KeyboardButton(text="👤 Мой профиль", style=ButtonStyle.PRIMARY),
-                KeyboardButton(text="📹 Загрузить кружок", style=ButtonStyle.SUCCESS),
-            ],
+            [KeyboardButton(text="👤 Мой профиль", style=ButtonStyle.PRIMARY)],
             [
                 KeyboardButton(text=BALANCE_BUTTON_TEXT, style=ButtonStyle.SUCCESS),
                 KeyboardButton(text="🎁 Бонусы", style=ButtonStyle.SUCCESS),
