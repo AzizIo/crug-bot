@@ -7,7 +7,12 @@ from .complaint import Complaint
 from .rating import Rating
 from .viewrecord import ViewRecord
 from .payment import Payment
-from .sponsor import SponsorChannel
+from .sponsor import (
+    SponsorChannel,
+    SponsorNotificationCampaign,
+    SponsorNotificationDelivery,
+    SponsorSubscriptionReward,
+)
 from .videocircle_purchase import VideoCirclePurchase
 from .admin_action_log import AdminActionLog
 from .admin_circle_author_purchase import AdminCircleAuthorPurchase
@@ -47,7 +52,7 @@ from .content_engagement import (
 
 __all__ = [
     "Base", "User", "VideoCircle", "Transaction", "PremiumSubscription",
-    "Complaint", "Rating", "ViewRecord", "Payment", "SponsorChannel",
+    "Complaint", "Rating", "ViewRecord", "Payment", "SponsorChannel", "SponsorNotificationCampaign", "SponsorNotificationDelivery", "SponsorSubscriptionReward",
     "VideoCirclePurchase", "AdminActionLog", "AdminCircleAuthorPurchase", "CreatorProfile",
     "CreatorCollectionPurchase", "CreatorCollectionPurchaseItem", "CreatorContactPurchase",
     "ContentCategory", "AuthorBundle", "AuthorBundleItem", "AuthorBundlePurchase",
