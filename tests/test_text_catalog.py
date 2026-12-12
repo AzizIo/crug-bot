@@ -218,5 +218,5 @@ def test_catalog_emoji_aliases_are_rendered_as_telegram_custom_emoji():
     from app.utils.premium_emoji import EMOJI_IDS, premiumize_text
 
     rendered = premiumize_text("📦 Коллекция · 💸 Выплата · ⚠️ Важно")
-    ids = re.findall(r'<tg-emoji emoji-id="(\\d+)">', rendered)
+    ids = re.findall(r'<tg-emoji emoji-id="(\d+)">', rendered)
     assert ids == [EMOJI_IDS["📁"], EMOJI_IDS["💰"], EMOJI_IDS["⚠️"]]
