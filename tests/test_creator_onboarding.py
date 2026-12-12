@@ -23,8 +23,8 @@ class IntroSession:
 
 @pytest.mark.asyncio
 async def test_creator_intro_does_not_create_an_empty_profile(monkeypatch):
-    user = SimpleNamespace(id=1)
-    session = IntroSession([user, user, None])
+    user = SimpleNamespace(id=1, balance=12, premium_until=None)
+    session = IntroSession([user, user, None, 0, 0, 0, 0])
     monkeypatch.setattr(profiles, "AsyncSessionLocal", lambda: session)
     create_profile = AsyncMock()
     monkeypatch.setattr(profiles, "get_or_create_profile", create_profile)
@@ -33,7 +33,8 @@ async def test_creator_intro_does_not_create_an_empty_profile(monkeypatch):
     await profiles._send_creator_intro(message, telegram_id=123)
 
     message.answer.assert_awaited_once()
-    assert message.answer.await_args.args[0] == profiles.CREATOR_INTRO_TEXT
+    assert profiles.CREATOR_INTRO_TEXT in message.answer.await_args.args[0]
+    assert "📊 Твоя статистика" in message.answer.await_args.args[0]
     create_profile.assert_not_awaited()
 
 
