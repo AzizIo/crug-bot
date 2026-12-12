@@ -203,16 +203,24 @@ async def public_profile_text(profile: CreatorProfile, user: User, own: bool = F
     parts = [
         "<b>👤 ПРОФИЛЬ АВТОРА</b>",
         "━━━━━━━━━━━━━━━━━━",
-        f"<b>{escape(profile.nickname)}</b>",
+        f"✨ <b>{escape(profile.nickname)}</b>",
     ]
     if profile.description:
         parts.append(escape(profile.description[:300]))
-    parts.append(f"🎬 Опубликовано: <b>{count or 0}</b>")
-    parts.append(f"🎁 Доступных наборов: <b>{bundle_count or 0}</b>")
+    parts.extend([
+        "━━━━━━━━━━━━━━━━━━",
+        "📊 <b>СТАТИСТИКА</b>",
+        f"🎬 Опубликовано: <b>{count or 0}</b>",
+        f"🎁 Доступных наборов: <b>{bundle_count or 0}</b>",
+    ])
     if own:
-        parts.append(f"📦 Покупок наборов: <b>{stats['bundle_sales']}</b>")
-        parts.append(f"🔓 Открытий контакта: <b>{stats['contact_sales']}</b>")
-        parts.append("💼 За каждый одобренный кружок начисляется разовый бонус 6 CC.")
+        parts.extend([
+            "━━━━━━━━━━━━━━━━━━",
+            "💼 <b>АКТИВНОСТЬ АВТОРА</b>",
+            f"📦 Покупок наборов: <b>{stats['bundle_sales']}</b>",
+            f"🔓 Открытий контакта: <b>{stats['contact_sales']}</b>",
+            "🎁 За каждый одобренный кружок начисляется разовый бонус 6 CC.",
+        ])
         from app.services.creator_revenue import creator_share_percent
         from app.services.payouts import creator_earnings_enabled
         if creator_earnings_enabled():
