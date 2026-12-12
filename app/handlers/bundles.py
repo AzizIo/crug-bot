@@ -420,12 +420,15 @@ async def show_public_bundles(callback: types.CallbackQuery) -> None:
         callback_data="menu",
     )]]
     text = (
-        f"🎁 <b>{name}</b>\n"
-        f"Автор: <b>{escape(profile.nickname)}</b>\n"
-        f"Одобренных кружков: <b>{count}</b>\n"
-        f"Цена за всю коллекцию: <b>{_price_text(price)}</b>\n\n"
-        "В покупку войдут все одобренные кружки, доступные на момент оплаты. "
-        "Новые публикации после покупки в сохранённый состав не входят."
+        f"<b>🎁 {name.upper()}</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        f"👤 <b>Автор:</b> {escape(profile.nickname)}\n"
+        f"🎬 <b>Одобренных кружков:</b> {count}\n"
+        f"💰 <b>Цена:</b> {_price_text(price)} за всю коллекцию\n\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "📦 <b>Что входит в покупку</b>\n"
+        "Все одобренные кружки автора на момент оплаты. "
+        "Новые публикации после покупки в сохранённый состав не добавляются."
     )
     await callback.message.answer(
         text,
@@ -498,11 +501,12 @@ async def confirm_bundle_purchase(callback: types.CallbackQuery) -> None:
         callback_data=f"author_bundle:public:{author_id}",
     )]]
     await callback.message.answer(
-        f"<b>Покупка полной коллекции</b>\n"
-        f"Одобренных кружков: <b>{count}</b>\n"
-        f"Цена: <b>{_price_text(price)}</b>\n"
-        f"Ваш баланс: <b>{balance} CC</b>\n\n"
-        "Состав будет зафиксирован в покупке на момент оплаты.",
+        "<b>🛒 ПОДТВЕРЖДЕНИЕ ПОКУПКИ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        f"🎬 Кружков в коллекции: <b>{count}</b>\n"
+        f"💰 К оплате: <b>{_price_text(price)}</b>\n"
+        f"👛 Ваш баланс: <b>{balance} CC</b>\n\n"
+        "📦 Состав коллекции будет зафиксирован на момент оплаты.",
         reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows),
     )
     await callback.answer()
@@ -538,14 +542,16 @@ async def buy_bundle(callback: types.CallbackQuery) -> None:
             return
         balance = buyer.balance
     text = (
-        "✅ Полная коллекция куплена.\n"
+        "<b>🎉 КОЛЛЕКЦИЯ КУПЛЕНА!</b>\n"
         if created
-        else "Эта коллекция уже была куплена — повторного списания нет.\n"
+        else "<b>✅ КОЛЛЕКЦИЯ УЖЕ ЕСТЬ У ВАС</b>\n"
     )
     text += (
-        f"Кружков сохранено: <b>{len(items)}</b>\n"
-        f"Списано: <b>{purchase.amount} CC</b>\n"
-        f"Баланс: <b>{balance} CC</b>"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        f"📦 Сохранено кружков: <b>{len(items)}</b>\n"
+        f"💰 Списано: <b>{purchase.amount} CC</b>\n"
+        f"👛 Остаток баланса: <b>{balance} CC</b>\n\n"
+        "Откройте сохранённый состав кнопкой ниже."
     )
     await callback.message.answer(
         text,
