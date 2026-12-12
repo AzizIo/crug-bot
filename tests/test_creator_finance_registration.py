@@ -147,3 +147,20 @@ def test_finance_screen_shows_actual_stored_cc_distribution():
     assert "комиссия платформы: 60 CC" in screen
     assert "Оборот CC — сумма покупок, а не заработок автора" in screen
 
+
+def test_creator_payout_documentation_matches_current_safe_policy():
+    detailed = (ROOT / "docs" / "creator-revenue-stars.md").read_text(encoding="utf-8")
+    summary = (ROOT / "docs" / "creator-payouts.md").read_text(encoding="utf-8")
+    env_example = (ROOT / ".env.example").read_text(encoding="utf-8")
+
+    assert "Minimum withdrawal: **200 Stars**" in detailed
+    assert "withdrawals from **200 to 50,000 Stars**" in summary
+    assert "no 21-day maturity hold" in detailed
+    assert "CREATOR_PAYOUTS_ENABLED=false" in detailed
+    assert "CREATOR_PAYOUTS_ENABLED=false" in env_example
+    assert "CREATOR_PAYOUT_MIN_STARS=200" in env_example
+    assert "minimum: 50 Stars" not in detailed.lower()
+    assert "CREATOR_PAYOUTS_ENABLED=true" not in detailed
+    assert "CREATOR_EARNINGS_HOLD_DAYS=21" not in detailed
+    assert "checked-in example enables the feature flags" not in summary
+
