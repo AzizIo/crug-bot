@@ -229,17 +229,11 @@ async def _show_admin_circle_author(callback: CallbackQuery, *, answer_callback:
             callback_data="admin:circle_author:edit",
             style=ButtonStyle.PRIMARY,
         )],
+        [InlineKeyboardButton(
+            text="↩️ К контенту",
+            callback_data="admin:group:content",
+        )],
     ]
-    if username:
-        rows.append([InlineKeyboardButton(
-            text="🗑 Удалить username",
-            callback_data="admin:circle_author:clear",
-            style=ButtonStyle.DANGER,
-        )])
-    rows.append([InlineKeyboardButton(
-        text="↩️ К контенту",
-        callback_data="admin:group:content",
-    )])
     await callback.message.edit_text(
         "<b>👤 Автор админских кружков</b>\n\n"
         f"{current}\n\n"
@@ -249,7 +243,8 @@ async def _show_admin_circle_author(callback: CallbackQuery, *, answer_callback:
         "не затрагиваются.\n\n"
         "Цена раскрытия — 30 CC за каждый кружок. Открыл автора одного кружка — "
         "для другого админского кружка потребуется отдельная оплата. Повторное "
-        "открытие того же кружка повторно не списывает CC.",
+        "открытие того же кружка повторно не списывает CC. Username обязателен: "
+        "удалить его нельзя, чтобы контакт оставался доступен.",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
     )
     if answer_callback:
@@ -823,19 +818,38 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         await callback.answer()
         return
     if data == "admin:circle_author:clear":
-        async with AsyncSessionLocal() as session:
-            await set_admin_circle_author_username(
-                session, None, callback.from_user.id
-            )
-            await session.commit()
+        await callback.answer(
+            "Удаление отключено: контакт автора админских кружков должен оставаться доступен.",
+            show_alert=True,
+        )
         await _show_admin_circle_author(callback, answer_callback=False)
-        await callback.answer("Username удалён")
         return
     if data == "admin:add_circles":
+        async with AsyncSessionLocal() as session:
+            admin_author_username = await get_admin_circle_author_username(session)
+        if not admin_author_username:
+            await callback.message.edit_text(
+                "<b>Сначала настройте автора админских кружков</b>\n\n"
+                "Без действующего Telegram username платное раскрытие контакта невозможно, "
+                "поэтому импорт новых админских кружков временно заблокирован.",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(
+                        text="👤 Настроить автора",
+                        callback_data="admin:circle_author",
+                    )],
+                    [InlineKeyboardButton(
+                        text="↩️ Отмена",
+                        callback_data="admin:group:content",
+                    )],
+                ]),
+            )
+            await callback.answer("Сначала укажите обязательный контакт автора.", show_alert=True)
+            return
         await callback.message.edit_text(
             "<b>Доверенный импорт кружков</b>\n\n"
             "Импортированные видео будут сразу опубликованы без обычной модерации. "
-            "Используйте это только для проверенного контента.",
+            "Контакт автора будет доступен для платного раскрытия. "
+            "Используйте импорт только для проверенного контента.",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(
                     text="✅ Продолжить импорт",
@@ -848,11 +862,21 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         await callback.answer()
         return
     if data == "admin:add_circles:confirm":
+        async with AsyncSessionLocal() as session:
+            admin_author_username = await get_admin_circle_author_username(session)
+        if not admin_author_username:
+            await state.clear()
+            await callback.answer(
+                "Импорт заблокирован: сначала настройте постоянный контакт автора админских кружков.",
+                show_alert=True,
+            )
+            await _show_admin_circle_author(callback, answer_callback=False)
+            return
         await state.set_state(AdminBulkAddCircles.waiting_for_video)
         await callback.message.edit_text(
             "<b>Доверенный импорт</b>\n"
             "Отправляйте проверенные видеокружки по одному — они сразу появятся в ленте "
-            "без обычной модерации.\n"
+            "без обычной модерации. Контакт автора останется доступен для платного раскрытия.\n"
             "Когда закончите, нажмите кнопку ниже.",
             reply_markup=_admin_bulk_add_keyboard(),
         )
@@ -2364,6 +2388,24 @@ async def add_admin_circle(message: Message, state: FSMContext) -> None:
         await message.answer("⛔ Доступ запрещён.")
         return
     async with AsyncSessionLocal() as session:
+        admin_author_username = await get_admin_circle_author_username(session)
+        if not admin_author_username:
+            await session.rollback()
+            await state.clear()
+            await message.answer(
+                "⛔ Импорт остановлен: сначала настройте постоянный контакт автора админских кружков.",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(
+                        text="👤 Настроить автора",
+                        callback_data="admin:circle_author",
+                    )],
+                    [InlineKeyboardButton(
+                        text="⌂ Панель администратора",
+                        callback_data="admin:main",
+                    )],
+                ]),
+            )
+            return
         user = await get_or_create_user(session, message.from_user)
         circle = VideoCircle(
             author_id=user.id,

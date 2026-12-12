@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 from datetime import datetime, timezone
 from html import escape
 
@@ -99,18 +100,32 @@ def profile_keyboard(
     profile: CreatorProfile,
     own: bool = False,
     *,
+    is_admin: bool = False,
     has_withdrawable_balance: bool = False,
 ) -> types.InlineKeyboardMarkup:
     rows = []
-    if own:
-        rows.extend([
-            [types.InlineKeyboardButton(text="⚙️ Настроить профиль", callback_data="profile_manage")],
-            [types.InlineKeyboardButton(text="🎁 Мои наборы", callback_data="author_bundle:list")],
-            [
-                types.InlineKeyboardButton(text="🎬 Мои кружки", callback_data="profile_mycircles"),
-                types.InlineKeyboardButton(text="➕ Загрузить", callback_data="publish:start"),
-            ],
+    if own and is_admin:
+        rows.append([
+            types.InlineKeyboardButton(
+                text="🛡 Админ-панель",
+                callback_data="admin:main",
+            )
         ])
+    elif own:
+        rows.append([
+            types.InlineKeyboardButton(
+                text="⚙️ Настроить профиль",
+                callback_data="profile_manage",
+            )
+        ])
+        if getattr(profile, "moderation_status", None) == "approved" and bool(getattr(profile, "has_approved_version", False)):
+            rows.extend([
+                [types.InlineKeyboardButton(text="🎁 Мои наборы", callback_data="author_bundle:list")],
+                [
+                    types.InlineKeyboardButton(text="🎬 Мои кружки", callback_data="profile_mycircles"),
+                    types.InlineKeyboardButton(text="➕ Загрузить", callback_data="publish:start"),
+                ],
+            ])
         # Payout entry points stay hidden until the provider integration is reviewed and enabled.
     rows.append([types.InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu")])
     return types.InlineKeyboardMarkup(inline_keyboard=rows)
@@ -170,6 +185,12 @@ async def public_profile_text(profile: CreatorProfile, user: User, own: bool = F
 
 @router.callback_query(F.data == "profile_manage")
 async def open_profile_manage(callback: types.CallbackQuery):
+    if _is_admin_user(callback.from_user.id):
+        await callback.answer(
+            "Анкета администратора всегда анонимна. Используйте админ-панель.",
+            show_alert=True,
+        )
+        return
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         profile = await _find_creator_profile(session, user) if user else None
@@ -184,6 +205,12 @@ async def open_profile_manage(callback: types.CallbackQuery):
 
 @router.callback_query(F.data == "profile_manage:back")
 async def close_profile_manage(callback: types.CallbackQuery):
+    if _is_admin_user(callback.from_user.id):
+        await callback.answer(
+            "Анкета администратора всегда анонимна. Используйте админ-панель.",
+            show_alert=True,
+        )
+        return
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         if not user:
@@ -197,6 +224,7 @@ async def close_profile_manage(callback: types.CallbackQuery):
     await callback.message.edit_reply_markup(reply_markup=profile_keyboard(
         profile,
         own=True,
+        is_admin=_is_admin_user(user.telegram_id),
         has_withdrawable_balance=getattr(user, "withdrawable_balance", 0) > 0,
     ))
     await callback.answer()
@@ -223,6 +251,7 @@ async def show_own_profile(callback: types.CallbackQuery):
         reply_markup=profile_keyboard(
             profile,
             own=True,
+            is_admin=_is_admin_user(user.telegram_id),
             has_withdrawable_balance=getattr(user, "withdrawable_balance", 0) > 0,
         ),
     )
@@ -249,6 +278,7 @@ async def show_own_profile_message(message: types.Message):
         reply_markup=profile_keyboard(
             profile,
             own=True,
+            is_admin=_is_admin_user(user.telegram_id),
             has_withdrawable_balance=getattr(user, "withdrawable_balance", 0) > 0,
         ),
     )
@@ -270,19 +300,22 @@ async def show_public_profile(callback: types.CallbackQuery):
         if not user:
             await callback.answer("Автор не найден", show_alert=True)
             return
+        if (
+            getattr(user, "is_anonymous", False)
+            or _is_admin_user(getattr(user, "telegram_id", 0))
+        ):
+            await callback.answer("Пользователь анонимен", show_alert=True)
+            return
         profile = await session.scalar(
             select(CreatorProfile).where(CreatorProfile.user_id == user.id)
         )
         if not profile:
             await callback.answer("Профиль ещё не одобрен", show_alert=True)
             return
-        if (
-            getattr(user, "is_anonymous", False)
-            or _is_admin_user(user.telegram_id)
-            or not profile_is_public(profile)
-            or profile.is_hidden
-            or user.is_blocked
-        ):
+        if profile.is_hidden:
+            await callback.answer("Пользователь анонимен", show_alert=True)
+            return
+        if not profile_is_public(profile) or user.is_blocked:
             await callback.answer("Профиль ещё не одобрен", show_alert=True)
             return
         bundle_count = await session.scalar(
@@ -309,6 +342,12 @@ async def show_public_profile(callback: types.CallbackQuery):
 
 @router.callback_query(F.data.startswith("profile_edit:"))
 async def begin_profile_edit(callback: types.CallbackQuery, state: FSMContext):
+    if _is_admin_user(callback.from_user.id):
+        await callback.answer(
+            "Публичная анкета администратора недоступна.",
+            show_alert=True,
+        )
+        return
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         profile = await _find_creator_profile(session, user) if user else None
@@ -437,24 +476,46 @@ async def privacy(callback: types.CallbackQuery):
 
 
 def _privacy_content(profile: CreatorProfile, user: User) -> tuple[str, types.InlineKeyboardMarkup]:
-    is_anonymous = bool(getattr(user, "is_anonymous", False))
-    contact_enabled = bool(profile.allow_contact_purchase)
+    is_admin = _is_admin_user(getattr(user, "telegram_id", 0))
+    is_anonymous = is_admin or bool(getattr(user, "is_anonymous", False))
+    is_hidden = is_admin or bool(getattr(profile, "is_hidden", False))
+    contact_enabled = is_admin or bool(profile.allow_contact_purchase)
+    username = (getattr(user, "username", None) or "").strip().lstrip("@")
+    username_available = bool(re.fullmatch(r"[A-Za-z0-9_]{5,32}", username))
+    contact_status = (
+        "<b>включена</b>"
+        if contact_enabled and (is_admin or username_available)
+        else (
+            "<b>включена, но нет действующего @username</b>"
+            if contact_enabled
+            else "<b>выключена</b>"
+        )
+    )
     text = (
         "<b>Настройки приватности</b>\n\n"
         "Анонимность в ленте: "
         + ("<b>включена</b>" if is_anonymous else "<b>выключена</b>")
-        + "\nTelegram-имя и @username не показываются другим пользователям, "
-        "если анонимность включена.\n\n"
-        "Платное открытие username: "
-        + ("<b>включено</b>" if contact_enabled else "<b>выключено</b>")
+        + "\nTelegram-имя и @username скрыты в ленте, если анонимность включена.\n\n"
+        "Анкета автора: "
+        + ("<b>скрыта (для других вы анонимны)</b>" if is_hidden else "<b>видна</b>")
+        + "\nПродажа контакта: "
+        + contact_status
+        + "\n\nСкрытая анкета не показывается в каталоге. Продажа контакта настраивается отдельно."
+
     )
-    rows = [[types.InlineKeyboardButton(
-        text="🙈 Выключить анонимность" if is_anonymous else "🕶 Включить анонимность",
+    rows = [] if is_admin else [[types.InlineKeyboardButton(
+        text="👁️ Включить анкету" if is_hidden else "🙈 Отключить анкету",
+        callback_data=f"privacy_profile_set:{0 if is_hidden else 1}",
+    )], [types.InlineKeyboardButton(
+        text="🙈 Выключить анонимность аккаунта" if is_anonymous else "🕶 Включить анонимность аккаунта",
         callback_data=f"privacy_anonymous_set:{0 if is_anonymous else 1}",
     )], [types.InlineKeyboardButton(
-        text="Отключить" if contact_enabled else "Включить",
+        text="Отключить продажу контакта" if contact_enabled else "💰 Включить продажу контакта",
         callback_data=f"privacy_contact_set:{0 if contact_enabled else 1}",
-    )], [types.InlineKeyboardButton(text="◀️ Назад", callback_data="profile")]]
+    )]]
+    if is_admin:
+        text += "\n\nАнкета администратора всегда анонимна. Контакт админских кружков всегда доступен для платного раскрытия."
+    rows.append([types.InlineKeyboardButton(text="◀️ Назад", callback_data="profile")])
     return text, types.InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -478,18 +539,28 @@ async def _save_privacy_settings(
         if not _profile_setup_complete(profile):
             await callback.answer("Сначала завершите создание анкеты", show_alert=True)
             return
+        if _is_admin_user(user.telegram_id):
+            user.is_anonymous = True
+            profile.is_hidden = True
+            profile.allow_contact_purchase = True
+            await session.commit()
+            await callback.answer("Настройки анкеты администратора фиксированы", show_alert=True)
+            text, keyboard = _privacy_content(profile, user)
+            await callback.message.edit_text(text, reply_markup=keyboard)
+            return
         if contact_enabled is not None:
-            if contact_enabled and getattr(user, "is_anonymous", False):
+            if contact_enabled and not re.fullmatch(
+                r"[A-Za-z0-9_]{5,32}",
+                (user.username or "").strip().lstrip("@"),
+            ):
                 await callback.answer(
-                    "Сначала выключите анонимность, чтобы разрешить открытие контакта.",
+                    "Чтобы продавать контакт, добавьте действующий Telegram @username в настройки Telegram.",
                     show_alert=True,
                 )
                 return
             profile.allow_contact_purchase = contact_enabled
         if is_anonymous is not None:
             user.is_anonymous = is_anonymous
-            if is_anonymous:
-                profile.allow_contact_purchase = False
         await session.commit()
     text, keyboard = _privacy_content(profile, user)
     await callback.message.edit_text(text, reply_markup=keyboard)
@@ -501,6 +572,39 @@ async def _save_privacy_settings(
         await callback.answer(
             "Согласие сохранено" if contact_enabled else "Платное раскрытие отключено"
         )
+
+
+@router.callback_query(F.data.startswith("privacy_profile_set:"))
+async def set_privacy_profile_visibility(callback: types.CallbackQuery) -> None:
+    parts = (callback.data or "").split(":")
+    if len(parts) != 2 or parts[1] not in {"0", "1"}:
+        await callback.answer("Некорректная настройка анкеты", show_alert=True)
+        return
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(
+            select(User).where(User.telegram_id == callback.from_user.id)
+        )
+        if not user:
+            await callback.answer("Пользователь не найден", show_alert=True)
+            return
+        profile = await _find_creator_profile(session, user)
+        if not _profile_setup_complete(profile):
+            await callback.answer("Сначала завершите создание анкеты", show_alert=True)
+            return
+        if _is_admin_user(user.telegram_id):
+            user.is_anonymous = True
+            profile.is_hidden = True
+            profile.allow_contact_purchase = True
+            await session.commit()
+            await callback.answer("Анкета администратора всегда анонимна", show_alert=True)
+            text, keyboard = _privacy_content(profile, user)
+            await callback.message.edit_text(text, reply_markup=keyboard)
+            return
+        profile.is_hidden = parts[1] == "1"
+        await session.commit()
+    text, keyboard = _privacy_content(profile, user)
+    await callback.message.edit_text(text, reply_markup=keyboard)
+    await callback.answer("Анкета отключена — для других вы анонимны" if profile.is_hidden else "Анкета снова видна")
 
 
 @router.callback_query(F.data.startswith("privacy_contact_set:"))
@@ -932,10 +1036,6 @@ async def buy_contact(callback: types.CallbackQuery):
         if not buyer:
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
-        target = await session.scalar(select(User).where(User.id == author_id))
-        if not is_public_author(target):
-            await callback.answer("Автор скрыл Telegram-контакт", show_alert=True)
-            return
         try:
             purchase, username, created = await purchase_contact(session, buyer, author_id)
             await session.commit()
@@ -1013,6 +1113,20 @@ async def _send_creator_intro(message: types.Message, telegram_id: int) -> None:
         profile = await _find_creator_profile(session, user)
         status = profile.moderation_status if profile else None
         stats_text = await _basic_profile_stats_text(session, user)
+    if _is_admin_user(telegram_id):
+        await message.answer(
+            stats_text
+            + "\n\n🕶 Анкета администратора всегда анонимна. "
+            "Для публикации используй доверенный импорт в админ-панели.",
+            reply_markup=types.InlineKeyboardMarkup(inline_keyboard=[
+                [types.InlineKeyboardButton(
+                    text="🛡 Админ-панель",
+                    callback_data="admin:main",
+                )],
+                [types.InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu")],
+            ]),
+        )
+        return
     if status == "pending":
         await message.answer(stats_text + "\n\n⏳ Твоя анкета уже отправлена на модерацию. Дождись решения.")
         return
@@ -1042,6 +1156,13 @@ async def creator_onboarding_entry_callback(callback: types.CallbackQuery, state
 
 @router.callback_query(F.data == "creator:onboarding:agree")
 async def creator_onboarding_agree(callback: types.CallbackQuery, state: FSMContext) -> None:
+    if _is_admin_user(callback.from_user.id):
+        await state.clear()
+        await callback.answer(
+            "Анкета администратора всегда анонимна. Используйте доверенный импорт.",
+            show_alert=True,
+        )
+        return
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         if not user:
@@ -1145,6 +1266,12 @@ async def creator_onboarding_price(message: types.Message, state: FSMContext) ->
         if not user:
             await state.clear()
             await message.answer("Сначала откройте /start.")
+            return
+        if _is_admin_user(user.telegram_id):
+            await state.clear()
+            await message.answer(
+                "Анкета администратора всегда анонимна. Используйте доверенный импорт."
+            )
             return
         profile = await get_or_create_profile(session, user)
         if profile.moderation_status in {"pending", "approved"}:

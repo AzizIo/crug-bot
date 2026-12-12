@@ -49,10 +49,12 @@ async def get_admin_circle_author_username(session: AsyncSession) -> str | None:
 
 async def set_admin_circle_author_username(
     session: AsyncSession,
-    username: str | None,
+    username: str,
     admin_telegram_id: int,
-) -> str | None:
+) -> str:
     normalized = normalize_admin_circle_author_username(username)
+    if normalized is None:
+        raise ValueError("Username автора админских кружков нельзя удалить: контакт должен оставаться доступен.")
     setting = await session.scalar(
         select(PlatformTextSetting)
         .where(PlatformTextSetting.setting_key == ADMIN_CIRCLE_AUTHOR_SETTING_KEY)
@@ -61,11 +63,11 @@ async def set_admin_circle_author_username(
     if setting is None:
         setting = PlatformTextSetting(
             setting_key=ADMIN_CIRCLE_AUTHOR_SETTING_KEY,
-            setting_value=normalized or "",
+            setting_value=normalized,
             updated_by_telegram_id=admin_telegram_id,
         )
         session.add(setting)
     else:
-        setting.setting_value = normalized or ""
+        setting.setting_value = normalized
         setting.updated_by_telegram_id = admin_telegram_id
     return normalized

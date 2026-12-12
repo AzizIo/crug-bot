@@ -772,6 +772,7 @@ def test_admin_bulk_add_publishes_video_note_immediately(monkeypatch):
             return None
 
     monkeypatch.setattr(admin_handlers, "AsyncSessionLocal", Session)
+    monkeypatch.setattr(admin_handlers, "get_admin_circle_author_username", AsyncMock(return_value="global_creator"))
     monkeypatch.setattr(admin_handlers, "get_or_create_user", get_or_create_user)
     monkeypatch.setattr(
         admin_handlers,

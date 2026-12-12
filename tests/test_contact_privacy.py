@@ -79,6 +79,13 @@ class ContactSession:
     def __init__(self, values):
         self.values = list(values)
         self.scalar_calls = 0
+        self.added = []
+
+    def add(self, value):
+        self.added.append(value)
+
+    async def flush(self):
+        return None
 
     async def scalar(self, _statement):
         self.scalar_calls += 1
@@ -109,7 +116,7 @@ async def test_existing_contact_purchase_stays_available_when_new_purchases_are_
         referrer_id=None,
     )
     existing = SimpleNamespace(username="old_username", amount=10)
-    session = ContactSession([_profile(contact_enabled=False), existing])
+    session = ContactSession([_profile(hidden=True, contact_enabled=False), existing])
 
     async def lock_users(_session, *_ids):
         return {buyer.id: buyer, author.id: author}
@@ -131,19 +138,15 @@ async def test_existing_contact_purchase_stays_available_when_new_purchases_are_
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("is_blocked", "is_anonymous", "is_hidden", "admin_ids"),
+    ("is_blocked", "admin_ids"),
     [
-        (True, False, False, ""),
-        (False, True, False, ""),
-        (False, False, True, ""),
-        (False, False, False, "2000"),
+        (True, ""),
+        (False, "2000"),
     ],
 )
-async def test_old_contact_purchase_cannot_bypass_author_privacy(
+async def test_contact_purchase_rejects_blocked_and_admin_authors(
     monkeypatch,
     is_blocked,
-    is_anonymous,
-    is_hidden,
     admin_ids,
 ):
     monkeypatch.setenv("ADMIN_IDS", admin_ids)
@@ -152,10 +155,11 @@ async def test_old_contact_purchase_cannot_bypass_author_privacy(
         id=2,
         telegram_id=2000,
         is_blocked=is_blocked,
-        is_anonymous=is_anonymous,
+        is_anonymous=False,
+        username="public_author",
         referrer_id=None,
     )
-    session = ContactSession([_profile(hidden=is_hidden, contact_enabled=True)])
+    session = ContactSession([_profile(hidden=True, contact_enabled=True)])
 
     async def lock_users(_session, *_ids):
         return {buyer.id: buyer, author.id: author}
@@ -164,10 +168,75 @@ async def test_old_contact_purchase_cannot_bypass_author_privacy(
     change_balance = AsyncMock()
     monkeypatch.setattr(marketplace, "change_balance", change_balance)
 
-    with pytest.raises(ValueError, match="Автор скрыл Telegram-контакт"):
+    with pytest.raises(ValueError, match="Контакт этого автора недоступен для покупки"):
         await marketplace.purchase_contact(session, buyer, author.id)
 
     assert session.scalar_calls == 1
+    change_balance.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("is_anonymous", "is_hidden"), [(False, True), (True, False), (True, True)])
+async def test_contact_sale_is_independent_from_profile_visibility_and_feed_anonymity(
+    monkeypatch,
+    is_anonymous,
+    is_hidden,
+):
+    monkeypatch.setenv("ADMIN_IDS", "")
+    buyer = SimpleNamespace(id=1, balance=100)
+    author = SimpleNamespace(
+        id=2,
+        telegram_id=2000,
+        username="public_author",
+        is_blocked=False,
+        is_anonymous=is_anonymous,
+        referrer_id=None,
+    )
+    profile = _profile(hidden=is_hidden, contact_enabled=True)
+    session = ContactSession([profile, None, None])
+
+    async def lock_users(_session, *_ids):
+        return {buyer.id: buyer, author.id: author}
+
+    monkeypatch.setattr(marketplace, "_lock_marketplace_users", lock_users)
+    change_balance = AsyncMock()
+    monkeypatch.setattr(marketplace, "change_balance", change_balance)
+
+    purchase, username, created = await marketplace.purchase_contact(
+        session, buyer, author.id
+    )
+
+    assert created is True
+    assert username == "public_author"
+    assert purchase.username == "public_author"
+    change_balance.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_new_contact_purchase_is_rejected_when_author_opted_out(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "")
+    buyer = SimpleNamespace(id=1, balance=100)
+    author = SimpleNamespace(
+        id=2,
+        telegram_id=2000,
+        username="public_author",
+        is_blocked=False,
+        is_anonymous=False,
+        referrer_id=None,
+    )
+    session = ContactSession([_profile(hidden=True, contact_enabled=False), None])
+
+    async def lock_users(_session, *_ids):
+        return {buyer.id: buyer, author.id: author}
+
+    monkeypatch.setattr(marketplace, "_lock_marketplace_users", lock_users)
+    change_balance = AsyncMock()
+    monkeypatch.setattr(marketplace, "change_balance", change_balance)
+
+    with pytest.raises(ValueError, match="Автор запретил платное раскрытие контакта"):
+        await marketplace.purchase_contact(session, buyer, author.id)
+
+    assert session.scalar_calls == 2
     change_balance.assert_not_awaited()
 
 

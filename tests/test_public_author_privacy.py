@@ -228,18 +228,21 @@ async def test_public_bundle_route_does_not_disclose_hidden_author_profile(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("is_anonymous", "admin_ids", "expect_profile_button"),
+    ("is_anonymous", "is_hidden", "admin_ids", "expect_profile_button", "expect_contact_button"),
     [
-        (True, "", False),
-        (False, "42", False),
-        (False, "", True),
+        (False, False, "", True, True),
+        (True, False, "", False, True),
+        (False, True, "", False, True),
+        (False, False, "42", False, False),
     ],
 )
-async def test_rating_refresh_does_not_restore_hidden_author_button(
+async def test_rating_refresh_preserves_contact_sale_without_leaking_hidden_profile(
     monkeypatch,
     is_anonymous,
+    is_hidden,
     admin_ids,
     expect_profile_button,
+    expect_contact_button,
 ):
     from app.handlers import feed
 
@@ -247,11 +250,21 @@ async def test_rating_refresh_does_not_restore_hidden_author_button(
     author = SimpleNamespace(
         id=22,
         telegram_id=42,
+        username="sample_author",
         is_blocked=False,
         is_anonymous=is_anonymous,
     )
+    profile = SimpleNamespace(
+        moderation_status="approved",
+        has_approved_version=True,
+        is_hidden=is_hidden,
+        allow_contact_purchase=True,
+    )
 
     class Session:
+        def __init__(self):
+            self.values = [author, profile]
+
         async def __aenter__(self):
             return self
 
@@ -259,9 +272,10 @@ async def test_rating_refresh_does_not_restore_hidden_author_button(
             return None
 
         async def scalar(self, _statement):
-            return author
+            return self.values.pop(0)
 
     monkeypatch.setattr(feed, "AsyncSessionLocal", Session)
+    monkeypatch.setattr(feed, "_admin_circle_author_is_configured", AsyncMock(return_value=False))
     circle = SimpleNamespace(
         id=10,
         author_id=author.id,
@@ -282,6 +296,7 @@ async def test_rating_refresh_does_not_restore_hidden_author_button(
         for button in row
     ]
     assert any(value.startswith("profile_author:") for value in callbacks) is expect_profile_button
+    assert ("contact_buy:22" in callbacks) is expect_contact_button
 
 
 
@@ -297,7 +312,7 @@ def test_marketplace_admin_filter_uses_strict_bounded_allowlist(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_privacy_anonymous_setting_is_idempotent_and_revokes_contact_consent(monkeypatch):
+async def test_privacy_anonymous_setting_does_not_change_contact_consent(monkeypatch):
     from app.handlers import profiles
 
     user = SimpleNamespace(
@@ -345,20 +360,22 @@ async def test_privacy_anonymous_setting_is_idempotent_and_revokes_contact_conse
     await profiles.set_privacy_anonymous(callback)
 
     assert user.is_anonymous is True
-    assert profile.allow_contact_purchase is False
+    assert profile.allow_contact_purchase is True
     assert session.commits == 2
     assert callback.message.edit_text.await_count == 2
 
 
 @pytest.mark.asyncio
-async def test_contact_consent_cannot_be_enabled_while_anonymous(monkeypatch):
+async def test_contact_consent_can_be_enabled_while_feed_anonymity_is_on(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "")
     from app.handlers import profiles
 
-    user = SimpleNamespace(id=1, telegram_id=101, is_anonymous=True)
+    user = SimpleNamespace(id=1, telegram_id=101, is_anonymous=True, username="contact_author")
     profile = SimpleNamespace(
         moderation_status="approved",
         has_approved_version=True,
         allow_contact_purchase=False,
+        is_hidden=False,
     )
 
     class Session:
@@ -392,20 +409,17 @@ async def test_contact_consent_cannot_be_enabled_while_anonymous(monkeypatch):
 
     await profiles.set_privacy_contact(callback)
 
-    assert profile.allow_contact_purchase is False
-    assert session.committed is False
-    callback.answer.assert_awaited_once_with(
-        "Сначала выключите анонимность, чтобы разрешить открытие контакта.",
-        show_alert=True,
-    )
-    callback.message.edit_text.assert_not_awaited()
+    assert profile.allow_contact_purchase is True
+    assert session.committed is True
+    callback.message.edit_text.assert_awaited_once()
 
 
 @pytest.mark.asyncio
 async def test_contact_consent_setting_is_idempotent(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "")
     from app.handlers import profiles
 
-    user = SimpleNamespace(id=1, telegram_id=101, is_anonymous=False)
+    user = SimpleNamespace(id=1, telegram_id=101, is_anonymous=False, username="contact_author")
     profile = SimpleNamespace(
         moderation_status="approved",
         has_approved_version=True,
@@ -475,3 +489,272 @@ async def test_legacy_privacy_toggle_callbacks_only_refresh_screen(
     await getattr(profiles, handler)(callback)
 
     refresh.assert_awaited_once_with(callback)
+
+
+def test_privacy_screen_separates_profile_visibility_from_contact_sale(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "")
+    from app.handlers.profiles import _privacy_content
+
+    profile = SimpleNamespace(is_hidden=True, allow_contact_purchase=True)
+    user = SimpleNamespace(is_anonymous=False, telegram_id=101)
+
+    text, keyboard = _privacy_content(profile, user)
+    callbacks = [
+        button.callback_data
+        for row in keyboard.inline_keyboard
+        for button in row
+    ]
+
+    assert "скрыта" in text
+    assert "Продажа контакта" in text
+    assert "включена" in text
+    assert "privacy_profile_set:0" in callbacks
+    assert "privacy_contact_set:0" in callbacks
+
+
+@pytest.mark.asyncio
+async def test_author_can_hide_profile_without_disabling_contact_sale(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "")
+    from app.handlers import profiles
+
+    user = SimpleNamespace(id=1, telegram_id=101, is_anonymous=False)
+    profile = SimpleNamespace(
+        moderation_status="approved",
+        has_approved_version=True,
+        is_hidden=False,
+        allow_contact_purchase=True,
+    )
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return user
+
+        async def commit(self):
+            return None
+
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", Session)
+    monkeypatch.setattr(profiles, "_find_creator_profile", AsyncMock(return_value=profile))
+    callback = SimpleNamespace(
+        data="privacy_profile_set:1",
+        from_user=SimpleNamespace(id=101),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+        answer=AsyncMock(),
+    )
+
+    await profiles.set_privacy_profile_visibility(callback)
+
+    assert profile.is_hidden is True
+    assert profile.allow_contact_purchase is True
+    callback.answer.assert_awaited_once_with(
+        "Анкета отключена — для других вы анонимны"
+    )
+
+
+def test_contact_sale_eligibility_ignores_feed_anonymity_and_hidden_profile(monkeypatch):
+    from app.services.marketplace import can_purchase_author_contact, is_public_author
+
+    monkeypatch.setenv("ADMIN_IDS", "999")
+    author = SimpleNamespace(
+        telegram_id=101,
+        username="sample_author",
+        is_blocked=False,
+        is_anonymous=True,
+    )
+    hidden_profile = SimpleNamespace(
+        moderation_status="approved",
+        has_approved_version=True,
+        is_hidden=True,
+        allow_contact_purchase=True,
+    )
+
+    assert is_public_author(author) is False
+    assert can_purchase_author_contact(author, hidden_profile) is True
+    assert can_purchase_author_contact(
+        SimpleNamespace(**{**author.__dict__, "telegram_id": 999}),
+        hidden_profile,
+    ) is False
+
+
+def test_feed_keyboard_can_offer_contact_without_exposing_author_profile():
+    from app.handlers.feed import feed_keyboard
+
+    keyboard = feed_keyboard(
+        circle_id=77,
+        index=0,
+        author_id=None,
+        contact_author_id=22,
+    )
+    callbacks = [
+        button.callback_data
+        for row in keyboard.inline_keyboard
+        for button in row
+    ]
+
+    assert "contact_buy:22" in callbacks
+    assert not any(value.startswith("profile_author:") for value in callbacks)
+
+
+def test_admin_privacy_screen_is_always_anonymous_and_contact_sale_enabled(monkeypatch):
+    from app.handlers.profiles import _privacy_content
+
+    monkeypatch.setenv("ADMIN_IDS", "999")
+    user = SimpleNamespace(telegram_id=999, is_anonymous=False)
+    profile = SimpleNamespace(is_hidden=False, allow_contact_purchase=False)
+
+    text, keyboard = _privacy_content(profile, user)
+    callbacks = [
+        button.callback_data
+        for row in keyboard.inline_keyboard
+        for button in row
+    ]
+
+    assert "Анкета автора: <b>скрыта" in text
+    assert "Продажа контакта: <b>включена</b>" in text
+    assert "privacy_profile_set:" not in str(callbacks)
+    assert "privacy_contact_set:" not in str(callbacks)
+
+
+@pytest.mark.asyncio
+async def test_admin_visibility_action_restores_fixed_anonymous_contact_policy(monkeypatch):
+    from app.handlers import profiles
+
+    monkeypatch.setenv("ADMIN_IDS", "999")
+    user = SimpleNamespace(id=1, telegram_id=999, is_anonymous=False)
+    profile = SimpleNamespace(
+        moderation_status="approved",
+        has_approved_version=True,
+        is_hidden=False,
+        allow_contact_purchase=False,
+    )
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return user
+
+        async def commit(self):
+            return None
+
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", Session)
+    monkeypatch.setattr(profiles, "_find_creator_profile", AsyncMock(return_value=profile))
+    callback = SimpleNamespace(
+        data="privacy_profile_set:0",
+        from_user=SimpleNamespace(id=999),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+        answer=AsyncMock(),
+    )
+
+    await profiles.set_privacy_profile_visibility(callback)
+
+    assert profile.is_hidden is True
+    assert profile.allow_contact_purchase is True
+    callback.answer.assert_awaited_once_with(
+        "Анкета администратора всегда анонимна",
+        show_alert=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_admin_identity_is_anonymous_even_without_creator_profile(monkeypatch):
+    from app.handlers import profiles
+
+    monkeypatch.setenv("ADMIN_IDS", "999")
+    admin_user = SimpleNamespace(
+        id=1,
+        telegram_id=999,
+        is_anonymous=False,
+        is_blocked=False,
+    )
+
+    class Session:
+        def __init__(self):
+            self.values = [admin_user]
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return self.values.pop(0)
+
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", Session)
+    callback = SimpleNamespace(
+        data="profile_author:1",
+        from_user=SimpleNamespace(id=123),
+        message=SimpleNamespace(answer=AsyncMock()),
+        answer=AsyncMock(),
+    )
+
+    await profiles.show_public_profile(callback)
+
+    callback.answer.assert_awaited_once_with(
+        "Пользователь анонимен",
+        show_alert=True,
+    )
+    callback.message.answer.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_contact_sale_cannot_be_enabled_without_telegram_username(monkeypatch):
+    from app.handlers import profiles
+
+    user = SimpleNamespace(
+        id=1,
+        telegram_id=101,
+        is_anonymous=False,
+        username=None,
+    )
+    profile = SimpleNamespace(
+        moderation_status="approved",
+        has_approved_version=True,
+        allow_contact_purchase=False,
+        is_hidden=False,
+    )
+
+    class Session:
+        committed = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return user
+
+        async def commit(self):
+            self.committed = True
+
+    session = Session()
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", lambda: session)
+    monkeypatch.setattr(profiles, "_find_creator_profile", AsyncMock(return_value=profile))
+    callback = SimpleNamespace(
+        data="privacy_contact_set:1",
+        from_user=SimpleNamespace(id=101),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+        answer=AsyncMock(),
+    )
+
+    await profiles.set_privacy_contact(callback)
+
+    assert profile.allow_contact_purchase is False
+    assert session.committed is False
+    callback.answer.assert_awaited_once_with(
+        "Чтобы продавать контакт, добавьте действующий Telegram @username в настройки Telegram.",
+        show_alert=True,
+    )
+    callback.message.edit_text.assert_not_awaited()

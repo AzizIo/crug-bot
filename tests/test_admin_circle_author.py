@@ -39,7 +39,7 @@ def test_admin_circle_author_rejects_invalid_username(raw):
 
 
 @pytest.mark.asyncio
-async def test_admin_circle_author_setting_can_be_saved_and_cleared():
+async def test_admin_circle_author_setting_can_be_saved_but_not_cleared():
     class Session:
         def __init__(self):
             self.setting = None
@@ -59,9 +59,10 @@ async def test_admin_circle_author_setting_can_be_saved_and_cleared():
     assert session.setting.updated_by_telegram_id == 42
     assert await get_admin_circle_author_username(session) == "creator_name"
 
-    await set_admin_circle_author_username(session, None, 42)
-    assert session.setting.setting_value == ""
-    assert await get_admin_circle_author_username(session) is None
+    with pytest.raises(ValueError, match="нельзя удалить"):
+        await set_admin_circle_author_username(session, None, 42)
+    assert session.setting.setting_value == "creator_name"
+    assert await get_admin_circle_author_username(session) == "creator_name"
 
 
 @pytest.mark.asyncio
@@ -430,7 +431,7 @@ def test_regular_author_feed_card_does_not_show_admin_author_button():
         circle_id=103,
         index=0,
         author_id=55,
-        allow_contact=True,
+        contact_author_id=55,
     )
     callbacks = [
         button.callback_data
@@ -468,3 +469,76 @@ async def test_admin_circle_author_confirmation_reports_unexpected_failure(monke
         show_alert=True,
     )
     callback.message.answer.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_admin_author_settings_screen_does_not_offer_delete(monkeypatch):
+    from app.handlers import admin
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+    monkeypatch.setattr(admin, "AsyncSessionLocal", Session)
+    monkeypatch.setattr(
+        admin,
+        "get_admin_circle_author_username",
+        AsyncMock(return_value="global_creator"),
+    )
+    callback = SimpleNamespace(
+        message=SimpleNamespace(edit_text=AsyncMock()),
+        answer=AsyncMock(),
+    )
+
+    await admin._show_admin_circle_author(callback)
+
+    markup = callback.message.edit_text.await_args.kwargs["reply_markup"]
+    callbacks = [
+        button.callback_data
+        for row in markup.inline_keyboard
+        for button in row
+    ]
+    text = callback.message.edit_text.await_args.args[0]
+
+    assert "30 CC" in text
+    assert "удалить его нельзя" in text.lower()
+    assert "admin:circle_author:clear" not in callbacks
+
+
+@pytest.mark.asyncio
+async def test_admin_circle_import_is_blocked_until_global_contact_is_configured(monkeypatch):
+    from app.handlers import admin
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return None
+
+        async def rollback(self):
+            return None
+
+    monkeypatch.setattr(admin, "AsyncSessionLocal", Session)
+    get_user = AsyncMock()
+    monkeypatch.setattr(admin, "get_or_create_user", get_user)
+    state = SimpleNamespace(clear=AsyncMock())
+    message = SimpleNamespace(
+        from_user=SimpleNamespace(id=9000),
+        video_note=SimpleNamespace(file_id="file-1"),
+        answer=AsyncMock(),
+    )
+    monkeypatch.setenv("ADMIN_IDS", "9000")
+
+    await admin.add_admin_circle(message, state)
+
+    get_user.assert_not_awaited()
+    state.clear.assert_awaited_once()
+    message.answer.assert_awaited_once()
+    assert "сначала настройте" in message.answer.await_args.args[0].lower()
