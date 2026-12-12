@@ -31,7 +31,7 @@
     },
     {
       "original": "Далее ➡️",
-      "text": "Далее ➡️️",
+      "text": "Далее ➡️",
       "used_in": [
         "app/handlers/admin_preview.py:154"
       ]
@@ -76,14 +76,14 @@
     },
     {
       "original": "⚠️ Жалобы (",
-      "text": "⚠️️ Жалобы (",
+      "text": "⚠️ Жалобы (",
       "used_in": [
         "app/handlers/admin_preview.py:210"
       ]
     },
     {
       "original": "⬅️ Предыдущая",
-      "text": "⬅️️ Предыдущая",
+      "text": "⬅️ Предыдущая",
       "used_in": [
         "app/handlers/admin_preview.py:220"
       ]
@@ -97,7 +97,7 @@
     },
     {
       "original": "Следующая ➡️",
-      "text": "Следующая ➡️️",
+      "text": "Следующая ➡️",
       "used_in": [
         "app/handlers/admin_preview.py:231"
       ]
@@ -266,7 +266,7 @@
     },
     {
       "original": "\n\n⚠️ У публикации нет сохранённого Telegram file_id.",
-      "text": "\n\n⚠️️ У публикации нет сохранённого Telegram file_id.",
+      "text": "\n\n⚠️ У публикации нет сохранённого видеофайл Telegram.",
       "used_in": [
         "app/handlers/admin_preview.py:388"
       ]
@@ -281,7 +281,7 @@
     },
     {
       "original": "У публикации нет сохранённого file_id.",
-      "text": "У публикации нет сохранённого file_id.",
+      "text": "У публикации нет сохранённого видеофайла.",
       "used_in": [
         "app/handlers/admin_preview.py:394"
       ]
@@ -295,7 +295,7 @@
     },
     {
       "original": "Telegram не принял сохранённый file_id для предпросмотра.",
-      "text": "Telegram не принял сохранённый file_id для предпросмотра.",
+      "text": "Telegram не принял сохранённый видеофайл для предпросмотра.",
       "used_in": [
         "app/handlers/admin_preview.py:402"
       ]
@@ -419,7 +419,7 @@
     },
     {
       "original": "⬅️ К публикации",
-      "text": "⬅️️ К публикации",
+      "text": "⬅️ К публикации",
       "used_in": [
         "app/handlers/admin_preview.py:562",
         "app/handlers/admin_preview.py:627"
@@ -427,7 +427,7 @@
     },
     {
       "original": "<b>⚠️ Жалобы на публикацию #",
-      "text": "<b>⚠️️ Жалобы на публикацию #",
+      "text": "<b>⚠️ Жалобы на публикацию #",
       "used_in": [
         "app/handlers/admin_preview.py:620"
       ]
@@ -547,7 +547,7 @@
     },
     {
       "original": "⚠️ Удалить публикацию #",
-      "text": "⚠️️ Удалить публикацию #",
+      "text": "⚠️ Удалить публикацию #",
       "used_in": [
         "app/handlers/admin_preview.py:836"
       ]
@@ -693,7 +693,7 @@
     },
     {
       "original": "⚠️ Жалобы на кружки",
-      "text": "⚠️️ Жалобы на кружки",
+      "text": "⚠️ Жалобы на кружки",
       "used_in": [
         "app/handlers/admin.py:108"
       ]
@@ -761,7 +761,7 @@
     },
     {
       "original": "⚠️ Жалобы на анкеты",
-      "text": "⚠️️ Жалобы на анкеты",
+      "text": "⚠️ Жалобы на анкеты",
       "used_in": [
         "app/handlers/admin.py:109"
       ]
@@ -961,7 +961,7 @@
     },
     {
       "original": "<b>⚠️ Требуется ручная сверка возврата</b>\n\n",
-      "text": "<b>⚠️️ Требуется ручная сверка возврата</b>\n\n",
+      "text": "<b>⚠️ Требуется ручная сверка возврата</b>\n\n",
       "used_in": [
         "app/handlers/admin.py:1195"
       ]
@@ -1187,7 +1187,7 @@
     },
     {
       "original": "↩️ В панель",
-      "text": "⬅️️ В панель",
+      "text": "⬅️ В панель",
       "used_in": [
         "app/handlers/admin.py:134",
         "app/handlers/admin.py:228"
@@ -1366,7 +1366,7 @@
     },
     {
       "original": "↩️ Назад",
-      "text": "⬅️️ Назад",
+      "text": "⬅️ Назад",
       "used_in": [
         "app/handlers/admin.py:149",
         "app/handlers/admin.py:685",
@@ -1427,7 +1427,7 @@
     },
     {
       "original": "Задайте цену каждого пакета Circle Coin и тарифов Premium. ",
-      "text": "Задайте цену каждого пакета Circle Coin и тарифов Premium. ",
+      "text": "Задайте цену каждого пакета CC и тарифов Premium. ",
       "used_in": [
         "app/handlers/admin.py:153"
       ]
@@ -1610,7 +1610,7 @@
     },
     {
       "original": "После операции баланс превысит технический предел Circles Coin. ",
-      "text": "После операции баланс превысит технический предел Circles Coin. ",
+      "text": "После операции баланс превысит технический предел CC. ",
       "used_in": [
         "app/handlers/admin.py:1689"
       ]
@@ -1780,7 +1780,7 @@
     },
     {
       "original": "⚠️ Жалобы: <b>",
-      "text": "⚠️️ Жалобы: <b>",
+      "text": "⚠️ Жалобы: <b>",
       "used_in": [
         "app/handlers/admin.py:189"
       ]
@@ -2218,7 +2218,7 @@
     },
     {
       "original": "▶️ Уникальные просмотры ленты: <b>",
-      "text": "▶️️ Уникальные просмотры ленты: <b>",
+      "text": "▶️ Уникальные просмотры ленты: <b>",
       "used_in": [
         "app/handlers/admin.py:234"
       ]
@@ -2232,7 +2232,7 @@
     },
     {
       "original": "⬅️ К очереди",
-      "text": "⬅️️ К очереди",
+      "text": "⬅️ К очереди",
       "used_in": [
         "app/handlers/admin.py:2359"
       ]
@@ -2292,14 +2292,14 @@
     },
     {
       "original": "⚠️ Жалоба #",
-      "text": "⚠️️ Жалоба #",
+      "text": "⚠️ Жалоба #",
       "used_in": [
         "app/handlers/admin.py:2406"
       ]
     },
     {
       "original": "⚠️ <b>Открытые жалобы на анкеты</b>\n",
-      "text": "⚠️️ <b>Открытые жалобы на анкеты</b>\n",
+      "text": "⚠️ <b>Открытые жалобы на анкеты</b>\n",
       "used_in": [
         "app/handlers/admin.py:2428"
       ]
@@ -2397,7 +2397,7 @@
     },
     {
       "original": "▶️ Активировать на ",
-      "text": "▶️️ Активировать на ",
+      "text": "▶️ Активировать на ",
       "used_in": [
         "app/handlers/admin.py:2518"
       ]
@@ -2453,7 +2453,7 @@
     },
     {
       "original": "⚠️ Кружок #",
-      "text": "⚠️️ Кружок #",
+      "text": "⚠️ Кружок #",
       "used_in": [
         "app/handlers/admin.py:255"
       ]
@@ -2609,7 +2609,7 @@
     },
     {
       "original": "⚠️ <b>Жалоба #",
-      "text": "⚠️️ <b>Жалоба #",
+      "text": "⚠️ <b>Жалоба #",
       "used_in": [
         "app/handlers/admin.py:2765"
       ]
@@ -2638,7 +2638,7 @@
     },
     {
       "original": "⬅️ Назад",
-      "text": "⬅️️ Назад",
+      "text": "⬅️ Назад",
       "used_in": [
         "app/handlers/admin.py:277",
         "app/handlers/admin.py:361",
@@ -2704,7 +2704,7 @@
     },
     {
       "original": "<b>⚠️ Жалобы на кружки</b>\n",
-      "text": "<b>⚠️️ Жалобы на кружки</b>\n",
+      "text": "<b>⚠️ Жалобы на кружки</b>\n",
       "used_in": [
         "app/handlers/admin.py:2854"
       ]
@@ -2846,7 +2846,7 @@
     },
     {
       "original": "⚠️ Ваш кружок удалён из ленты после проверки жалоб.",
-      "text": "⚠️️ Ваш кружок удалён из ленты после проверки жалоб.",
+      "text": "⚠️ Ваш кружок удалён из ленты после проверки жалоб.",
       "used_in": [
         "app/handlers/admin.py:3088"
       ]
@@ -2941,7 +2941,7 @@
     },
     {
       "original": "⬅️ Очередь",
-      "text": "⬅️️ Очередь",
+      "text": "⬅️ Очередь",
       "used_in": [
         "app/handlers/admin.py:319"
       ]
@@ -2962,7 +2962,7 @@
     },
     {
       "original": "⬅️ К жалобам",
-      "text": "⬅️️ К жалобам",
+      "text": "⬅️ К жалобам",
       "used_in": [
         "app/handlers/admin.py:339",
         "app/handlers/admin.py:2762",
@@ -3015,7 +3015,7 @@
     },
     {
       "original": "⬅️ К пользователям",
-      "text": "⬅️️ К пользователям",
+      "text": "⬅️ К пользователям",
       "used_in": [
         "app/handlers/admin.py:391",
         "app/handlers/admin.py:397",
@@ -3031,7 +3031,7 @@
     },
     {
       "original": " · ⚠️ сверка",
-      "text": " · ⚠️️ сверка",
+      "text": " · ⚠️ сверка",
       "used_in": [
         "app/handlers/admin.py:425"
       ]
@@ -3045,7 +3045,7 @@
     },
     {
       "original": "⬅️ К профилю",
-      "text": "⬅️️ К профилю",
+      "text": "⬅️ К профилю",
       "used_in": [
         "app/handlers/admin.py:433"
       ]
@@ -3060,7 +3060,7 @@
     },
     {
       "original": "⬅️ К платежам",
-      "text": "⬅️️ К платежам",
+      "text": "⬅️ К платежам",
       "used_in": [
         "app/handlers/admin.py:450",
         "app/handlers/admin.py:472",
@@ -3076,7 +3076,7 @@
     },
     {
       "original": "↩️ Telegram не вернул Stars",
-      "text": "⬅️️ Telegram не вернул Stars",
+      "text": "⬅️ Telegram не вернул Stars",
       "used_in": [
         "app/handlers/admin.py:467"
       ]
@@ -3090,7 +3090,7 @@
     },
     {
       "original": "⬅️ В админ-панель",
-      "text": "⬅️️ В админ-панель",
+      "text": "⬅️ В админ-панель",
       "used_in": [
         "app/handlers/admin.py:515",
         "app/handlers/admin_preview.py:123"
@@ -3105,14 +3105,14 @@
     },
     {
       "original": "⬅️ Предыдущие",
-      "text": "⬅️️ Предыдущие",
+      "text": "⬅️ Предыдущие",
       "used_in": [
         "app/handlers/admin.py:537"
       ]
     },
     {
       "original": "Следующие ➡️",
-      "text": "Следующие ➡️️",
+      "text": "Следующие ➡️",
       "used_in": [
         "app/handlers/admin.py:542"
       ]
@@ -3127,7 +3127,7 @@
     },
     {
       "original": "⬅️ К списку",
-      "text": "⬅️️ К списку",
+      "text": "⬅️ К списку",
       "used_in": [
         "app/handlers/admin.py:558"
       ]
@@ -3164,7 +3164,7 @@
     },
     {
       "original": "↩️ Отмена",
-      "text": "⬅️️ Отмена",
+      "text": "⬅️ Отмена",
       "used_in": [
         "app/handlers/admin.py:596",
         "app/handlers/admin.py:701",
@@ -3628,7 +3628,7 @@
     },
     {
       "original": "↩️ Профиль",
-      "text": "⬅️️ Профиль",
+      "text": "⬅️ Профиль",
       "used_in": [
         "app/handlers/bundles.py:118"
       ]
@@ -4120,7 +4120,7 @@
     },
     {
       "original": "↩️ Мои наборы",
-      "text": "⬅️️ Мои наборы",
+      "text": "⬅️ Мои наборы",
       "used_in": [
         "app/handlers/bundles.py:65"
       ]
@@ -4175,14 +4175,14 @@
     },
     {
       "original": "▶️ Открыть кружок ",
-      "text": "▶️️ Открыть кружок ",
+      "text": "▶️ Открыть кружок ",
       "used_in": [
         "app/handlers/bundles.py:76"
       ]
     },
     {
       "original": "↩️ Мои покупки",
-      "text": "⬅️️ Мои покупки",
+      "text": "⬅️ Мои покупки",
       "used_in": [
         "app/handlers/bundles.py:93"
       ]
@@ -4211,7 +4211,7 @@
     },
     {
       "original": "↩️ К категориям",
-      "text": "⬅️️ К категориям",
+      "text": "⬅️ К категориям",
       "used_in": [
         "app/handlers/categories_admin.py:109"
       ]
@@ -4595,21 +4595,21 @@
     },
     {
       "original": "▶️ Открыть за 1 Circle Coin",
-      "text": "▶️️ Открыть за 1 Circle Coin",
+      "text": "▶️ Открыть за 1 CC",
       "used_in": [
         "app/handlers/feed.py:117"
       ]
     },
     {
       "original": "▶️ Открыть кружок",
-      "text": "▶️️ Открыть кружок",
+      "text": "▶️ Открыть кружок",
       "used_in": [
         "app/handlers/feed.py:117"
       ]
     },
     {
       "original": "Следующий ▶️",
-      "text": "Следующий ▶️️",
+      "text": "Следующий ▶️",
       "used_in": [
         "app/handlers/feed.py:133"
       ]
@@ -4730,7 +4730,7 @@
     },
     {
       "original": "Стоимость просмотра: <b>1 Circle Coin</b>.",
-      "text": "Стоимость просмотра: <b>1 Circle Coin</b>.",
+      "text": "Стоимость просмотра: <b>1 CC</b>.",
       "used_in": [
         "app/handlers/feed.py:575"
       ]
@@ -4744,7 +4744,7 @@
     },
     {
       "original": "⚠️ Жалоба",
-      "text": "⚠️️ Жалоба",
+      "text": "⚠️ Жалоба",
       "used_in": [
         "app/handlers/feed.py:62",
         "app/handlers/feed.py:122"
@@ -4810,7 +4810,7 @@
     },
     {
       "original": "Следующий кружок  ▶️",
-      "text": "Следующий кружок  ▶️️",
+      "text": "Следующий кружок  ▶️",
       "used_in": [
         "app/handlers/feed.py:72"
       ]
@@ -4939,7 +4939,7 @@
     },
     {
       "original": "💰 Купить Circles Coin",
-      "text": "💰 Купить Circles Coin",
+      "text": "💰 Купить CC",
       "used_in": [
         "app/handlers/feed.py:95",
         "app/handlers/premium.py:168"
@@ -4955,7 +4955,7 @@
     },
     {
       "original": "<b>⚠️ Новая жалоба на кружок</b>\n",
-      "text": "<b>⚠️️ Новая жалоба на кружок</b>\n",
+      "text": "<b>⚠️ Новая жалоба на кружок</b>\n",
       "used_in": [
         "app/handlers/feed.py:966"
       ]
@@ -4999,7 +4999,7 @@
     },
     {
       "original": "⚠️ Открыть жалобы на кружки",
-      "text": "⚠️️ Открыть жалобы на кружки",
+      "text": "⚠️ Открыть жалобы на кружки",
       "used_in": [
         "app/handlers/feed.py:971"
       ]
@@ -5077,7 +5077,7 @@
     },
     {
       "original": "Premium-подписка с удвоенной ежедневной наградой Circles Coin",
-      "text": "Premium-подписка с удвоенной ежедневной наградой Circles Coin",
+      "text": "Premium-подписка с удвоенной ежедневной наградой CC",
       "used_in": [
         "app/handlers/premium.py:134"
       ]
@@ -5100,7 +5100,7 @@
     },
     {
       "original": " Circles Coin</b>",
-      "text": " Circles Coin</b>",
+      "text": " CC</b>",
       "used_in": [
         "app/handlers/premium.py:194"
       ]
@@ -5170,7 +5170,7 @@
     },
     {
       "original": " Circles Coin",
-      "text": " Circles Coin",
+      "text": " CC",
       "used_in": [
         "app/handlers/premium.py:312",
         "app/handlers/premium.py:316",
@@ -5250,7 +5250,7 @@
     },
     {
       "original": "</b> Circles Coin.",
-      "text": "</b> Circles Coin.",
+      "text": "</b> CC.",
       "used_in": [
         "app/handlers/premium.py:426"
       ]
@@ -5323,7 +5323,7 @@
     },
     {
       "original": "<b>×2</b> — ежедневная награда Circles Coin\n\n",
-      "text": "<b>×2</b> — ежедневная награда Circles Coin\n\n",
+      "text": "<b>×2</b> — ежедневная награда CC\n\n",
       "used_in": [
         "app/handlers/premium.py:66"
       ]
@@ -5344,7 +5344,7 @@
     },
     {
       "original": "Выберите тариф ➡️",
-      "text": "Выберите тариф ➡️️",
+      "text": "Выберите тариф ➡️",
       "used_in": [
         "app/handlers/premium.py:69"
       ]
@@ -5610,7 +5610,7 @@
     },
     {
       "original": "◀️ Назад",
-      "text": "◀️️ Назад",
+      "text": "◀️ Назад",
       "used_in": [
         "app/handlers/profiles.py:349",
         "app/handlers/start.py:426",
@@ -5677,7 +5677,7 @@
     },
     {
       "original": "◀️ Профиль",
-      "text": "◀️️ Профиль",
+      "text": "◀️ Профиль",
       "used_in": [
         "app/handlers/profiles.py:426"
       ]
@@ -5712,7 +5712,7 @@
     },
     {
       "original": "Стоимость просмотра: <b>1 Circle Coin</b>\n",
-      "text": "Стоимость просмотра: <b>1 Circle Coin</b>\n",
+      "text": "Стоимость просмотра: <b>1 CC</b>\n",
       "used_in": [
         "app/handlers/profiles.py:472"
       ]
@@ -5761,7 +5761,7 @@
     },
     {
       "original": "Следующая анкета ▶️",
-      "text": "Следующая анкета ▶️️",
+      "text": "Следующая анкета ▶️",
       "used_in": [
         "app/handlers/profiles.py:503"
       ]
@@ -5841,7 +5841,7 @@
     },
     {
       "original": "<b>⚠️ Новая жалоба на анкету</b>\n",
-      "text": "<b>⚠️️ Новая жалоба на анкету</b>\n",
+      "text": "<b>⚠️ Новая жалоба на анкету</b>\n",
       "used_in": [
         "app/handlers/profiles.py:578"
       ]
@@ -5864,7 +5864,7 @@
     },
     {
       "original": "⚠️ Открыть жалобы на анкеты",
-      "text": "⚠️️ Открыть жалобы на анкеты",
+      "text": "⚠️ Открыть жалобы на анкеты",
       "used_in": [
         "app/handlers/profiles.py:582"
       ]
@@ -6196,7 +6196,7 @@
     },
     {
       "original": "◀️ Назад в профиль",
-      "text": "◀️️ Назад в профиль",
+      "text": "◀️ Назад в профиль",
       "used_in": [
         "app/handlers/profiles.py:98"
       ]
@@ -6310,7 +6310,7 @@
     },
     {
       "original": "Стоимость просмотра после публикации: <b>1 Circle Coin</b>.",
-      "text": "Стоимость просмотра после публикации: <b>1 Circle Coin</b>.",
+      "text": "Стоимость просмотра после публикации: <b>1 CC</b>.",
       "used_in": [
         "app/handlers/publish.py:247"
       ]
@@ -6380,7 +6380,7 @@
     },
     {
       "original": " Circle Coin</b>.\n\n",
-      "text": " Circle Coin</b>.\n\n",
+      "text": " CC</b>.\n\n",
       "used_in": [
         "app/handlers/publish.py:294"
       ]
@@ -6527,7 +6527,7 @@
     },
     {
       "original": "◀️ Назад в ленту",
-      "text": "◀️️ Назад в ленту",
+      "text": "◀️ Назад в ленту",
       "used_in": [
         "app/handlers/publish.py:55",
         "app/handlers/start.py:40"
@@ -6617,7 +6617,7 @@
     },
     {
       "original": "◀️ Назад в меню",
-      "text": "◀️️ Назад в меню",
+      "text": "◀️ Назад в меню",
       "used_in": [
         "app/handlers/start.py:111"
       ]
@@ -6754,7 +6754,7 @@
     },
     {
       "original": "</b> Circles Coin получено\n",
-      "text": "</b> Circles Coin получено\n",
+      "text": "</b> CC получено\n",
       "used_in": [
         "app/handlers/start.py:260"
       ]
@@ -7099,7 +7099,7 @@
     },
     {
       "original": "Выберите раздел ниже ➡️",
-      "text": "Выберите раздел ниже ➡️️",
+      "text": "Выберите раздел ниже ➡️",
       "used_in": [
         "app/handlers/start.py:73"
       ]
@@ -7300,7 +7300,7 @@
     },
     {
       "original": "◀️ К выводу",
-      "text": "◀️️ К выводу",
+      "text": "◀️ К выводу",
       "used_in": [
         "app/handlers/withdrawals.py:222"
       ]
@@ -7436,7 +7436,7 @@
     },
     {
       "original": "◀️ В профиль",
-      "text": "◀️️ В профиль",
+      "text": "◀️ В профиль",
       "used_in": [
         "app/handlers/withdrawals.py:35"
       ]
@@ -7478,7 +7478,7 @@
     },
     {
       "original": "↩️ В раздел пользователей",
-      "text": "⬅️️ В раздел пользователей",
+      "text": "⬅️ В раздел пользователей",
       "used_in": [
         "app/handlers/withdrawals.py:51"
       ]
@@ -7499,7 +7499,7 @@
     },
     {
       "original": "⬅️ К заявкам",
-      "text": "⬅️️ К заявкам",
+      "text": "⬅️ К заявкам",
       "used_in": [
         "app/handlers/withdrawals.py:59"
       ]
@@ -7745,7 +7745,7 @@
     },
     {
       "original": "Недостаточно Circles Coin",
-      "text": "Недостаточно Circles Coin",
+      "text": "Недостаточно CC",
       "used_in": [
         "app/services/bundles.py:315",
         "app/services/economy.py:130",
@@ -7797,21 +7797,21 @@
     },
     {
       "original": "Сумма выходит за пределы хранения Circles Coin",
-      "text": "Сумма выходит за пределы хранения Circles Coin",
+      "text": "Сумма выходит за пределы хранения CC",
       "used_in": [
         "app/services/economy.py:126"
       ]
     },
     {
       "original": "Баланс выходит за пределы хранения Circles Coin",
-      "text": "Баланс выходит за пределы хранения Circles Coin",
+      "text": "Баланс выходит за пределы хранения CC",
       "used_in": [
         "app/services/economy.py:132"
       ]
     },
     {
       "original": "Credit creator earnings that cannot be spent as Circles Coin.",
-      "text": "Credit creator earnings that cannot be spent as Circles Coin.",
+      "text": "Credit creator earnings that cannot be spent as CC.",
       "used_in": [
         "app/services/economy.py:155"
       ]
@@ -7875,14 +7875,14 @@
     },
     {
       "original": "Неизвестный или некорректный пакет Circles Coin",
-      "text": "Неизвестный или некорректный пакет Circles Coin",
+      "text": "Неизвестный или некорректный пакет CC",
       "used_in": [
         "app/services/economy.py:278"
       ]
     },
     {
       "original": " Circles Coin за Telegram Stars",
-      "text": " Circles Coin за Telegram Stars",
+      "text": " CC за Telegram Stars",
       "used_in": [
         "app/services/economy.py:291"
       ]
@@ -8379,7 +8379,7 @@
     },
     {
       "original": "ℹ️",
-      "text": "ℹ️️",
+      "text": "ℹ️",
       "used_in": [
         "app/utils/premium_emoji.py:60"
       ]
@@ -8445,7 +8445,7 @@
     },
     {
       "original": "◀️  Назад в ленту",
-      "text": "◀️️  Назад в ленту",
+      "text": "◀️  Назад в ленту",
       "used_in": [
         "app/utils/ui.py:82"
       ]
@@ -8515,7 +8515,7 @@
     },
     {
       "original": "↩️ Назад в магазин",
-      "text": "⬅️️ Назад в магазин",
+      "text": "⬅️ Назад в магазин",
       "used_in": [
         "app/handlers/premium.py:382"
       ]
