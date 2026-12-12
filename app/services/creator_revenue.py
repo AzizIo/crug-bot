@@ -27,7 +27,6 @@ from app.models import (
 )
 from app.services.payouts import (
     MAX_CREATOR_PAYOUT_STARS,
-    MIN_CREATOR_PAYOUT_STARS,
     PayoutProviderError,
     creator_earnings_enabled,
     get_payout_provider,
