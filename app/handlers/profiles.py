@@ -733,9 +733,9 @@ async def show_my_circles(callback: types.CallbackQuery):
         "<b>🎬 МОИ КРУЖКИ</b>\n"
         "━━━━━━━━━━━━━━━━━━\n"
         + (
-            f"📊 Показаны последние {len(circles)} публикаций."
+            f"📊 Показано публикаций: {len(circles)}."
             if circles
-            else "📭 Вы ещё не загружали кружки. Начните с кнопки «Загрузить» в профиле автора."
+            else "🎬 Вы ещё не загружали кружки. Начните с кнопки «Загрузить» в профиле автора."
         ),
         reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows),
     )
