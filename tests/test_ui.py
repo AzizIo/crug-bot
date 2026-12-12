@@ -1368,10 +1368,14 @@ def test_premium_emoji_covers_legacy_glyphs_and_styles_actions():
 
     from app.utils.premium_emoji import EMOJI_IDS, premiumize_markup, premiumize_text
 
-    rendered = premiumize_text("💸 Выплата · 📦 набор · ⚠️ важно")
+    rendered = premiumize_text("💸 Выплата · 📦 набор · ⚠️ важно · 👛 баланс · 🪙 монеты · 🎟 просмотр · 📎 ссылка")
     assert '<tg-emoji emoji-id="' + EMOJI_IDS["💰"] + '">💸</tg-emoji>' in rendered
     assert '<tg-emoji emoji-id="' + EMOJI_IDS["📁"] + '">📦</tg-emoji>' in rendered
     assert '<tg-emoji emoji-id="' + EMOJI_IDS["⚠️"] + '">⚠️</tg-emoji>' in rendered
+    assert '<tg-emoji emoji-id="' + EMOJI_IDS["💰"] + '">👛</tg-emoji>' in rendered
+    assert '<tg-emoji emoji-id="' + EMOJI_IDS["💰"] + '">🪙</tg-emoji>' in rendered
+    assert '<tg-emoji emoji-id="' + EMOJI_IDS["🎁"] + '">🎟</tg-emoji>' in rendered
+    assert '<tg-emoji emoji-id="' + EMOJI_IDS["🔗"] + '">📎</tg-emoji>' in rendered
 
     markup = InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(
