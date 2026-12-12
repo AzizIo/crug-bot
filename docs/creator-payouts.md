@@ -1,7 +1,7 @@
 # Creator payouts via TgSuperstars Partner
 
 The current 40/60 earnings ledger, reserve-and-settle payout workflow, provider
-adapter and deployment checklist are documented in
+adapter and safe deployment checklist are documented in
 [creator-revenue-stars.md](creator-revenue-stars.md).
 
 The selected channel delivers Telegram Stars to the approved creator's own
@@ -12,14 +12,22 @@ withdrawable.
 
 The implementation:
 - validates the creator's username before creating an order;
-- accepts withdrawals from 50 to 50,000 Stars;
-- reserves only matured Stars-backed earnings from paid-CC ledger entries;
+- accepts withdrawals from **200 to 50,000 Stars**;
+- reserves only available Stars-backed earnings from paid-CC ledger entries;
+- makes new earnings available immediately (no 21-day hold);
 - uses a stable idempotency key and polls the saved provider order;
 - settles only provider-confirmed completed deliveries;
 - keeps funds reserved when a response is ambiguous or needs manual review;
 - lets an admin resolve manual review only after checking the supplier dashboard.
 
-Real payout activation requires an API key from an active, funded TgSuperstars
-Partner account. The secret must be set in the production secret manager and
-must never be committed to Git. If it is absent or invalid, automatic payouts
-remain disabled even though the checked-in example enables the feature flags.
+Automatic payouts are **disabled by default** in `.env.example`. The current
+worker does not contact the provider unless `CREATOR_PAYOUTS_ENABLED=true`
+and all other safety checks and credentials pass. Do not enable it as part of a
+routine deployment.
+
+The TgSuperstars adapter contains HMAC signature verification, but this
+release has no webhook endpoint or event-delivery journal; provider polling is
+the active reconciliation mechanism. It does not implement TON payouts.
+
+See [creator-revenue-stars.md](creator-revenue-stars.md) for the full policy,
+safe environment baseline and operational checks.
