@@ -20,12 +20,13 @@ def get_minimum_creator_payout_stars() -> int:
         raise PayoutConfigurationError(
             "CREATOR_PAYOUT_MIN_STARS must be an integer"
         ) from exc
-    if not MIN_CREATOR_PAYOUT_STARS <= minimum_stars <= MAX_CREATOR_PAYOUT_STARS:
+    if not 1 <= minimum_stars <= MAX_CREATOR_PAYOUT_STARS:
         raise PayoutConfigurationError(
-            f"CREATOR_PAYOUT_MIN_STARS must be between {MIN_CREATOR_PAYOUT_STARS} "
-            f"and {MAX_CREATOR_PAYOUT_STARS}"
+            f"CREATOR_PAYOUT_MIN_STARS must be between 1 and {MAX_CREATOR_PAYOUT_STARS}"
         )
-    return minimum_stars
+    # Promote legacy deployments that still have 50 in their .env. The
+    # configured value may raise the floor, but can never lower it below 200.
+    return max(MIN_CREATOR_PAYOUT_STARS, minimum_stars)
 
 
 def _read_bool(name: str, default: bool = False) -> bool:
