@@ -150,7 +150,7 @@ def render_finance_screen(
         f"💸 Минимальный вывод — <b>{MIN_CREATOR_PAYOUT_STARS} Stars</b>.",
         "",
         "━━━━━━━━━━━━━━━━━━",
-        "📚 <b>ИСТОРИЧЕСКАЯ СТАТИСТИКА CC</b>",
+        "📊 <b>ИСТОРИЧЕСКАЯ СТАТИСТИКА CC</b>",
         f"🎬 Одобренных кружков: {report.approved_circles}.",
         f"🎁 Бонусы за одобрение: {report.approval_bonus_cc} CC.",
         f"🎁 Продажи наборов: {report.bundle_sales.count}; оборот {report.bundle_sales.gross_cc} CC.",
