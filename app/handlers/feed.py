@@ -707,11 +707,13 @@ async def _send_feed_preview(
         else "Просмотр — 1 CC. Premium — безлимит."
     )
     preview_text = (
-        f"<b>{title}</b>\n"
-        f"Категория: {category_label}\n\n"
+        f"<b>🎬 {title}</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"🏷 <b>Категория:</b> {category_label}\n\n"
         f"{description}\n\n"
-        f"{access_message}\n"
-        f"Баланс: <b>{format_number(balance)} CC</b>"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"🎟 {access_message}\n"
+        f"💰 <b>Баланс:</b> {format_number(balance)} CC"
     )
     if charge_note:
         preview_text += f"\n<i>{escape(charge_note)}</i>"
