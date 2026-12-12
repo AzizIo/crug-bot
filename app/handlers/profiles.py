@@ -1180,7 +1180,7 @@ async def _basic_profile_stats_text(session, user: User) -> str:
         "<b>📊 Ваша статистика</b>\n"
         f"🎬 Одобрено кружков: <b>{circle_count or 0}</b>\n"
         f"👁 Просмотров: <b>{views or 0}</b>\n"
-        f"👍 Оценки: <b>{likes or 0}</b> / 👎 <b>{dislikes or 0}</b>\n"
+        f"❤️ Лайки: <b>{likes or 0}</b> / 👎 <b>{dislikes or 0}</b>\n"
         f"💰 Баланс: <b>{user.balance} CC</b>\n"
         f"⭐ Premium: <b>{'активен' if user.premium_until and user.premium_until > datetime.now(timezone.utc) else 'нет'}</b>"
     )
@@ -1288,7 +1288,7 @@ async def creator_onboarding_photo(message: types.Message, state: FSMContext) ->
         "<b>📝 ШАГ 2 ИЗ 4 · ОПИСАНИЕ</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
         "Расскажите о себе и своих кружках.\n"
-        "📏 До 300 символов. Ссылки запрещены."
+        "До 300 символов. Ссылки запрещены."
     )
 
 
