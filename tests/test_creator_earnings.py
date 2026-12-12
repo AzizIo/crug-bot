@@ -290,6 +290,12 @@ async def test_finance_screen_shows_stars_balance_and_hides_transfer_below_minim
     eligible_keyboard = creator_finance._finance_keyboard(history, eligible_balance, transfers_enabled=True)
     assert eligible_keyboard is not None
     assert eligible_keyboard.inline_keyboard[0][0].callback_data == "creator:payout:request"
+    assert creator_finance._finance_keyboard(
+        history,
+        eligible_balance,
+        transfers_enabled=True,
+        has_active_withdrawal=True,
+    ) is None
     assert "автоматический вывод пока неактивен" in shown_text
     assert message.answer.await_args.kwargs["reply_markup"] is None
 
