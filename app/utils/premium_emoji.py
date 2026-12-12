@@ -122,6 +122,7 @@ _EMOJI_ALIASES = {
     "😀": "😎",
     "😘": "👋",
     "ℹ": "ℹ️",
+    "⚙": "⚙️",
 }
 _EMOJI_TO_ID = {
     **EMOJI_IDS,
