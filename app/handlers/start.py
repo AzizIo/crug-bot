@@ -118,12 +118,16 @@ async def _referral_content(bot: Bot, telegram_id: int) -> tuple[str, types.Inli
     share_url = (
         "https://t.me/share/url?"
         f"url={quote(link, safe='')}"
-        f"&text={quote('Присоединяйся к Circle Nova — смотри кружки и публикуй свои!', safe='')}"
+        f"&text={quote('Присоединяйся к KRUGIO — смотри кружки, открывай авторов и публикуй свои!', safe='')}"
     )
     return (
-        "<b>🔗 ПРИГЛАСИ ДРУГА</b>\n\n"
-        f"Тебе: <b>+{inviter_reward} CC</b> за первый одобренный кружок друга.\n"
-        f"Другу: <b>+{start_bonus + friend_reward} CC</b> при регистрации.\n\n"
+        "<b>🔗 ПРИГЛАШАЙ ДРУЗЕЙ В KRUGIO</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "🎁 <b>ТВОЯ НАГРАДА</b>\n"
+        f"+{inviter_reward} CC после первой одобренной публикации друга.\n\n"
+        "🎉 <b>НАГРАДА ДРУГА</b>\n"
+        f"+{start_bonus + friend_reward} CC сразу после регистрации.\n\n"
+        "📎 <b>ТВОЯ ПЕРСОНАЛЬНАЯ ССЫЛКА</b>\n"
         f"<code>{link}</code>",
         types.InlineKeyboardMarkup(inline_keyboard=[
             [types.InlineKeyboardButton(text="📤 Поделиться ссылкой", url=share_url)],
