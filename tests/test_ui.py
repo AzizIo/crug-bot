@@ -1024,9 +1024,21 @@ def test_admin_adds_sponsor_from_plain_telegram_link_and_auto_names(monkeypatch)
         def add(self, sponsor):
             saved.append(sponsor)
 
+        async def flush(self):
+            saved[-1].id = 42
+
         async def commit(self):
             return None
 
+    from unittest.mock import AsyncMock
+    from app.services import sponsor_notifications
+
+    queue_campaign = AsyncMock()
+    monkeypatch.setattr(
+        sponsor_notifications,
+        "queue_sponsor_notification",
+        queue_campaign,
+    )
     monkeypatch.setattr(admin_handlers, "AsyncSessionLocal", Session)
 
     class Bot:
@@ -1067,6 +1079,8 @@ def test_admin_adds_sponsor_from_plain_telegram_link_and_auto_names(monkeypatch)
     assert saved[0].chat_id == "-100123456"
     assert saved[0].invite_url == "https://t.me/cool_channel"
     assert saved[0].title == "Спонсор 1"
+    queue_campaign.assert_awaited_once()
+    assert queue_campaign.await_args.args[1] == 42
     assert state.cleared
 
 def test_admin_campaign_preview_and_delivery_counts_failures(monkeypatch):
