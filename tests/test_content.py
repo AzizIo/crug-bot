@@ -1196,7 +1196,7 @@ def test_legacy_circle_purchase_callback_is_rejected():
     assert "1 CC" in callback.answer_text
 
 
-def test_feed_free_callback_is_dispatched_before_generic_feed_navigation(monkeypatch):
+def test_free_view_grant_has_a_dedicated_handler_before_paid_feed_navigation(monkeypatch):
     from app.handlers import feed as feed_handlers
 
     callback = SimpleNamespace(
@@ -1208,7 +1208,13 @@ def test_feed_free_callback_is_dispatched_before_generic_feed_navigation(monkeyp
     open_free = AsyncMock()
     monkeypatch.setattr(feed_handlers, "open_free_view_grant", open_free)
 
-    asyncio.run(feed_handlers.show_feed(callback, state))
+    handler_names = [
+        handler.callback.__name__
+        for handler in feed_handlers.router.callback_query.handlers
+    ]
+    assert handler_names.index("dispatch_free_view_grant") < handler_names.index("show_feed")
+
+    asyncio.run(feed_handlers.dispatch_free_view_grant(callback, state))
 
     open_free.assert_awaited_once_with(callback, state)
     callback.answer.assert_not_awaited()
