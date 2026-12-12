@@ -50,8 +50,12 @@ class RevenueSession:
                 self.entries.append(item)
 
 
+@pytest.mark.parametrize(
+    "source_type",
+    ["feed_view", "author_bundle", "contact_purchase"],
+)
 @pytest.mark.asyncio
-async def test_creator_receives_40_percent_of_paid_stars_only(monkeypatch):
+async def test_creator_receives_40_percent_of_paid_stars_only(monkeypatch, source_type):
     monkeypatch.setenv("CREATOR_EARNINGS_ENABLED", "true")
     monkeypatch.setenv("CREATOR_SHARE_PERCENT", "40")
     monkeypatch.setenv("CREATOR_EARNINGS_HOLD_DAYS", "21")
@@ -70,7 +74,7 @@ async def test_creator_receives_40_percent_of_paid_stars_only(monkeypatch):
         transaction_id=77,
         buyer_user_id=1,
         creator_user_id=2,
-        source_type="author_bundle",
+        source_type=source_type,
         source_id=55,
     )
 
@@ -225,3 +229,62 @@ async def test_creator_stars_withdrawal_reserves_exactly_200_stars(monkeypatch):
     assert items[0].earning_entry_id == entry.id
     assert items[0].amount_milli_stars == 200_000
     assert sum(isinstance(item, CreatorStarsWithdrawal) for item in session.added) == 1
+
+
+@pytest.mark.asyncio
+async def test_promotional_and_historical_cc_without_paid_spend_never_create_stars_earnings(monkeypatch):
+    monkeypatch.setenv("CREATOR_EARNINGS_ENABLED", "true")
+    session = RevenueSession(spends=[])
+
+    result = await record_creator_share_for_transaction(
+        session,
+        transaction_id=77,
+        buyer_user_id=1,
+        creator_user_id=2,
+        source_type="contact_purchase",
+        source_id=56,
+    )
+
+    assert result.paid_cc_spent == 0
+    assert result.creator_stars_milli == 0
+    assert session.added == []
+
+
+@pytest.mark.asyncio
+async def test_same_paid_coin_spend_cannot_create_duplicate_creator_earning(monkeypatch):
+    monkeypatch.setenv("CREATOR_EARNINGS_ENABLED", "true")
+    spend = PaidCoinSpend(
+        id=9,
+        transaction_id=77,
+        lot_id=4,
+        paid_cc=20,
+        paid_stars_milli=40_000,
+        created_at=datetime.now(timezone.utc),
+    )
+    existing = CreatorEarningEntry(
+        id=15,
+        creator_user_id=2,
+        buyer_user_id=1,
+        paid_coin_spend_id=9,
+        source_type="author_bundle",
+        source_id=55,
+        gross_stars_milli=40_000,
+        share_stars_milli=16_000,
+        reserved_stars_milli=0,
+        settled_stars_milli=0,
+        available_at=datetime.now(timezone.utc),
+    )
+    session = RevenueSession(spends=[spend], entries=[existing])
+
+    result = await record_creator_share_for_transaction(
+        session,
+        transaction_id=77,
+        buyer_user_id=1,
+        creator_user_id=2,
+        source_type="author_bundle",
+        source_id=55,
+    )
+
+    assert result.paid_cc_spent == 20
+    assert result.creator_stars_milli == 0
+    assert not any(isinstance(item, CreatorEarningEntry) for item in session.added)
