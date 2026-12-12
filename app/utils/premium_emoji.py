@@ -4,7 +4,7 @@ from typing import Any
 from aiogram import Bot
 from aiogram.client.default import Default
 from aiogram.client.session.middlewares.manager import NextRequestMiddlewareType
-from aiogram.enums import ParseMode
+from aiogram.enums import ButtonStyle, ParseMode
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import TelegramMethod
 from aiogram.types import InlineKeyboardMarkup, ReplyKeyboardMarkup
@@ -85,8 +85,61 @@ EMOJI_IDS = {
     "👥": "5258513401784573443",
 }
 
+# Several legacy screens use alternate Unicode presentation forms or older glyphs.
+# Reuse only IDs already present in the project's curated Telegram custom-emoji pack.
+_EMOJI_ALIASES = {
+    "⚠": "⚠️",
+    "⬅": "⬅️",
+    "↩": "⬅️",
+    "↩️": "⬅️",
+    "▶": "▶️",
+    "◀": "◀️",
+    "➡": "➡️",
+    "💸": "💰",
+    "📋": "📝",
+    "📦": "📁",
+    "📢": "📣",
+    "🧾": "📝",
+    "📂": "📁",
+    "✏": "📝",
+    "✏️": "📝",
+    "🏷": "📌",
+    "🏷️": "📌",
+    "🔁": "🔄",
+    "🟢": "✅",
+    "📷": "🖼",
+    "✍": "📝",
+    "✍️": "📝",
+    "📨": "💬",
+    "⏹": "⏸",
+    "🛒": "💰",
+    "🔀": "🔄",
+    "🕶": "😎",
+    "🌟": "⭐",
+    "🔐": "🔒",
+    "🔕": "🔔",
+    "🙈": "🔒",
+    "😀": "😎",
+    "😘": "👋",
+    "ℹ": "ℹ️",
+}
+_EMOJI_TO_ID = {
+    **EMOJI_IDS,
+    **{
+        alias: EMOJI_IDS[target]
+        for alias, target in _EMOJI_ALIASES.items()
+    },
+}
 _EMOJI_PATTERN = re.compile(
-    "|".join(re.escape(symbol) for symbol in sorted(EMOJI_IDS, key=len, reverse=True))
+    "|".join(re.escape(symbol) for symbol in sorted(_EMOJI_TO_ID, key=len, reverse=True))
+)
+
+_DANGER_CALLBACKS = (
+    "cancel", "delete", "reject", "complain", "report", "block", "remove",
+)
+_SUCCESS_CALLBACKS = (
+    "confirm", "buy", "publish", "send", "approve", "claim", "enable",
+    "save", "activate", "check",
 )
 _BUTTON_TEXT = {
     "⭐": " звёзд",
@@ -99,13 +152,15 @@ _BUTTON_FALLBACK_TEXT = {
     "⬅️": "Назад",
     "➡️": "Далее",
     "▶️": "Далее",
+    "↩": "Назад",
+    "↩️": "Назад",
 }
 
 
 def premiumize_text(text: str) -> str:
     return _EMOJI_PATTERN.sub(
         lambda match: (
-            f'<tg-emoji emoji-id="{EMOJI_IDS[match.group()]}">'
+            f'<tg-emoji emoji-id="{_EMOJI_TO_ID[match.group()]}">'
             f"{match.group()}</tg-emoji>"
         ),
         text,
@@ -135,12 +190,22 @@ def premiumize_markup(markup: Any) -> tuple[Any, bool]:
     for button in _buttons(updated):
         text = button.text
         first = _EMOJI_PATTERN.search(text)
+        callback_data = button.callback_data or ""
+        if button.style is None and callback_data:
+            action = callback_data.rsplit(":", 1)[-1].lower()
+            if any(token in action for token in _DANGER_CALLBACKS):
+                button.style = ButtonStyle.DANGER
+                changed = True
+            elif any(token in action for token in _SUCCESS_CALLBACKS):
+                button.style = ButtonStyle.SUCCESS
+                changed = True
+
         if first and not button.icon_custom_emoji_id:
-            button.icon_custom_emoji_id = EMOJI_IDS[first.group()]
+            button.icon_custom_emoji_id = _EMOJI_TO_ID[first.group()]
             changed = True
         if first:
             strip_first = not button.icon_custom_emoji_id or (
-                button.icon_custom_emoji_id == EMOJI_IDS[first.group()]
+                button.icon_custom_emoji_id == _EMOJI_TO_ID[first.group()]
             )
 
             def replace(match: re.Match[str]) -> str:

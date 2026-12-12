@@ -82,8 +82,8 @@ def _welcome_text(is_premium: bool = False) -> str:
         "Кружки · авторы · коллекции.\n"
         f"🎬 Просмотр — {viewing}.\n"
         "💎 Premium — безлимитные просмотры.\n"
-        f"🎁 Новичкам: +{start_bonus} CC.\n\n"
-        "Выбери раздел ниже 👇"
+        f"🎁 Стартовый бонус: +{start_bonus} CC.\n\n"
+        "Выберите раздел в меню ниже."
     )
 
 
@@ -296,8 +296,8 @@ async def _claim_daily(telegram_id: int) -> tuple[int, int, bool]:
 
 def _daily_text(reward: int, streak: int, *, ads_disabled: bool = False) -> str:
     return (
-        f"<b>🎁 +{reward} CC</b>\n"
-        f"🔥 Серия: <b>{streak} дн.</b>\n"
+        f"<b>🎁 Ежедневный бонус: +{reward} CC</b>\n"
+        f"🔥 Серия входов: <b>{streak} дн.</b>\n"
         f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>."
     )
 

@@ -1336,3 +1336,36 @@ def test_notification_settings_keep_reactivation_reminders_enabled(monkeypatch):
         callback.startswith("notifications:reactivation:")
         for callback in callbacks
     )
+
+
+
+def test_premium_emoji_covers_legacy_glyphs_and_styles_actions():
+    from aiogram.enums import ButtonStyle
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+    from app.utils.premium_emoji import EMOJI_IDS, premiumize_markup, premiumize_text
+
+    rendered = premiumize_text("💸 Выплата · 📦 набор · ⚠️ важно")
+    assert '<tg-emoji emoji-id="' + EMOJI_IDS["💰"] + '">💸</tg-emoji>' in rendered
+    assert '<tg-emoji emoji-id="' + EMOJI_IDS["📁"] + '">📦</tg-emoji>' in rendered
+    assert '<tg-emoji emoji-id="' + EMOJI_IDS["⚠️"] + '">⚠️</tg-emoji>' in rendered
+
+    markup = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(
+            text="🗑 Удалить",
+            callback_data="admin:circle:delete",
+        ),
+        InlineKeyboardButton(
+            text="✅ Подтвердить",
+            callback_data="publish:confirm",
+        ),
+    ]])
+    styled, changed = premiumize_markup(markup)
+    assert changed
+    danger, success = styled.inline_keyboard[0]
+    assert danger.style == ButtonStyle.DANGER
+    assert success.style == ButtonStyle.SUCCESS
+    assert danger.icon_custom_emoji_id == EMOJI_IDS["🗑"]
+    assert success.icon_custom_emoji_id == EMOJI_IDS["✅"]
+    assert danger.text == "Удалить"
+    assert success.text == "Подтвердить"
