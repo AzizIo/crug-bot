@@ -730,8 +730,13 @@ async def show_my_circles(callback: types.CallbackQuery):
     )] for circle in circles]
     rows.append([types.InlineKeyboardButton(text="◀️ Профиль", callback_data="profile")])
     await callback.message.answer(
-        "<b>🎬 Мои кружки</b>\n"
-        + (f"Показаны последние {len(circles)}." if circles else "Вы ещё не загрузили кружки."),
+        "<b>🎬 МОИ КРУЖКИ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        + (
+            f"📊 Показаны последние {len(circles)} публикаций."
+            if circles
+            else "📭 Вы ещё не загружали кружки. Начните с кнопки «Загрузить» в профиле автора."
+        ),
         reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows),
     )
     await callback.answer()
@@ -777,11 +782,13 @@ async def show_my_circle(callback: types.CallbackQuery):
         else "Без категории"
     )
     await callback.message.answer(
-        f"<b>{escape(circle.title or f'Кружок #{circle.id}')}</b>\n"
-        f"Категория: {escape(category_name)}\n"
-        f"Стоимость просмотра: <b>1 Circle Coin</b>\n"
-        f"Статус: <b>{status_labels.get(circle.status, escape(circle.status))}</b>\n"
-        f"Просмотры: <b>{circle.views}</b>"
+        f"<b>🎬 {escape(circle.title or f'КРУЖОК #{circle.id}')}</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"🏷 <b>Категория:</b> {escape(category_name)}\n"
+        f"💰 <b>Просмотр:</b> 1 CC\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"📌 <b>Статус:</b> {status_labels.get(circle.status, escape(circle.status))}\n"
+        f"👁 <b>Просмотры:</b> {circle.views}"
     )
 
 
