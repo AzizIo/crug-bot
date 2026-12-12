@@ -784,9 +784,11 @@ async def _next_profile_card(
         return False
 
     text = (
-        f"<b>👥 АНКЕТА АВТОРА</b>\n"
-        f"<b>{escape(profile.nickname)}</b>\n"
+        "<b>👥 АНКЕТА АВТОРА</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"✨ <b>{escape(profile.nickname)}</b>\n"
         f"{escape(profile.description[:300]) if profile.description else 'Описание не указано'}\n"
+        "━━━━━━━━━━━━━━━━━━\n"
         f"🎬 Кружков: <b>{circle_count}</b>"
     )
     text += f"\n🎁 Доступных наборов: <b>{bundle_count or 0}</b>"
