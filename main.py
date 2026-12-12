@@ -6,6 +6,7 @@ from app.bot import bot, dp
 from app.handlers import (
     admin_router,
     author_bundles_router,
+    creator_finance_router,
     categories_admin_router,
     coin_checks_router,
     feed_router,
@@ -24,6 +25,7 @@ from app.middleware import (
 from app.services.economy import expire_due_coin_check_credits
 from app.services.reactivation import run_reactivation_scheduler
 from app.services.content_notifications import run_content_notification_scheduler
+from app.services.creator_revenue import run_creator_stars_payout_scheduler
 
 
 def setup_routers():
@@ -37,6 +39,7 @@ def setup_routers():
         categories_admin_router,
         coin_checks_router,
         withdrawals_router,
+        creator_finance_router,
         admin_router,
     )
     dp.message.outer_middleware(BlockedUserMiddleware())
@@ -82,16 +85,22 @@ async def main():
         run_coin_check_expiration_scheduler(),
         name="circle-nova-coin-check-expiration",
     )
+    creator_payout_task = asyncio.create_task(
+        run_creator_stars_payout_scheduler(),
+        name="circle-nova-creator-stars-payouts",
+    )
     try:
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
         reactivation_task.cancel()
         content_notification_task.cancel()
         coin_expiration_task.cancel()
+        creator_payout_task.cancel()
         for task in (
             reactivation_task,
             content_notification_task,
             coin_expiration_task,
+            creator_payout_task,
         ):
             try:
                 await task

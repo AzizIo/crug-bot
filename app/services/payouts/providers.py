@@ -41,7 +41,10 @@ class PayoutProvider(Protocol):
         currency: str,
         destination: str,
         idempotency_key: str,
+        skip_recipient_validation: bool = False,
     ) -> PayoutResult: ...
+
+    async def get_transfer(self, provider_transfer_id: str) -> PayoutResult: ...
 
     def verify_webhook(
         self,

@@ -4,10 +4,11 @@ import re
 from .config import PayoutConfig, PayoutConfigurationError, get_payout_config
 from .disabled import DisabledPayoutProvider
 from .providers import PayoutProvider
+from .tgsuperstars import TgSuperstarsProvider
 
 
 ProviderFactory = Callable[[PayoutConfig], PayoutProvider]
-_PROVIDER_FACTORIES: dict[str, ProviderFactory] = {}
+_PROVIDER_FACTORIES: dict[str, ProviderFactory] = {"tgsuperstars": TgSuperstarsProvider}
 
 
 def register_provider(name: str, factory: ProviderFactory) -> None:
@@ -27,11 +28,21 @@ def payouts_enabled() -> bool:
         # Invalid settings must disable payouts, never crash a bot callback or
         # accidentally fall back to an alternate/manual transfer path.
         return False
-    return (
+    factory = _PROVIDER_FACTORIES.get(config.provider)
+    if not (
         config.enabled
         and config.earnings_enabled
-        and config.provider in _PROVIDER_FACTORIES
-    )
+        and factory is not None
+        and config.credentials_configured
+    ):
+        return False
+    try:
+        # Constructing the adapter validates the exact endpoint and required
+        # settings without making a network request.
+        factory(config)
+    except PayoutConfigurationError:
+        return False
+    return True
 
 
 def get_payout_provider() -> PayoutProvider:

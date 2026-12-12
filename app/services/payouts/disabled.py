@@ -9,6 +9,10 @@ class DisabledPayoutProvider:
     async def create_transfer(self, **_kwargs):
         raise PayoutProviderError("Creator payouts are disabled")
 
+    async def get_transfer(self, provider_transfer_id: str):
+        del provider_transfer_id
+        raise PayoutProviderError("Creator payouts are disabled")
+
     def verify_webhook(
         self,
         *,

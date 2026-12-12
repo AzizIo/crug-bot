@@ -259,7 +259,7 @@ async def test_tgsuperstars_marks_rate_limit_as_retryable(monkeypatch):
     [
         ({"order_id": "PA-1", "status": "completed", "refunded": False}, "paid"),
         ({"order_id": "PA-2", "status": "processing", "refunded": False}, "processing"),
-        ({"order_id": "PA-3", "status": "partial", "refunded": False}, "processing"),
+        ({"order_id": "PA-3", "status": "partial", "refunded": False}, "manual_review"),
         ({"order_id": "PA-4", "status": "failed", "refunded": True}, "refunded"),
         ({"order_id": "PA-5", "status": "canceled", "refunded": True}, "refunded"),
         ({"order_id": "PA-6", "status": "failed", "refunded": False}, "manual_review"),
@@ -345,3 +345,26 @@ def test_provider_requires_canonical_https_endpoint(monkeypatch):
         TgSuperstarsProvider(
             replace(config, api_base_url="https://attacker.example/api/partner/v1")
         )
+
+
+def test_tgsuperstars_provider_can_poll_without_webhook_secret(monkeypatch):
+    config = _provider_config(monkeypatch)
+    monkeypatch.delenv("PAYOUT_WEBHOOK_SECRET", raising=False)
+    config = get_payout_config()
+    provider = TgSuperstarsProvider(
+        config,
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(200, json={"ok": True})
+        ),
+    )
+    assert provider.verify_webhook(payload=b"{}", headers={}) is False
+
+
+def test_tgsuperstars_is_registered_when_both_switches_and_api_key_are_set(monkeypatch):
+    _clear_tgsuperstars_env(monkeypatch)
+    monkeypatch.setenv("CREATOR_EARNINGS_ENABLED", "true")
+    monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "true")
+    monkeypatch.setenv("PAYOUT_PROVIDER", "tgsuperstars")
+    monkeypatch.setenv("PAYOUT_API_BASE_URL", TGSUPERSTARS_API_BASE_URL)
+    monkeypatch.setenv("PAYOUT_API_KEY", "pk_test_not_real")
+    assert payouts_enabled() is True

@@ -32,6 +32,10 @@ from .promotion import FirstPurchaseCampaign, FirstPurchaseBonusGrant
 from .platform_setting import PlatformSetting
 from .platform_text_setting import PlatformTextSetting
 from .creator_withdrawal import CreatorWithdrawal
+from .creator_revenue import (
+    PaidCoinLot, PaidCoinSpend, CreatorEarningEntry,
+    CreatorStarsWithdrawal, CreatorStarsWithdrawalItem,
+)
 from .coin_check import CoinCheck, CoinCheckRedemption
 from .content_engagement import (
     CircleCategoryVote,
@@ -49,6 +53,7 @@ __all__ = [
     "ContentCategory", "AuthorBundle", "AuthorBundleItem", "AuthorBundlePurchase",
     "AuthorBundlePurchaseItem",
     "ProfileModerationDecision", "ProfileView", "ProfileComplaint", "AdvertisingTask", "AdvertisingTaskCompletion",
+    "PaidCoinLot", "PaidCoinSpend", "CreatorEarningEntry", "CreatorStarsWithdrawal", "CreatorStarsWithdrawalItem",
     "FirstPurchaseCampaign", "FirstPurchaseBonusGrant",
     "PlatformSetting", "PlatformTextSetting", "CreatorWithdrawal", "CoinCheck", "CoinCheckRedemption",
     "CircleCategoryVote", "ContentNotificationCampaign", "ContentNotificationCounter",

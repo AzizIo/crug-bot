@@ -6,10 +6,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.payment import Payment
 from app.models.coin_check import CoinCheckRedemption
+from app.models.creator_revenue import PaidCoinLot, PaidCoinSpend
 from app.models.premium import PremiumSubscription
 from app.models.promotion import FirstPurchaseBonusGrant, FirstPurchaseCampaign
 from app.models.transaction import Transaction
 from app.models.user import User
+from app.models.creator_profile import CreatorProfile
 from app.models.videocircle import VideoCircle
 from app.models.videocircle_purchase import VideoCirclePurchase
 from app.models.viewrecord import ViewRecord
@@ -118,7 +120,14 @@ async def _expire_user_coin_check_credits(
         .order_by(CoinCheckRedemption.expires_at, CoinCheckRedemption.id)
         .with_for_update()
     )).all())
-    available = max(0, user.balance)
+    paid_lots = list((await session.scalars(
+        select(PaidCoinLot).where(
+            PaidCoinLot.user_id == user.id,
+            PaidCoinLot.remaining_cc > 0,
+        )
+    )).all())
+    protected_paid_cc = sum(int(lot.remaining_cc) for lot in paid_lots)
+    available = max(0, user.balance - protected_paid_cc)
     expired_total = 0
     for lot in lots:
         lot_amount = int(lot.remaining_amount)
@@ -213,9 +222,17 @@ async def change_balance(
     idempotency_key: str | None = None,
     *,
     allow_negative: bool = False,
+    reversal_payment_id: int | None = None,
 ) -> Transaction:
+    """Change spendable CC while preserving the source of paid coin balances.
+
+    Promotional and historical balances are spent first. Only the exact paid
+    CC portion creates PaidCoinSpend rows that can later generate creator Stars.
+    """
     if not isinstance(amount, int) or isinstance(amount, bool):
         raise ValueError("Сумма должна быть целым числом")
+    if reversal_payment_id is not None and (amount >= 0 or not allow_negative):
+        raise ValueError("Некорректный возврат оплаченного пакета")
 
     user = await _lock_user(session, user)
     if idempotency_key:
@@ -235,6 +252,60 @@ async def change_balance(
         raise ValueError("Сумма выходит за пределы хранения Circles Coin")
 
     now = datetime.now(timezone.utc)
+    if reversal_payment_id is not None:
+        lot = await session.scalar(
+            select(PaidCoinLot)
+            .where(
+                PaidCoinLot.payment_id == reversal_payment_id,
+                PaidCoinLot.user_id == user.id,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        other_lots = list((await session.scalars(
+            select(PaidCoinLot)
+            .where(
+                PaidCoinLot.user_id == user.id,
+                PaidCoinLot.remaining_cc > 0,
+                PaidCoinLot.id != (lot.id if lot else -1),
+            )
+            .with_for_update()
+        )).all())
+        other_paid_cc = sum(int(item.remaining_cc) for item in other_lots)
+        new_balance = user.balance + amount
+
+        if lot is not None:
+            if lot.remaining_cc != lot.total_cc:
+                raise ValueError(
+                    "Пакет уже частично потрачен. Автоматический возврат остановлен "
+                    "для ручной финансовой сверки."
+                )
+            if new_balance < other_paid_cc or new_balance < 0:
+                raise ValueError(
+                    "Возврат затронет другие оплаченные монеты. Нужна ручная сверка."
+                )
+            lot.remaining_cc = 0
+            lot.remaining_stars_milli = 0
+            user.balance = new_balance
+            transaction = Transaction(
+                user_id=user.id,
+                amount=amount,
+                type=kind,
+                description=description,
+                idempotency_key=idempotency_key,
+            )
+            session.add(transaction)
+            await session.flush()
+            return transaction
+
+        # A legacy payment has no paid-coin lot. It may be refunded automatically
+        # only when no post-ledger paid balance exists that could be debited by it.
+        if other_paid_cc:
+            raise ValueError(
+                "Старый платёж нельзя автоматически вернуть после новых пополнений. "
+                "Нужна ручная финансовая сверка."
+            )
+
     if amount < 0:
         await _expire_user_coin_check_credits(session, user, now)
 
@@ -243,17 +314,50 @@ async def change_balance(
         raise ValueError("Недостаточно Circles Coin")
     if new_balance < MIN_BALANCE or new_balance > MAX_BALANCE:
         raise ValueError("Баланс выходит за пределы хранения Circles Coin")
+
+    paid_lots: list[PaidCoinLot] = []
+    paid_balance_cc = 0
+    paid_to_spend = 0
+    bonus_to_consume = 0
     if amount < 0:
-        # Negative balance adjustments (including refunds that may create debt)
-        # also consume promotional credits. Otherwise a later top-up could make
-        # already-reversed check coins appear spendable and expire twice.
-        await _consume_active_coin_check_credits(
-            session,
-            user,
-            -amount,
-            now,
-            only_after_permanent=allow_negative,
-        )
+        paid_lots = list((await session.scalars(
+            select(PaidCoinLot)
+            .where(
+                PaidCoinLot.user_id == user.id,
+                PaidCoinLot.remaining_cc > 0,
+            )
+            .order_by(PaidCoinLot.created_at, PaidCoinLot.id)
+            .with_for_update()
+        )).all())
+        paid_balance_cc = sum(int(lot.remaining_cc) for lot in paid_lots)
+
+        if allow_negative:
+            # Promo refunds/adjustments may not consume cash-backed CC lots.
+            if paid_balance_cc > 0 and new_balance < paid_balance_cc:
+                raise ValueError(
+                    "Операция затронет другие оплаченные CC. Автоматический возврат остановлен "
+                    "для ручной финансовой сверки."
+                )
+            await _consume_active_coin_check_credits(
+                session,
+                user,
+                -amount,
+                now,
+                only_after_permanent=True,
+            )
+        else:
+            bonus_available = max(0, int(user.balance) - paid_balance_cc)
+            bonus_to_consume = min(-amount, bonus_available)
+            paid_to_spend = max(0, -amount - bonus_available)
+            if paid_to_spend > paid_balance_cc:
+                raise ValueError("Недостаточно Circles Coin")
+            if bonus_to_consume:
+                await _consume_active_coin_check_credits(
+                    session,
+                    user,
+                    bonus_to_consume,
+                    now,
+                )
 
     user.balance = new_balance
     transaction = Transaction(
@@ -265,8 +369,33 @@ async def change_balance(
     )
     session.add(transaction)
     await session.flush()
-    return transaction
 
+    remaining_to_spend = paid_to_spend
+    for lot in paid_lots:
+        if remaining_to_spend <= 0:
+            break
+        lot_cc_before = int(lot.remaining_cc)
+        lot_stars_before = int(lot.remaining_stars_milli)
+        cc_spent = min(lot_cc_before, remaining_to_spend)
+        if cc_spent == lot_cc_before:
+            stars_spent = lot_stars_before
+        else:
+            stars_spent = lot_stars_before * cc_spent // lot_cc_before
+        if cc_spent and stars_spent:
+            lot.remaining_cc = lot_cc_before - cc_spent
+            lot.remaining_stars_milli = lot_stars_before - stars_spent
+            session.add(PaidCoinSpend(
+                transaction_id=transaction.id,
+                lot_id=lot.id,
+                paid_cc=cc_spent,
+                paid_stars_milli=stars_spent,
+            ))
+        remaining_to_spend -= cc_spent
+
+    if remaining_to_spend:
+        raise RuntimeError("Paid CC ledger could not cover the spend it reserved")
+    await session.flush()
+    return transaction
 
 async def credit_withdrawable_balance(
     session: AsyncSession,
@@ -333,20 +462,51 @@ async def charge_feed_view(
         return 0, user.balance
 
     cost = configured_feed_view_cost()
-    if cost:
-        balance_before = user.balance
-        await change_balance(
-            session,
-            user,
-            -cost,
-            "feed_view",
-            f"Просмотр кружка #{videocircle_id}",
-            idempotency_key=f"feed-view:{user.id}:{videocircle_id}",
-        )
-        if user.balance == balance_before:
-            return 0, user.balance
-    return cost, user.balance
+    if not cost:
+        return 0, user.balance
+    balance_before = user.balance
+    transaction = await change_balance(
+        session,
+        user,
+        -cost,
+        "feed_view",
+        f"Просмотр кружка #{videocircle_id}",
+        idempotency_key=f"feed-view:{user.id}:{videocircle_id}",
+    )
+    if user.balance == balance_before:
+        return 0, user.balance
 
+    # A paid feed view belongs to the creator of the approved public circle.
+    # Premium/free grants never reach this branch; admin and non-approved
+    # profiles are not monetized, while hidden/feed-anonymous creators remain
+    # eligible because their content was intentionally shown in the feed.
+    circle = await session.scalar(
+        select(VideoCircle).where(
+            VideoCircle.id == videocircle_id,
+            VideoCircle.status == "approved",
+            VideoCircle.is_moderated.is_(True),
+        )
+    )
+    if circle and circle.author_id != user.id:
+        author = await session.scalar(
+            select(User).where(User.id == circle.author_id)
+        )
+        profile = await session.scalar(
+            select(CreatorProfile).where(CreatorProfile.user_id == circle.author_id)
+        )
+        from app.services.marketplace import creator_can_publish
+        from app.services.creator_revenue import record_creator_share_for_transaction
+
+        if creator_can_publish(author, profile):
+            await record_creator_share_for_transaction(
+                session,
+                transaction_id=transaction.id,
+                buyer_user_id=user.id,
+                creator_user_id=circle.author_id,
+                source_type="feed_view",
+                source_id=circle.id,
+            )
+    return cost, user.balance
 
 async def claim_stars_payment(
     session: AsyncSession,
@@ -425,6 +585,15 @@ async def apply_stars_pack_payment(
         f"Покупка {coins} Circles Coin за Telegram Stars",
         idempotency_key=f"stars-pack:{charge_id}",
     )
+    session.add(PaidCoinLot(
+        user_id=user.id,
+        payment_id=payment.id,
+        total_cc=coins,
+        remaining_cc=coins,
+        total_stars_milli=stars * 1000,
+        remaining_stars_milli=stars * 1000,
+    ))
+    await session.flush()
     await apply_first_purchase_bonus(
         session,
         user,
@@ -754,6 +923,7 @@ async def _apply_locked_payment_refund(
             f"Возврат покупки {coins} Circles Coin",
             idempotency_key=f"stars-pack-refund:{charge_id}",
             allow_negative=True,
+            reversal_payment_id=payment.id,
         )
         bonus_grant = await session.scalar(
             select(FirstPurchaseBonusGrant).where(

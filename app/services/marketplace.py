@@ -15,6 +15,7 @@ from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.services.admin_author import normalize_admin_circle_author_username
 from app.services.economy import change_balance
+from app.services.creator_revenue import record_creator_share_for_transaction
 from app.utils.telegram_ids import parse_telegram_id_list
 
 
@@ -415,7 +416,7 @@ async def purchase_contact(session: AsyncSession, buyer: User, author_id: int) -
     if buyer.balance < price:
         raise ValueError("Недостаточно Circles Coin")
 
-    # Contact opening remains a paid feature; no share is credited to authors.
+    # Only the paid-Star-backed part of the debit can generate a creator share.
     creator_amount = 0
     commission_amount = price
     idempotency_key = f"contact:{buyer.id}:{author.id}"
@@ -434,7 +435,25 @@ async def purchase_contact(session: AsyncSession, buyer: User, author_id: int) -
     )
     session.add(purchase)
     await session.flush()
-    await change_balance(session, buyer, -price, "contact_purchase", f"Открытие контакта автора #{author.id}", idempotency_key=f"{idempotency_key}:buyer")
+    transaction = await change_balance(
+        session,
+        buyer,
+        -price,
+        "contact_purchase",
+        f"Открытие контакта автора #{author.id}",
+        idempotency_key=f"{idempotency_key}:buyer",
+    )
+    accrual = await record_creator_share_for_transaction(
+        session,
+        transaction_id=transaction.id,
+        buyer_user_id=buyer.id,
+        creator_user_id=author.id,
+        source_type="contact_purchase",
+        source_id=purchase.id,
+    )
+    purchase.creator_amount = accrual.creator_cc_share
+    purchase.commission_amount = price - accrual.creator_cc_share
+    await session.flush()
     return purchase, username, True
 
 

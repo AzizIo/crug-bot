@@ -1,9 +1,8 @@
 """TgSuperstars Telegram Stars delivery adapter.
 
-This adapter is intentionally NOT registered in the production provider
-registry yet. It can be exercised with a mock HTTP transport, but live requests
-remain unreachable from application payout flows until the owner approves
-earnings/payout activation and the adapter is explicitly registered.
+Live delivery remains fail-closed unless both creator earnings and payout
+switches are enabled and valid provider credentials are configured.
+Order status is reconciled by polling the provider API.
 """
 from __future__ import annotations
 
@@ -90,9 +89,12 @@ def _map_order_result(payload: Any, *, idempotent_replay: bool = False) -> Payou
 
     if raw_status == "completed":
         status = "paid"
-    elif raw_status in {"processing", "partial"}:
-        # A partial or processing order must remain reserved for reconciliation.
+    elif raw_status == "processing":
         status = "processing"
+    elif raw_status == "partial":
+        # The provider documents the status but not a guaranteed final
+        # delivered quantity. Hold the full reservation for operator review.
+        status = "manual_review"
     elif raw_status in {"failed", "canceled"}:
         # The provider documents a manual-review state where status is failed
         # but refunded=false. Never release a creator's reserved amount then.
@@ -137,8 +139,6 @@ class TgSuperstarsProvider:
             )
         if not config.api_key:
             raise PayoutConfigurationError("TgSuperstars API key is not configured")
-        if not config.webhook_secret:
-            raise PayoutConfigurationError("TgSuperstars webhook secret is not configured")
         self._config = config
         self._transport = transport
 
@@ -214,6 +214,7 @@ class TgSuperstarsProvider:
         currency: str,
         destination: str,
         idempotency_key: str,
+        skip_recipient_validation: bool = False,
     ) -> PayoutResult:
         self._ensure_live_calls_allowed()
         if currency != TGSUPERSTARS_CURRENCY:
@@ -231,14 +232,17 @@ class TgSuperstarsProvider:
             follow_redirects=False,
             transport=self._transport,
         ) as client:
-            # Resolve the username before placing an order. This endpoint is
-            # read-only and does not debit the partner's prepaid account.
-            await self._request(
-                client,
-                "POST",
-                "validate/recipient",
-                json_body={"type": "stars", "username": username},
-            )
+            # Validate the destination before the first order attempt. On
+            # a retry after a timeout, skip this separate read-only request:
+            # the same idempotency key must be replayed at POST /orders first,
+            # because the provider may already have accepted the original order.
+            if not skip_recipient_validation:
+                await self._request(
+                    client,
+                    "POST",
+                    "validate/recipient",
+                    json_body={"type": "stars", "username": username},
+                )
             response = await self._request(
                 client,
                 "POST",
