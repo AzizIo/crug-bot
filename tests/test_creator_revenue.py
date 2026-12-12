@@ -4,6 +4,7 @@ import pytest
 
 from app.models.creator_revenue import CreatorEarningEntry, PaidCoinSpend
 from app.services.creator_revenue import (
+    creator_earnings_hold_days,
     creator_share_percent,
     record_creator_share_for_transaction,
 )
@@ -88,7 +89,8 @@ async def test_creator_receives_40_percent_of_paid_stars_only(monkeypatch, sourc
     assert entries[0].creator_user_id == 2
     assert entries[0].buyer_user_id == 1
     assert entries[0].source_id == 55
-    assert entries[0].available_at > datetime.now(timezone.utc)
+    assert creator_earnings_hold_days() == 0
+    assert entries[0].available_at <= datetime.now(timezone.utc)
 
 
 @pytest.mark.asyncio
@@ -108,6 +110,11 @@ async def test_creator_share_is_not_accrued_when_earnings_switch_is_off(monkeypa
     assert result.paid_cc_spent == 0
     assert result.creator_stars_milli == 0
     assert session.added == []
+
+
+def test_creator_earnings_ignore_legacy_21_day_environment_setting(monkeypatch):
+    monkeypatch.setenv("CREATOR_EARNINGS_HOLD_DAYS", "21")
+    assert creator_earnings_hold_days() == 0
 
 
 def test_creator_share_defaults_to_40_percent_and_rejects_bad_values(monkeypatch):
