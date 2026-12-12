@@ -70,10 +70,11 @@ def test_welcome_and_premium_copy_use_actual_product_benefits(monkeypatch):
     premium_welcome = _welcome_text(is_premium=True)
     premium = _premium_text()
 
-    assert "Стартовый бонус: +250 CC" in welcome
+    assert "Стартовый бонус: <b>+250 CC</b>" in welcome
     assert "1 CC за кружок" in welcome
     assert "безлимит с Premium" in premium_welcome
-    assert "безлимитные просмотры кружков" in premium.lower()
+    assert "просматривайте без ограничений" in premium.lower()
+    assert "не нужно тратить cc" in premium.lower()
     assert "ежедневная награда" not in premium.lower()
 
 
@@ -107,6 +108,28 @@ def test_daily_reward_copy_does_not_promise_growth_after_the_cap():
     assert "+100 CC" in text
     assert "завтра" not in text.lower()
 
+
+
+def test_creator_onboarding_copy_is_split_into_clear_sections():
+    from app.handlers.profiles import CREATOR_INTRO_TEXT
+
+    assert "<b>🌟 СТАНЬ АВТОРОМ KRUGIO</b>" in CREATOR_INTRO_TEXT
+    assert "🎬 <b>Создавай и публикуй</b>" in CREATOR_INTRO_TEXT
+    assert "🎁 <b>Награда за публикации</b>" in CREATOR_INTRO_TEXT
+    assert "💸 <b>Доля с покупок</b>" in CREATOR_INTRO_TEXT
+    assert "🛡 <b>Правила публикации</b>" in CREATOR_INTRO_TEXT
+    assert CREATOR_INTRO_TEXT.count("━━━━━━━━━━━━━━━━━━") >= 3
+
+
+def test_daily_bonus_copy_groups_reward_and_status():
+    from app.handlers.start import _daily_text
+
+    text = _daily_text(12, 4)
+
+    assert "<b>🎁 ЕЖЕДНЕВНЫЙ БОНУС</b>" in text
+    assert "✨ <b>+12 CC</b> уже начислено" in text
+    assert "🔥 <b>Ваша серия входов</b>" in text
+    assert "━━━━━━━━━━━━━━━━━━" in text
 
 def test_more_menu_does_not_expose_removed_sections():
     from app.utils.ui import more_menu
@@ -1223,8 +1246,8 @@ def test_reactivation_reminders_are_mandatory_and_ads_remain_independent(monkeyp
         disable_new_circle_notifications=False,
     )
     text, keyboard = _notification_settings_view(user)
-    assert "Рекламные задания: <b>отключены</b>" in text
-    assert "Напоминания о возвращении: <b>включены</b>" in text
+    assert "<b>Рекламные задания</b>\nСтатус: <b>отключены</b>" in text
+    assert "<b>Напоминания о возвращении</b>\nСтатус: <b>включены</b>" in text
     callbacks = [
         button.callback_data
         for row in keyboard.inline_keyboard
@@ -1239,8 +1262,8 @@ def test_reactivation_reminders_are_mandatory_and_ads_remain_independent(monkeyp
     user.disable_ads = False
     user.disable_reactivation = True  # Legacy opt-out is displayed as enabled.
     text, keyboard = _notification_settings_view(user)
-    assert "Рекламные задания: <b>включены</b>" in text
-    assert "Напоминания о возвращении: <b>включены</b>" in text
+    assert "<b>Рекламные задания</b>\nСтатус: <b>включены</b>" in text
+    assert "<b>Напоминания о возвращении</b>\nСтатус: <b>включены</b>" in text
     callbacks = [
         button.callback_data
         for row in keyboard.inline_keyboard
@@ -1324,8 +1347,8 @@ def test_notification_settings_keep_reactivation_reminders_enabled(monkeypatch):
         disable_new_circle_notifications=False,
     )
     text, keyboard = _notification_settings_view(user)
-    assert "Рекламные задания: <b>отключены</b>" in text
-    assert "Напоминания о возвращении: <b>включены</b>" in text
+    assert "<b>Рекламные задания</b>\nСтатус: <b>отключены</b>" in text
+    assert "<b>Напоминания о возвращении</b>\nСтатус: <b>включены</b>" in text
     callbacks = [
         button.callback_data
         for row in keyboard.inline_keyboard
