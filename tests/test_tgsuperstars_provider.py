@@ -59,6 +59,16 @@ def test_author_earnings_and_payouts_are_disabled_by_default(monkeypatch):
     assert payouts_enabled() is False
 
 
+def test_legacy_and_custom_minimum_settings_never_lower_the_200_star_floor(monkeypatch):
+    _clear_tgsuperstars_env(monkeypatch)
+
+    monkeypatch.setenv("CREATOR_PAYOUT_MIN_STARS", "50")
+    assert get_payout_config().minimum_stars == 200
+
+    monkeypatch.setenv("CREATOR_PAYOUT_MIN_STARS", "250")
+    assert get_payout_config().minimum_stars == 250
+
+
 def test_minimum_creator_payout_is_200_stars_and_platform_max_is_50000():
     assert MIN_CREATOR_PAYOUT_STARS == 200
     assert MAX_CREATOR_PAYOUT_STARS == 50_000
@@ -122,7 +132,7 @@ async def test_tgsuperstars_creates_stars_order_after_recipient_validation(monke
                 "order_id": "PA-12345",
                 "type": "stars",
                 "status": "processing",
-                "quantity": 50,
+                "quantity": 200,
                 "recipient": "@creator_name",
                 "refunded": False,
             },
@@ -153,7 +163,7 @@ async def test_tgsuperstars_refuses_real_network_calls_while_features_are_disabl
 
     with pytest.raises(PayoutProviderError, match="disabled"):
         await provider.create_transfer(
-            amount_minor=50,
+            amount_minor=200,
             currency="XTR",
             destination="@creator_name",
             idempotency_key="withdrawal-live-disabled",
@@ -188,17 +198,17 @@ async def test_tgsuperstars_rejects_non_stars_currency_and_invalid_destination(m
     )
     with pytest.raises(ValueError, match="XTR"):
         await provider.create_transfer(
-            amount_minor=50,
+            amount_minor=200,
             currency="USD",
             destination="@creator_name",
-            idempotency_key="withdrawal-50",
+            idempotency_key="withdrawal-200",
         )
     with pytest.raises(ValueError, match="username"):
         await provider.create_transfer(
-            amount_minor=50,
+            amount_minor=200,
             currency="XTR",
             destination="https://t.me/creator_name",
-            idempotency_key="withdrawal-50",
+            idempotency_key="withdrawal-200",
         )
 
 
@@ -219,7 +229,7 @@ async def test_tgsuperstars_does_not_create_order_when_recipient_validation_fail
     )
     with pytest.raises(PayoutProviderError) as error:
         await provider.create_transfer(
-            amount_minor=50,
+            amount_minor=200,
             currency="XTR",
             destination="@creator_name",
             idempotency_key="withdrawal-bad-recipient",
@@ -244,7 +254,7 @@ async def test_tgsuperstars_marks_rate_limit_as_retryable(monkeypatch):
     )
     with pytest.raises(PayoutProviderError) as error:
         await provider.create_transfer(
-            amount_minor=50,
+            amount_minor=200,
             currency="XTR",
             destination="@creator_name",
             idempotency_key="withdrawal-rate-limit",
