@@ -10,6 +10,7 @@ from .config import (
     PayoutConfigurationError,
     creator_earnings_enabled,
     get_payout_config,
+    get_minimum_creator_payout_stars,
 )
 from .registry import get_payout_provider, payouts_enabled, register_provider
 from .providers import PayoutProvider, PayoutResult, PayoutProviderError
@@ -26,6 +27,7 @@ __all__ = [
     "PayoutResult",
     "DisabledPayoutProvider",
     "get_payout_config",
+    "get_minimum_creator_payout_stars",
     "get_payout_provider",
     "payouts_enabled",
     "register_provider",
