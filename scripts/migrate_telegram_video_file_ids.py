@@ -158,6 +158,20 @@ async def run_transfer(args: argparse.Namespace) -> int:
     if not admin_ids:
         raise RuntimeError("ADMIN_IDS must contain the administrator's Telegram user ID")
 
+    migration_chat_raw = os.getenv("ADMIN_MIGRATION_CHAT_ID", "").strip()
+    if migration_chat_raw:
+        if not migration_chat_raw.isascii() or not migration_chat_raw.isdecimal():
+            raise RuntimeError("ADMIN_MIGRATION_CHAT_ID must be a positive Telegram user ID")
+        chat_id = int(migration_chat_raw)
+        if chat_id <= 0 or chat_id not in admin_ids:
+            raise RuntimeError("ADMIN_MIGRATION_CHAT_ID must match one of the IDs in ADMIN_IDS")
+    elif len(admin_ids) == 1:
+        chat_id = admin_ids[0]
+    else:
+        raise RuntimeError(
+            "Set ADMIN_MIGRATION_CHAT_ID to the Telegram admin who has opened the new bot"
+        )
+
     mapping = load_state(args.state)
     old_bot = Bot(old_token)
     new_bot = Bot(new_token)
@@ -168,7 +182,6 @@ async def run_transfer(args: argparse.Namespace) -> int:
         print(f"Source bot: @{old_me.username or 'unknown'}")
         print(f"Destination bot: @{new_me.username or 'unknown'}")
         print("Credentials were not displayed.")
-        chat_id = admin_ids[0]
         all_ids = await get_distinct_file_ids()
         pending = [file_id for file_id in all_ids if file_id not in mapping]
         selected = pending[:args.limit] if args.limit else pending
