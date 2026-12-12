@@ -168,6 +168,7 @@ async def public_profile_text(profile: CreatorProfile, user: User, own: bool = F
     if own:
         parts.append(f"📦 Покупок наборов: <b>{stats['bundle_sales']}</b>")
         parts.append(f"🔓 Открытий контакта: <b>{stats['contact_sales']}</b>")
+        parts.append("💼 За каждый одобренный кружок начисляется разовый бонус 6 CC.")
         from app.services.creator_revenue import creator_share_percent
         from app.services.payouts import creator_earnings_enabled
         if creator_earnings_enabled():
