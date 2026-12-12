@@ -17,6 +17,7 @@ from app.services.coin_checks import redeem_coin_check
 from app.services.sponsors import (
     SponsorCheckUnavailable,
     check_sponsor_membership,
+    is_sponsor_member,
     sponsor_keyboard,
 )
 from app.utils.ui import LOGO, NAME, main_menu
@@ -232,6 +233,66 @@ async def _redeem_coin_check(bot: Bot, telegram_id: int, code: str, state: FSMCo
         f"💰 Вам начислено: <b>+{amount} CC</b>\n"
         "⏳ Монеты действуют 2 часа. После этого неиспользованный остаток сгорит."
     )
+
+
+@router.callback_query(F.data.startswith("sponsor:reward:check:"))
+async def check_sponsor_subscription_reward(callback: types.CallbackQuery):
+    raw_id = (callback.data or "").rsplit(":", 1)[-1]
+    if not raw_id.isascii() or not raw_id.isdecimal():
+        await callback.answer("Некорректный спонсор", show_alert=True)
+        return
+    sponsor_id = int(raw_id)
+    if not 0 < sponsor_id <= 2_147_483_647:
+        await callback.answer("Некорректный спонсор", show_alert=True)
+        return
+
+    async with AsyncSessionLocal() as session:
+        from app.models.sponsor import SponsorChannel
+        sponsor = await session.scalar(
+            select(SponsorChannel).where(SponsorChannel.id == sponsor_id)
+        )
+        if sponsor is None:
+            await callback.answer("Канал спонсора больше недоступен", show_alert=True)
+            return
+        chat_id = sponsor.chat_id
+
+    try:
+        member = await callback.bot.get_chat_member(
+            chat_id=chat_id,
+            user_id=callback.from_user.id,
+        )
+    except TelegramAPIError:
+        await callback.answer(
+            "Не удалось проверить подписку. Попробуйте позже.",
+            show_alert=True,
+        )
+        return
+
+    if not is_sponsor_member(member):
+        await callback.answer(
+            "Подписка пока не найдена. Подпишитесь на канал и проверьте снова.",
+            show_alert=True,
+        )
+        return
+
+    async with AsyncSessionLocal() as session:
+        from app.services.sponsor_notifications import award_sponsor_subscription_reward
+        try:
+            created = await award_sponsor_subscription_reward(
+                session,
+                telegram_id=callback.from_user.id,
+                sponsor_channel_id=sponsor_id,
+            )
+            await session.commit()
+        except ValueError as exc:
+            await session.rollback()
+            await callback.answer(str(exc), show_alert=True)
+            return
+
+    if created:
+        await callback.answer("Начислено +1 CC за подписку!", show_alert=True)
+    else:
+        await callback.answer("Награда за этот канал уже получена", show_alert=True)
 
 
 @router.callback_query(F.data == "sponsors:check")
