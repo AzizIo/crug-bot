@@ -2374,7 +2374,7 @@ async def receive_sponsor_channel(message: Message, state: FSMContext) -> None:
         sponsor = SponsorChannel(
             chat_id=str(chat.id),
             invite_url=invite_url,
-            title=f"Спонсор {len(sponsors) + 1}",
+            title=(getattr(chat, "title", None) or channel_username)[:128],
         )
         session.add(sponsor)
         await session.flush()
