@@ -1027,7 +1027,7 @@ async def _send_creator_intro(message: types.Message, telegram_id: int) -> None:
     )
 
 
-@router.message(F.text.func(lambda value: isinstance(value, str) and value.strip() == "💸 Стать автором"))
+@router.message(F.text.func(lambda value: isinstance(value, str) and value.strip() in {"💸 Стать автором", "🌟 Анкета автора"}))
 async def creator_onboarding_entry(message: types.Message, state: FSMContext) -> None:
     await state.clear()
     await _send_creator_intro(message, message.from_user.id)
