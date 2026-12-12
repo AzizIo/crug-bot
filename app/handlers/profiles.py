@@ -1313,7 +1313,7 @@ async def creator_onboarding_description(message: types.Message, state: FSMConte
         "<b>👤 ШАГ 3 ИЗ 4 · ИМЯ АВТОРА</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
         "Придумайте имя, которое увидят другие пользователи.\n"
-        "📏 От 2 до 32 символов."
+        "От 2 до 32 символов."
     )
 
 
