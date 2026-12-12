@@ -74,7 +74,7 @@ def creator_share_percent() -> int:
 
 def creator_earnings_hold_days() -> int:
     """Creator earnings have no maturity hold; legacy environment values are ignored."""
-    return 0
+    return DEFAULT_EARNINGS_HOLD_DAYS
 
 
 async def paid_cc_balance(session: AsyncSession, user_id: int) -> int:
@@ -98,7 +98,7 @@ async def record_creator_share_for_transaction(
 ) -> CreatorShareAccrual:
     """Credit 40% of the Stars basis used by one successful creator purchase/view.
 
-    A unique ledger row per paid-coin spend makes the operation idempotent. The
+    A unique ledger row per paid-coin spend makes the operation idempotent.
     The creator share is available immediately after the paid spend is recorded.
     """
     if creator_user_id == buyer_user_id or not creator_earnings_enabled():
