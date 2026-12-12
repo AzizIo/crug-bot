@@ -761,3 +761,21 @@ async def test_contact_sale_cannot_be_enabled_without_telegram_username(monkeypa
         show_alert=True,
     )
     callback.message.edit_text.assert_not_awaited()
+
+
+def test_admin_circle_author_profile_is_official_and_does_not_reveal_personal_identity():
+    from app.handlers.profiles import admin_author_profile_text
+
+    text = admin_author_profile_text(
+        published_circles=12,
+        views=345,
+        likes=67,
+        dislikes=8,
+    )
+
+    assert "ОФИЦИАЛЬНЫЙ АВТОР KRUGIO" in text
+    assert "Администрация KRUGIO BOT" in text
+    assert "Опубликовано кружков: <b>12</b>" in text
+    assert "Просмотров: <b>345</b>" in text
+    assert "узнать автора конкретного импортированного кружка" in text.lower()
+    assert "@" not in text

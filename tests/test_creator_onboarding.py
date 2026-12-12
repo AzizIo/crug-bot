@@ -22,9 +22,10 @@ class IntroSession:
 
 
 @pytest.mark.asyncio
-async def test_creator_intro_does_not_create_an_empty_profile(monkeypatch):
+async def test_creator_intro_is_a_separate_screen_and_does_not_create_a_profile(monkeypatch):
     user = SimpleNamespace(id=1, balance=12, premium_until=None)
-    session = IntroSession([user, user, None, 0, 0, 0, 0])
+    session = IntroSession([user, user, None])
+    monkeypatch.setenv("ADMIN_IDS", "")
     monkeypatch.setattr(profiles, "AsyncSessionLocal", lambda: session)
     create_profile = AsyncMock()
     monkeypatch.setattr(profiles, "get_or_create_profile", create_profile)
@@ -33,9 +34,48 @@ async def test_creator_intro_does_not_create_an_empty_profile(monkeypatch):
     await profiles._send_creator_intro(message, telegram_id=123)
 
     message.answer.assert_awaited_once()
-    assert profiles.CREATOR_INTRO_TEXT in message.answer.await_args.args[0]
-    assert "📊 Твоя статистика" in message.answer.await_args.args[0]
+    shown_text = message.answer.await_args.args[0]
+    assert shown_text == profiles.CREATOR_INTRO_TEXT
+    assert "📊" not in shown_text
+    keyboard = message.answer.await_args.kwargs["reply_markup"]
+    button = keyboard.inline_keyboard[0][0]
+    assert button.text == "🚀 Начать создание анкеты"
+    assert button.callback_data == "creator:onboarding:agree"
     create_profile.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_my_profile_shows_statistics_with_separate_inline_creator_entry(monkeypatch):
+    user = SimpleNamespace(
+        id=1,
+        telegram_id=123,
+        balance=12,
+        premium_until=None,
+        withdrawable_balance=0,
+    )
+    session = IntroSession([user, user, None, 3, 44, 12, 2])
+    monkeypatch.setenv("ADMIN_IDS", "")
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", lambda: session)
+
+    text, keyboard = await profiles._own_profile_presentation(
+        session,
+        user,
+        profile=None,
+    )
+
+    assert "МОЙ ПРОФИЛЬ" in text
+    assert "Одобрено кружков: <b>3</b>" in text
+    assert "Просмотров: <b>44</b>" in text
+    assert "Баланс: <b>12 CC</b>" in text
+    buttons = [
+        button
+        for row in keyboard.inline_keyboard
+        for button in row
+    ]
+    assert [(button.text, button.callback_data) for button in buttons] == [
+        ("🌟 Стать автором", "creator:onboarding"),
+        ("🏠 Главное меню", "menu"),
+    ]
 
 
 @pytest.mark.asyncio
