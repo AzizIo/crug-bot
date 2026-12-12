@@ -100,3 +100,50 @@ def test_example_environment_keeps_automatic_creator_payouts_disabled():
 
     assert settings.get("CREATOR_PAYOUTS_ENABLED") in {"false", "0", "no", "off"}
     assert settings.get("CREATOR_PAYOUT_MIN_STARS") == "200"
+
+
+def test_finance_screen_shows_actual_stored_cc_distribution():
+    from app.handlers.creator_finance import render_finance_screen
+    from app.services.creator_earnings import (
+        CreatorEarningsReport,
+        EarningsHistoryPage,
+        PurchaseTotals,
+    )
+    from app.services.creator_revenue import CreatorStarsBalance
+
+    report = CreatorEarningsReport(
+        creator_user_id=10,
+        approved_circles=2,
+        approval_bonus_count=1,
+        approval_bonus_cc=6,
+        bundle_sales=PurchaseTotals(
+            count=3,
+            gross_cc=300,
+            platform_commission_cc=180,
+            creator_share_cc=120,
+        ),
+        contact_openings=PurchaseTotals(
+            count=2,
+            gross_cc=100,
+            platform_commission_cc=60,
+            creator_share_cc=40,
+        ),
+        regular_balance_cc=50,
+        legacy_vc_balance=25,
+        payouts_enabled=False,
+    )
+    page = EarningsHistoryPage(items=(), offset=0, limit=10, has_next=False)
+
+    screen = render_finance_screen(
+        report,
+        page,
+        CreatorStarsBalance(),
+        transfers_enabled=False,
+    )
+
+    assert "Доля автора по сохранённым полям: 120 CC" in screen
+    assert "комиссия платформы: 180 CC" in screen
+    assert "Доля автора по сохранённым полям: 40 CC" in screen
+    assert "комиссия платформы: 60 CC" in screen
+    assert "Оборот CC — сумма покупок, а не заработок автора" in screen
+
