@@ -1017,7 +1017,7 @@ async def _show_admin_circle_author_confirmation(callback: types.CallbackQuery) 
     await callback.message.answer(
         "<b>🔓 Подтвердите раскрытие автора</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
-        "💰 <b>Стоимость: 30 CC</b>\n"
+        "💰 Стоимость: <b>30 CC</b>\n"
         "Средства спишутся только после подтверждения.\n\n"
         "✅ Если вы уже открывали автора этого кружка, повторно платить не придётся.",
         reply_markup=keyboard,
