@@ -133,7 +133,7 @@ def render_finance_screen(
     withdrawals: tuple[CreatorStarsWithdrawal, ...] = (),
 ) -> str:
     lines = [
-        "<b>💰 ФИНАНСЫ АВТОРА</b>",
+        "<b>💰 Финансы автора</b>",
         "━━━━━━━━━━━━━━━━━━",
         "💎 <b>БАЛАНС В TELEGRAM STARS</b>",
         f"🟢 Доступно к выводу: <b>{_format_stars(balance.available_milli_stars)} Stars</b>",
