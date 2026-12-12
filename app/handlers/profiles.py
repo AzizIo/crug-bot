@@ -1015,9 +1015,11 @@ async def _show_admin_circle_author_confirmation(callback: types.CallbackQuery) 
     ])
     await callback.answer()
     await callback.message.answer(
-        "🔓 <b>Подтвердите раскрытие автора</b>\n\n"
-        "Стоимость: <b>30 CC</b>. Средства будут списаны только после подтверждения.\n"
-        "Если вы уже открывали автора этого кружка, повторного списания не будет.",
+        "<b>🔓 РАСКРЫТИЕ АВТОРА</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "💰 <b>Стоимость: 30 CC</b>\n"
+        "Средства спишутся только после подтверждения.\n\n"
+        "✅ Если вы уже открывали автора этого кружка, повторно платить не придётся.",
         reply_markup=keyboard,
     )
 
@@ -1077,14 +1079,17 @@ async def _buy_admin_circle_author_contact(callback: types.CallbackQuery) -> Non
             return
 
     payment_note = (
-        f"Списано: <b>{purchase.amount}</b> CC\nНовый баланс: <b>{buyer.balance}</b> CC"
+        f"💰 Списано: <b>{purchase.amount}</b> CC\n"
+        f"👛 Новый баланс: <b>{buyer.balance}</b> CC"
         if created
-        else "Вы уже открывали автора этого кружка. Повторное списание не требуется."
+        else "✅ Вы уже открывали автора этого кружка. Повторного списания не было."
     )
     await callback.answer("Автор открыт")
     await callback.message.answer(
-        "<b>Автор открыт</b>\n"
-        f"@{escape(username)}\nhttps://t.me/{escape(username)}\n"
+        "<b>🔓 АВТОР ОТКРЫТ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        f"👤 <b>@{escape(username)}</b>\n"
+        f"https://t.me/{escape(username)}\n\n"
         f"{payment_note}"
     )
 
@@ -1113,12 +1118,16 @@ async def buy_contact(callback: types.CallbackQuery):
             await callback.answer(str(exc), show_alert=True)
             return
     payment_note = (
-        f"Списано: <b>{purchase.amount}</b> CC\\nНовый баланс: <b>{buyer.balance}</b> CC"
+        f"💰 Списано: <b>{purchase.amount}</b> CC\n"
+        f"👛 Новый баланс: <b>{buyer.balance}</b> CC"
         if created
-        else "Вы уже открывали этот контакт. Повторное списание не требуется."
+        else "✅ Вы уже открывали этот контакт. Повторного списания не было."
     )
     await callback.message.answer(
-        f"<b>Контакт открыт</b>\\n@{escape(username)}\\nhttps://t.me/{escape(username)}\\n"
+        "<b>🔓 КОНТАКТ ОТКРЫТ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        f"👤 <b>@{escape(username)}</b>\n"
+        f"https://t.me/{escape(username)}\n\n"
         f"{payment_note}"
     )
     await callback.answer("Контакт открыт")
