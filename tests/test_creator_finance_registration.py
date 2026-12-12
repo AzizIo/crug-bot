@@ -5,9 +5,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_creator_finance_router_is_registered_with_dispatcher():
+def _load_main_ast():
     source = (ROOT / "app" / "__main__.py").read_text(encoding="utf-8")
-    module = ast.parse(source)
+    return ast.parse(source)
+
+
+def test_creator_finance_router_is_registered_with_dispatcher():
+    module = _load_main_ast()
 
     imported = any(
         isinstance(node, ast.ImportFrom)
@@ -37,6 +41,51 @@ def test_creator_finance_router_is_registered_with_dispatcher():
 
     assert imported, "creator_finance_router must be imported by the application"
     assert registered, "creator_finance_router must be attached to the dispatcher"
+
+
+def test_creator_payout_reconciliation_scheduler_is_started_and_cancelled():
+    module = _load_main_ast()
+    imported = any(
+        isinstance(node, ast.ImportFrom)
+        and node.module == "app.services.creator_revenue"
+        and any(
+            alias.name == "run_creator_stars_payout_scheduler"
+            for alias in node.names
+        )
+        for node in ast.walk(module)
+    )
+    main = next(
+        node
+        for node in ast.walk(module)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == "main"
+    )
+    started = any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "asyncio"
+        and node.func.attr == "create_task"
+        and any(
+            isinstance(argument, ast.Call)
+            and isinstance(argument.func, ast.Name)
+            and argument.func.id == "run_creator_stars_payout_scheduler"
+            for argument in node.args
+        )
+        for node in ast.walk(main)
+    )
+    cancelled = any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "creator_payout_task"
+        and node.func.attr == "cancel"
+        for node in ast.walk(main)
+    )
+
+    assert imported, "the payout reconciliation scheduler must be imported"
+    assert started, "the payout reconciliation scheduler must run with the app"
+    assert cancelled, "the payout reconciliation scheduler must stop on shutdown"
 
 
 def test_example_environment_keeps_automatic_creator_payouts_disabled():
