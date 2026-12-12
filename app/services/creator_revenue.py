@@ -11,7 +11,7 @@ import logging
 import os
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,7 +38,7 @@ from app.services.payouts.tgsuperstars import normalize_telegram_username
 logger = logging.getLogger(__name__)
 MILLI_STARS = 1000
 DEFAULT_CREATOR_SHARE_PERCENT = 40
-DEFAULT_EARNINGS_HOLD_DAYS = 21
+DEFAULT_EARNINGS_HOLD_DAYS = 0
 ACTIVE_WITHDRAWAL_STATUSES = ("pending", "processing", "manual_review")
 
 
@@ -73,14 +73,8 @@ def creator_share_percent() -> int:
 
 
 def creator_earnings_hold_days() -> int:
-    raw = os.getenv("CREATOR_EARNINGS_HOLD_DAYS", str(DEFAULT_EARNINGS_HOLD_DAYS))
-    try:
-        value = int(raw)
-    except ValueError as exc:
-        raise ValueError("CREATOR_EARNINGS_HOLD_DAYS must be an integer") from exc
-    if not 0 <= value <= 90:
-        raise ValueError("CREATOR_EARNINGS_HOLD_DAYS must be between 0 and 90")
-    return value
+    """Creator earnings have no maturity hold; legacy environment values are ignored."""
+    return 0
 
 
 async def paid_cc_balance(session: AsyncSession, user_id: int) -> int:
@@ -105,8 +99,7 @@ async def record_creator_share_for_transaction(
     """Credit 40% of the Stars basis used by one successful creator purchase/view.
 
     A unique ledger row per paid-coin spend makes the operation idempotent. The
-    entry is held before it becomes withdrawable so payment disputes can be
-    reviewed without paying out an unconfirmed sale.
+    The creator share is available immediately after the paid spend is recorded.
     """
     if creator_user_id == buyer_user_id or not creator_earnings_enabled():
         return CreatorShareAccrual()
@@ -129,7 +122,7 @@ async def record_creator_share_for_transaction(
         )
     )).all())
     share_percent = creator_share_percent()
-    hold_until = datetime.now(timezone.utc) + timedelta(days=creator_earnings_hold_days())
+    available_at = datetime.now(timezone.utc)
     paid_cc_total = 0
     creator_stars_total = 0
 
@@ -149,7 +142,7 @@ async def record_creator_share_for_transaction(
             source_id=source_id,
             gross_stars_milli=gross_milli,
             share_stars_milli=creator_share,
-            available_at=hold_until,
+            available_at=available_at,
         ))
         creator_stars_total += creator_share
 
@@ -220,7 +213,7 @@ async def create_creator_stars_withdrawal(
     session: AsyncSession,
     telegram_id: int,
 ) -> CreatorStarsWithdrawal:
-    """Reserve matured Stars earnings and create one idempotent provider request."""
+    """Reserve immediately available Stars earnings and create one idempotent provider request."""
     if not payouts_enabled():
         raise ValueError(
             "Автовыплаты пока не настроены: проверьте API-ключ и баланс TgSuperstars."
