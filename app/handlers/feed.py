@@ -888,6 +888,7 @@ async def _send_circle_card(
 ) -> None:
     video_note = await message.answer_video_note(
         video_note=circle.file_id,
+        protect_content=True,
         reply_markup=feed_keyboard(
             circle.id,
             index,
@@ -1125,6 +1126,7 @@ async def open_free_view_grant(callback: types.CallbackQuery, state: FSMContext)
     try:
         video_message = await callback.message.answer_video_note(
             video_note=circle_file_id,
+            protect_content=True,
             reply_markup=markup,
         )
     except TelegramAPIError:
