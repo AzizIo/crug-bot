@@ -975,6 +975,35 @@ def creator_intro_keyboard() -> types.InlineKeyboardMarkup:
     ])
 
 
+async def _basic_profile_stats_text(session, user: User) -> str:
+    """Compact private stats shown before creator onboarding as well as after it."""
+    approved_filter = (
+        VideoCircle.author_id == user.id,
+        VideoCircle.status == "approved",
+        VideoCircle.is_moderated.is_(True),
+    )
+    circle_count = await session.scalar(
+        select(func.count()).select_from(VideoCircle).where(*approved_filter)
+    )
+    views = await session.scalar(
+        select(func.coalesce(func.sum(VideoCircle.views), 0)).where(*approved_filter)
+    )
+    likes = await session.scalar(
+        select(func.coalesce(func.sum(VideoCircle.likes), 0)).where(*approved_filter)
+    )
+    dislikes = await session.scalar(
+        select(func.coalesce(func.sum(VideoCircle.dislikes), 0)).where(*approved_filter)
+    )
+    return (
+        "<b>📊 Твоя статистика</b>\n"
+        f"🎬 Одобрено кружков: <b>{circle_count or 0}</b>\n"
+        f"👁 Просмотров: <b>{views or 0}</b>\n"
+        f"👍 Оценки: <b>{likes or 0}</b> / 👎 <b>{dislikes or 0}</b>\n"
+        f"💰 Баланс: <b>{user.balance} CC</b>\n"
+        f"⭐ Premium: <b>{'активен' if user.premium_until and user.premium_until > datetime.now(timezone.utc) else 'нет'}</b>"
+    )
+
+
 async def _send_creator_intro(message: types.Message, telegram_id: int) -> None:
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
@@ -983,15 +1012,19 @@ async def _send_creator_intro(message: types.Message, telegram_id: int) -> None:
             return
         profile = await _find_creator_profile(session, user)
         status = profile.moderation_status if profile else None
+        stats_text = await _basic_profile_stats_text(session, user)
     if status == "pending":
-        await message.answer("⏳ Ваша анкета уже отправлена на модерацию. Дождитесь решения.")
+        await message.answer(stats_text + "\n\n⏳ Твоя анкета уже отправлена на модерацию. Дождись решения.")
         return
     if status == "approved":
         await message.answer(
-            "✅ Вы уже стали автором. Управлять профилем и кружками можно в разделе «Мой профиль»."
+            stats_text + "\n\n✅ Ты уже стал автором. Управлять профилем и кружками можно в разделе «Мой профиль»."
         )
         return
-    await message.answer(CREATOR_INTRO_TEXT, reply_markup=creator_intro_keyboard())
+    await message.answer(
+        stats_text + "\n\n" + CREATOR_INTRO_TEXT,
+        reply_markup=creator_intro_keyboard(),
+    )
 
 
 @router.message(F.text.func(lambda value: isinstance(value, str) and value.strip() == "💸 Стать автором"))
