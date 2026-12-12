@@ -222,7 +222,7 @@ async def test_legacy_privacy_toggle_refreshes_screen_without_changing_consent(m
         has_approved_version=True,
         allow_contact_purchase=False,
     )
-    user = SimpleNamespace(id=1, is_anonymous=False)
+    user = SimpleNamespace(id=1, telegram_id=123, is_anonymous=False)
 
     class Session:
         async def __aenter__(self):
