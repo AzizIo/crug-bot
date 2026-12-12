@@ -240,19 +240,29 @@ async def run_apply(args: argparse.Namespace) -> int:
                 "Run transfer again; no database changes were committed."
             )
 
-        updated = 0
-        for old_file_id in sorted(current_ids):
-            result = await connection.execute(
-                text("UPDATE videocircles SET file_id = :new_id WHERE file_id = :old_id"),
-                {"new_id": mapping[old_file_id], "old_id": old_file_id},
-            )
-            expected = current_counts[old_file_id]
-            changed = result.rowcount or 0
-            if changed != expected:
-                raise RuntimeError(
-                    f"Unexpected row count for one file_id: expected {expected}, updated {changed}."
-                )
-            updated += changed
+        # Apply the complete mapping in one UPDATE statement. Sequential UPDATEs
+        # could cascade if a destination file_id happens to equal another old ID.
+        ordered_ids = sorted(current_ids)
+        case_parts = []
+        params: dict[str, str] = {}
+        in_parts = []
+        for index, old_file_id in enumerate(ordered_ids):
+            old_key = f"old_{index}"
+            new_key = f"new_{index}"
+            case_parts.append(f"WHEN :{old_key} THEN :{new_key}")
+            in_parts.append(f":{old_key}")
+            params[old_key] = old_file_id
+            params[new_key] = mapping[old_file_id]
+
+        statement = (
+            "UPDATE videocircles SET file_id = CASE file_id "
+            + " ".join(case_parts)
+            + " ELSE file_id END WHERE file_id IN ("
+            + ", ".join(in_parts)
+            + ")"
+        )
+        result = await connection.execute(text(statement), params)
+        updated = result.rowcount or 0
 
         after_rows = await connection.scalar(text("SELECT COUNT(*) FROM videocircles"))
         if before_rows != after_rows or updated != before_rows:
