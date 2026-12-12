@@ -54,26 +54,26 @@ def test_author_earnings_and_payouts_are_disabled_by_default(monkeypatch):
 
     assert config.earnings_enabled is False
     assert config.enabled is False
-    assert config.minimum_stars == 50
+    assert config.minimum_stars == 200
     assert creator_earnings_enabled() is False
     assert payouts_enabled() is False
 
 
-def test_minimum_creator_payout_is_50_stars_and_platform_max_is_50000():
-    assert MIN_CREATOR_PAYOUT_STARS == 50
+def test_minimum_creator_payout_is_200_stars_and_platform_max_is_50000():
+    assert MIN_CREATOR_PAYOUT_STARS == 200
     assert MAX_CREATOR_PAYOUT_STARS == 50_000
-    assert validate_stars_quantity(50) == 50
+    assert validate_stars_quantity(200) == 200
     assert validate_stars_quantity(50_000) == 50_000
 
-    with pytest.raises(ValueError, match="от 50"):
-        validate_stars_quantity(49)
+    with pytest.raises(ValueError, match="от 200"):
+        validate_stars_quantity(199)
     with pytest.raises(ValueError, match="до 50000"):
         validate_stars_quantity(50_001)
     with pytest.raises(ValueError):
         validate_stars_quantity(True)
 
 
-@pytest.mark.parametrize("value", [49, 50_001, "fifty"])
+@pytest.mark.parametrize("value", [0, 50_001, "fifty"])
 def test_minimum_stars_environment_is_validated(monkeypatch, value):
     _clear_tgsuperstars_env(monkeypatch)
     monkeypatch.setenv("CREATOR_PAYOUT_MIN_STARS", str(value))
@@ -112,7 +112,7 @@ async def test_tgsuperstars_creates_stars_order_after_recipient_validation(monke
             "type": "stars",
             "idempotency_key": "creator-withdrawal:withdrawal-42",
             "params": {
-                "quantity": 50,
+                "quantity": 200,
                 "recipient": "@creator_name",
             },
         }
@@ -134,7 +134,7 @@ async def test_tgsuperstars_creates_stars_order_after_recipient_validation(monke
         transport=httpx.MockTransport(handler),
     )
     result = await provider.create_transfer(
-        amount_minor=50,
+        amount_minor=200,
         currency="XTR",
         destination="creator_name",
         idempotency_key="creator-withdrawal:withdrawal-42",
@@ -170,12 +170,12 @@ async def test_tgsuperstars_rejects_less_than_minimum_before_any_http_call(monke
         return httpx.Response(200, json={})
 
     provider = TgSuperstarsProvider(config, transport=httpx.MockTransport(handler))
-    with pytest.raises(ValueError, match="от 50"):
+    with pytest.raises(ValueError, match="от 200"):
         await provider.create_transfer(
-            amount_minor=49,
+            amount_minor=199,
             currency="XTR",
             destination="@creator_name",
-            idempotency_key="withdrawal-49",
+            idempotency_key="withdrawal-199",
         )
     assert calls == []
 
