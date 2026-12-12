@@ -70,11 +70,11 @@ def _profile_link_author_id(
     author: User | None,
     author_profile,
 ) -> int | None:
-    """Return a safe profile target; admin circles use an official anonymous profile."""
+    """Return a public profile target, or the anonymous target for imported admin circles."""
     if author is None:
         return None
     if _is_admin_telegram_user(getattr(author, "telegram_id", 0) or 0):
-        return author.id
+        return author.id if getattr(circle, "is_anonymous", False) else None
     if (
         getattr(circle, "is_anonymous", False)
         or author_profile is None
@@ -794,15 +794,11 @@ async def open_feed_circle(
                 select(CreatorProfile).where(CreatorProfile.user_id == circle.author_id)
             )
             author = await session.scalar(select(User).where(User.id == circle.author_id))
-            author_is_public = bool(
-                author
-                and author_profile
-                and profile_is_public(author_profile)
-                and not getattr(author_profile, "is_hidden", False)
-                and not getattr(circle, "is_anonymous", False)
-                and is_public_author(author)
+            public_author_id = _profile_link_author_id(
+                circle,
+                author,
+                author_profile,
             )
-            public_author_id = circle.author_id if author_is_public else None
             contact_author_id = (
                 circle.author_id
                 if (
@@ -1253,16 +1249,10 @@ async def _refresh_card_keyboard(
         admin_author_contact = await _admin_circle_author_is_configured(
             session, circle, author
         )
-    public_author_id = (
-        circle.author_id
-        if (
-            not getattr(circle, "is_anonymous", False)
-            and author_profile
-            and profile_is_public(author_profile)
-            and not getattr(author_profile, "is_hidden", False)
-            and is_public_author(author)
-        )
-        else None
+    public_author_id = _profile_link_author_id(
+        circle,
+        author,
+        author_profile,
     )
     contact_author_id = (
         circle.author_id

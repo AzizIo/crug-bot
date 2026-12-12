@@ -33,6 +33,7 @@ from app.services.marketplace import (
 )
 router = Router(name="profiles")
 logger = logging.getLogger(__name__)
+MAX_TELEGRAM_USER_ID = 9_223_372_036_854_775_807
 
 
 def _is_admin_user(telegram_id: int) -> bool:
@@ -70,8 +71,8 @@ def _profile_setup_complete(profile: CreatorProfile | None) -> bool:
     return bool(
         profile
         and (
-            profile.moderation_status in {"pending", "approved"}
-            or profile.has_approved_version
+            getattr(profile, "moderation_status", None) in {"pending", "approved"}
+            or getattr(profile, "has_approved_version", False)
         )
     )
 
@@ -116,7 +117,11 @@ def profile_keyboard(
             types.InlineKeyboardButton(
                 text="📝 Анкета автора",
                 callback_data="profile_manage",
-            )
+            ),
+            types.InlineKeyboardButton(
+                text="🔐 Приватность",
+                callback_data="profile_privacy",
+            ),
         ])
         if getattr(profile, "moderation_status", None) == "approved" and bool(getattr(profile, "has_approved_version", False)):
             rows.extend([
@@ -157,6 +162,12 @@ def own_profile_keyboard(
                 callback_data="creator:onboarding",
             )
         ]]
+        rows.append([
+            types.InlineKeyboardButton(
+                text="🔐 Приватность",
+                callback_data="profile_privacy",
+            )
+        ])
     rows.append([types.InlineKeyboardButton(
         text="🏠 Главное меню",
         callback_data="menu",
@@ -296,25 +307,6 @@ async def show_own_profile_message(message: types.Message):
     await message.answer(text, reply_markup=keyboard)
 
 
-def admin_author_profile_text(
-    published_circles: int,
-    views: int,
-    likes: int,
-    dislikes: int,
-) -> str:
-    """Public, non-personal profile for circles published by KRUGIO admins."""
-    return (
-        "<b>👤 ОФИЦИАЛЬНЫЙ АВТОР KRUGIO</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n"
-        "<b>Администрация KRUGIO BOT</b>\n"
-        "Контент опубликован администрацией проекта. Личные данные сотрудников не раскрываются.\n\n"
-        f"🎬 Опубликовано кружков: <b>{published_circles}</b>\n"
-        f"👁 Просмотров: <b>{views}</b>\n"
-        f"❤️ Лайков: <b>{likes}</b> · 👎 Дизлайков: <b>{dislikes}</b>\n\n"
-        "Чтобы узнать автора конкретного импортированного кружка, используйте кнопку «Узнать автора» под ним."
-    )
-
-
 @router.callback_query(F.data.startswith("profile_author:"))
 async def show_public_profile(callback: types.CallbackQuery):
     parts = (callback.data or "").split(":")
@@ -332,31 +324,7 @@ async def show_public_profile(callback: types.CallbackQuery):
             await callback.answer("Автор не найден", show_alert=True)
             return
         if _is_admin_user(getattr(user, "telegram_id", 0)):
-            stats = await session.execute(
-                select(
-                    func.count(VideoCircle.id),
-                    func.coalesce(func.sum(VideoCircle.views), 0),
-                    func.coalesce(func.sum(VideoCircle.likes), 0),
-                    func.coalesce(func.sum(VideoCircle.dislikes), 0),
-                ).where(
-                    VideoCircle.author_id == user.id,
-                    VideoCircle.status == "approved",
-                    VideoCircle.is_moderated.is_(True),
-                )
-            )
-            count, views, likes, dislikes = stats.one()
-            text = admin_author_profile_text(count, views, likes, dislikes)
-            await session.commit()
-            await callback.message.answer(
-                text,
-                reply_markup=types.InlineKeyboardMarkup(inline_keyboard=[[
-                    types.InlineKeyboardButton(
-                        text="🏠 Главное меню",
-                        callback_data="menu",
-                    )
-                ]]),
-            )
-            await callback.answer()
+            await callback.answer("Пользователь анонимен", show_alert=True)
             return
         if getattr(user, "is_anonymous", False):
             await callback.answer("Пользователь анонимен", show_alert=True)
@@ -522,19 +490,20 @@ async def privacy(callback: types.CallbackQuery):
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
         profile = await _find_creator_profile(session, user)
-        if not _profile_setup_complete(profile):
-            await callback.answer("Сначала завершите создание анкеты", show_alert=True)
-            return
     text, keyboard = _privacy_content(profile, user)
     await callback.message.edit_text(text, reply_markup=keyboard)
     await callback.answer()
 
 
-def _privacy_content(profile: CreatorProfile, user: User) -> tuple[str, types.InlineKeyboardMarkup]:
+def _privacy_content(
+    profile: CreatorProfile | None,
+    user: User,
+) -> tuple[str, types.InlineKeyboardMarkup]:
     is_admin = _is_admin_user(getattr(user, "telegram_id", 0))
+    profile_ready = _profile_setup_complete(profile)
     is_anonymous = is_admin or bool(getattr(user, "is_anonymous", False))
     is_hidden = is_admin or bool(getattr(profile, "is_hidden", False))
-    contact_enabled = is_admin or bool(profile.allow_contact_purchase)
+    contact_enabled = is_admin or bool(getattr(profile, "allow_contact_purchase", False))
     username = (getattr(user, "username", None) or "").strip().lstrip("@")
     username_available = bool(re.fullmatch(r"[A-Za-z0-9_]{5,32}", username))
     contact_status = (
@@ -546,30 +515,50 @@ def _privacy_content(profile: CreatorProfile, user: User) -> tuple[str, types.In
             else "<b>выключена</b>"
         )
     )
+    if is_admin:
+        profile_status = "<b>скрыта (для других вы анонимны)</b>"
+    elif profile is None:
+        profile_status = "<b>не создана</b>"
+    elif not profile_ready:
+        profile_status = "<b>ещё не опубликована</b>"
+    else:
+        profile_status = (
+            "<b>скрыта (для других вы анонимны)</b>"
+            if is_hidden
+            else "<b>видна</b>"
+        )
+
     text = (
         "<b>Настройки приватности</b>\n\n"
         "Анонимность в ленте: "
         + ("<b>включена</b>" if is_anonymous else "<b>выключена</b>")
         + "\nTelegram-имя и @username скрыты в ленте, если анонимность включена.\n\n"
         "Анкета автора: "
-        + ("<b>скрыта (для других вы анонимны)</b>" if is_hidden else "<b>видна</b>")
+        + profile_status
         + "\nПродажа контакта: "
-        + contact_status
-        + "\n\nСкрытая анкета не показывается в каталоге. Продажа контакта настраивается отдельно."
-
+        + (contact_status if profile_ready or is_admin else "<b>недоступна без анкеты автора</b>")
+        + "\n\nМожно скрыть имя и @username в ленте независимо от наличия анкеты автора. "
+        "Скрытие анкеты и согласие на продажу контакта настраиваются отдельно."
     )
-    rows = [] if is_admin else [[types.InlineKeyboardButton(
-        text="👁️ Включить анкету" if is_hidden else "🙈 Отключить анкету",
-        callback_data=f"privacy_profile_set:{0 if is_hidden else 1}",
-    )], [types.InlineKeyboardButton(
-        text="🙈 Выключить анонимность аккаунта" if is_anonymous else "🕶 Включить анонимность аккаунта",
-        callback_data=f"privacy_anonymous_set:{0 if is_anonymous else 1}",
-    )], [types.InlineKeyboardButton(
-        text="Отключить продажу контакта" if contact_enabled else "💰 Включить продажу контакта",
-        callback_data=f"privacy_contact_set:{0 if contact_enabled else 1}",
-    )]]
-    if is_admin:
-        text += "\n\nАнкета администратора всегда анонимна. Контакт админских кружков всегда доступен для платного раскрытия."
+
+    rows = []
+    if not is_admin:
+        if profile_ready:
+            rows.append([types.InlineKeyboardButton(
+                text="👁️ Включить анкету" if is_hidden else "🙈 Отключить анкету",
+                callback_data=f"privacy_profile_set:{0 if is_hidden else 1}",
+            )])
+        rows.append([types.InlineKeyboardButton(
+            text="🙈 Выключить анонимность аккаунта" if is_anonymous else "🕶 Включить анонимность аккаунта",
+            callback_data=f"privacy_anonymous_set:{0 if is_anonymous else 1}",
+        )])
+        if profile_ready:
+            rows.append([types.InlineKeyboardButton(
+                text="Отключить продажу контакта" if contact_enabled else "💰 Включить продажу контакта",
+                callback_data=f"privacy_contact_set:{0 if contact_enabled else 1}",
+            )])
+    else:
+        text += "\n\nАнкета администратора всегда анонимна. Контакт админских кружков доступен только через отдельное платное раскрытие."
     rows.append([types.InlineKeyboardButton(text="◀️ Назад", callback_data="profile")])
     return text, types.InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -591,13 +580,14 @@ async def _save_privacy_settings(
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
         profile = await _find_creator_profile(session, user)
-        if not _profile_setup_complete(profile):
-            await callback.answer("Сначала завершите создание анкеты", show_alert=True)
+        if contact_enabled is not None and not _profile_setup_complete(profile):
+            await callback.answer("Сначала завершите создание анкеты автора", show_alert=True)
             return
         if _is_admin_user(user.telegram_id):
             user.is_anonymous = True
-            profile.is_hidden = True
-            profile.allow_contact_purchase = True
+            if profile is not None:
+                profile.is_hidden = True
+                profile.allow_contact_purchase = True
             await session.commit()
             await callback.answer("Настройки анкеты администратора фиксированы", show_alert=True)
             text, keyboard = _privacy_content(profile, user)
@@ -945,7 +935,7 @@ async def confirm_admin_circle_author_contact(callback: types.CallbackQuery) -> 
 async def cancel_admin_circle_author_contact(callback: types.CallbackQuery) -> None:
     parts = (callback.data or "").split(":")
     requester_id = (
-        parse_bounded_int(parts[2], minimum=1)
+        parse_bounded_int(parts[2], minimum=1, maximum=MAX_TELEGRAM_USER_ID)
         if len(parts) == 3 and parts[0] == "admin_contact_cancel"
         else None
     )
@@ -1011,7 +1001,7 @@ async def _show_admin_circle_author_confirmation(callback: types.CallbackQuery) 
 async def _buy_admin_circle_author_contact(callback: types.CallbackQuery) -> None:
     parts = (callback.data or "").split(":")
     requester_id = (
-        parse_bounded_int(parts[2], minimum=1)
+        parse_bounded_int(parts[2], minimum=1, maximum=MAX_TELEGRAM_USER_ID)
         if len(parts) == 3 and parts[0] == "admin_contact_confirm"
         else None
     )

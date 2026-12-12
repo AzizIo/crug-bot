@@ -833,3 +833,54 @@ async def test_advertising_task_legacy_toggle_only_refreshes_state(monkeypatch):
     await admin.admin_callbacks(callback, state)
 
     refresh.assert_awaited_once_with(callback)
+
+
+
+def test_growth_menu_exposes_a_separate_new_circles_test_broadcast():
+    keyboard = admin._admin_group_keyboard("growth")
+    callbacks = [
+        button.callback_data
+        for row in keyboard.inline_keyboard
+        for button in row
+    ]
+
+    assert "admin:broadcast_new_circles" in callbacks
+    assert "admin:broadcast" in callbacks
+
+
+def test_new_circles_broadcast_has_a_feed_button():
+    markup = admin._campaign_markup(None, "feed:new")
+
+    assert markup is not None
+    button = markup.inline_keyboard[0][0]
+    assert button.text == "🎬 Смотреть новые кружки"
+    assert button.callback_data == "feed:new"
+
+
+@pytest.mark.asyncio
+async def test_new_circles_test_broadcast_opens_preview_for_all_users(monkeypatch):
+    class State:
+        def __init__(self):
+            self.data = {}
+
+        async def set_data(self, data):
+            self.data = data
+
+    state = State()
+    preview = AsyncMock()
+    monkeypatch.setattr(admin, "_show_campaign_preview", preview)
+    monkeypatch.setenv("ADMIN_IDS", "9000")
+    callback = SimpleNamespace(
+        data="admin:broadcast_new_circles",
+        from_user=SimpleNamespace(id=9000),
+        message=SimpleNamespace(),
+        answer=AsyncMock(),
+    )
+
+    await admin.admin_callbacks(callback, state)
+
+    assert state.data["campaign_type"] == "broadcast"
+    assert "появились новые кружки" in state.data["content"].lower()
+    assert state.data["button_callback"] == "feed:new"
+    preview.assert_awaited_once_with(callback.message, state)
+    callback.answer.assert_awaited_once_with()

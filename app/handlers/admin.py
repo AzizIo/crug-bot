@@ -99,6 +99,11 @@ logger = logging.getLogger(__name__)
 router = Router(name="admin")
 CAMPAIGN_RECIPIENT_BATCH_SIZE = 500
 ADMIN_QUEUE_PAGE_SIZE = 25
+NEW_CIRCLES_BROADCAST_TEXT = (
+    "🎬 В KRUGIO появились новые кружки!\n\n"
+    "Загляни в ленту, смотри свежие публикации и оценивай кружки. "
+    "Новые видео уже ждут тебя 👀"
+)
 
 
 MAX_ADMIN_CALLBACK_INTEGER = 2_147_483_647
@@ -161,6 +166,11 @@ def _admin_group_keyboard(group: str) -> InlineKeyboardMarkup:
                 InlineKeyboardButton(text="📨 Рассылка", callback_data="admin:broadcast"),
                 InlineKeyboardButton(text="📢 Реклама", callback_data="admin:ad"),
             ],
+            [InlineKeyboardButton(
+                text="🧪 Тест: появились новые кружки",
+                callback_data="admin:broadcast_new_circles",
+                style=ButtonStyle.SUCCESS,
+            )],
             [InlineKeyboardButton(text="📋 Рекламные задания", callback_data="admin:advertising_tasks")],
             [InlineKeyboardButton(text="🎁 Бонус первой покупки", callback_data="admin:first_purchase_bonus")],
             [InlineKeyboardButton(text="🤝 Каналы спонсоров", callback_data="admin:sponsors")],
@@ -659,6 +669,21 @@ def _campaign_confirmation_keyboard() -> InlineKeyboardMarkup:
     ])
 
 
+def _campaign_markup(
+    button_url: str | None,
+    button_callback: str | None = None,
+) -> InlineKeyboardMarkup | None:
+    if isinstance(button_url, str):
+        return InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="Подробнее", url=button_url)
+        ]])
+    if button_callback == "feed:new":
+        return InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="🎬 Смотреть новые кружки", callback_data="feed:new")
+        ]])
+    return None
+
+
 def _sponsor_admin_keyboard(sponsors: list[SponsorChannel]) -> InlineKeyboardMarkup:
     rows = [
         [InlineKeyboardButton(
@@ -880,6 +905,16 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
             "Когда закончите, нажмите кнопку ниже.",
             reply_markup=_admin_bulk_add_keyboard(),
         )
+        await callback.answer()
+        return
+    if data == "admin:broadcast_new_circles":
+        await state.set_data({
+            "campaign_type": "broadcast",
+            "content": NEW_CIRCLES_BROADCAST_TEXT,
+            "button_url": None,
+            "button_callback": "feed:new",
+        })
+        await _show_campaign_preview(callback.message, state)
         await callback.answer()
         return
     if data in {"admin:broadcast", "admin:ad"}:
@@ -2091,11 +2126,7 @@ async def _show_campaign_preview(message: Message, state: FSMContext) -> None:
         else escape(content)
     )
     button_url = data.get("button_url")
-    markup = None
-    if isinstance(button_url, str):
-        markup = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="Подробнее", url=button_url)
-        ]])
+    markup = _campaign_markup(button_url, data.get("button_callback"))
     await message.answer(preview, parse_mode=ParseMode.HTML, reply_markup=markup)
     await state.set_state(AdminCampaign.confirming)
     await message.answer(
@@ -2167,11 +2198,7 @@ async def _send_admin_campaign(
         if campaign_type == "ad"
         else escape(content)
     )
-    markup = None
-    if isinstance(button_url, str):
-        markup = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="Подробнее", url=button_url)
-        ]])
+    markup = _campaign_markup(button_url, data.get("button_callback"))
 
     recipient_count, max_user_id = await _campaign_recipient_window(campaign_type)
     await state.clear()

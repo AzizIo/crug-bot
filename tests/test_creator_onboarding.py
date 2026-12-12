@@ -74,6 +74,7 @@ async def test_my_profile_shows_statistics_with_separate_inline_creator_entry(mo
     ]
     assert [(button.text, button.callback_data) for button in buttons] == [
         ("🌟 Стать автором", "creator:onboarding"),
+        ("🔐 Приватность", "profile_privacy"),
         ("🏠 Главное меню", "menu"),
     ]
 
