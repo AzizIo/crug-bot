@@ -92,8 +92,8 @@ async def start_withdrawal(callback: types.CallbackQuery, state: FSMContext) -> 
     await callback.message.answer(
         "<b>💸 ВЫВОД ЗАРАБОТКА</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
-        "💰 <b>Доступно:</b> {balance} VC\n"
-        "📋 <b>Активных заявок:</b> {pending_count or 0}\n\n"
+        f"💰 <b>Доступно:</b> {balance} VC\n"
+        f"📋 <b>Активных заявок:</b> {pending_count or 0}\n\n"
         "━━━━━━━━━━━━━━━━━━\n"
         "📤 <b>КАК ПОЛУЧИТЬ ВЫПЛАТУ</b>\n"
         "1. Выберите способ получения.\n"
