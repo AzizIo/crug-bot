@@ -1274,7 +1274,7 @@ async def creator_onboarding_agree(callback: types.CallbackQuery, state: FSMCont
     await state.clear()
     await state.set_state(CreatorOnboarding.photo)
     await callback.message.answer(
-        "<b>📷 ШАГ 1 ИЗ 4 · ФОТОГРАФИЯ</b>\n"
+        "<b>📷 Шаг 1 из 4 · Фотография</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
         "Отправьте фотографию, которая будет отображаться в вашей анкете."
     )
@@ -1286,7 +1286,7 @@ async def creator_onboarding_photo(message: types.Message, state: FSMContext) ->
     await state.update_data(creator_photo_file_id=message.photo[-1].file_id)
     await state.set_state(CreatorOnboarding.description)
     await message.answer(
-        "<b>📝 ШАГ 2 ИЗ 4 · ОПИСАНИЕ</b>\n"
+        "<b>📝 Шаг 2 из 4 · Описание</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
         "Расскажите о себе и своих кружках.\n"
         "До 300 символов. Ссылки запрещены."
@@ -1311,7 +1311,7 @@ async def creator_onboarding_description(message: types.Message, state: FSMConte
     await state.update_data(creator_description=value)
     await state.set_state(CreatorOnboarding.nickname)
     await message.answer(
-        "<b>👤 ШАГ 3 ИЗ 4 · ИМЯ АВТОРА</b>\n"
+        "<b>👤 Шаг 3 из 4 · Имя автора</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
         "Придумайте имя, которое увидят другие пользователи.\n"
         "От 2 до 32 символов."
@@ -1333,7 +1333,7 @@ async def creator_onboarding_nickname(message: types.Message, state: FSMContext)
     await state.update_data(creator_nickname=nickname)
     await state.set_state(CreatorOnboarding.price)
     await message.answer(
-        "<b>💰 ШАГ 4 ИЗ 4 · ЦЕНА КОЛЛЕКЦИИ</b>\n"
+        "<b>💰 Шаг 4 из 4 · Цена коллекции</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
         "Укажите стоимость всех одобренных кружков в CC.\n"
         "📊 Введите целое число от 0 до 2 147 483 647.\n"
