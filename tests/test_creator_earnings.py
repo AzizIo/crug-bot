@@ -731,3 +731,48 @@ def test_history_renderer_uses_readable_labels_for_legacy_finance_types():
     assert "Старый бонус за одобрение кружка (VC)" in rendered
     assert "статус: ожидает обработки" in rendered
     assert "status: pending" not in rendered
+
+
+def test_history_renderer_shows_itemized_stars_earnings_and_payout_state():
+    from app.handlers.creator_finance import _format_history
+
+    created_at = datetime(2026, 12, 12, 12, 0, tzinfo=timezone.utc)
+    available = EarningsHistoryEntry(
+        id=50,
+        kind="creator_earning",
+        created_at=created_at,
+        amount=16_000,
+        currency="milli-Stars",
+        creator_amount=4_000,
+        commission_amount=2_000,
+        status="available",
+        description="Доля с продажи коллекции #77",
+    )
+    pending = EarningsHistoryEntry(
+        id=51,
+        kind="creator_earning",
+        created_at=created_at,
+        amount=5_000,
+        currency="milli-Stars",
+        creator_amount=0,
+        commission_amount=0,
+        status="pending",
+        description="Доля с платного просмотра кружка #91",
+    )
+    page = EarningsHistoryPage(
+        items=(available, pending),
+        offset=0,
+        limit=10,
+        has_next=False,
+    )
+
+    rendered = _format_history(page)
+
+    assert "доля автора 16 Stars" in rendered
+    assert "доступно: 10 Stars" in rendered
+    assert "зарезервировано: 4 Stars" in rendered
+    assert "выплачено: 2 Stars" in rendered
+    assert "Доля с продажи коллекции #77" in rendered
+    assert "доля автора 5 Stars" in rendered
+    assert "на удержании: 5 Stars" in rendered
+    assert "Доля с платного просмотра кружка #91" in rendered
