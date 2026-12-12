@@ -1,13 +1,13 @@
 """Notify users about new sponsor channels and award one CC per subscription.
 
-Revision ID: 0029_sponsor_notification_rewards
+Revision ID: 0029_sponsor_rewards
 Revises: 0028_immediate_creator_earnings
 """
 from alembic import op
 import sqlalchemy as sa
 
 
-revision = "0029_sponsor_notification_rewards"
+revision = "0029_sponsor_rewards"
 down_revision = "0028_immediate_creator_earnings"
 branch_labels = None
 depends_on = None
