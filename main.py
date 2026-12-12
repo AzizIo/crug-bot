@@ -23,6 +23,7 @@ from app.middleware import (
 )
 from app.services.economy import expire_due_coin_check_credits
 from app.services.reactivation import run_reactivation_scheduler
+from app.services.content_notifications import run_content_notification_scheduler
 
 
 def setup_routers():
@@ -73,6 +74,10 @@ async def main():
         run_reactivation_scheduler(bot),
         name="circle-nova-reactivation",
     )
+    content_notification_task = asyncio.create_task(
+        run_content_notification_scheduler(bot),
+        name="circle-nova-content-notifications",
+    )
     coin_expiration_task = asyncio.create_task(
         run_coin_check_expiration_scheduler(),
         name="circle-nova-coin-check-expiration",
@@ -81,15 +86,17 @@ async def main():
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
         reactivation_task.cancel()
+        content_notification_task.cancel()
         coin_expiration_task.cancel()
-        try:
-            await reactivation_task
-        except asyncio.CancelledError:
-            pass
-        try:
-            await coin_expiration_task
-        except asyncio.CancelledError:
-            pass
+        for task in (
+            reactivation_task,
+            content_notification_task,
+            coin_expiration_task,
+        ):
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
 
 if __name__ == "__main__":
