@@ -21,7 +21,7 @@ from app.models.videocircle import VideoCircle
 from app.models.viewrecord import ViewRecord
 from app.services.admin_author import get_admin_circle_author_username
 from app.services.admin_notifications import notify_admins
-from app.services.marketplace import is_public_author
+from app.services.marketplace import can_purchase_author_contact, is_public_author, profile_is_public
 from app.services.content_categories import (
     category_vote_options,
     get_circle_category,
@@ -74,7 +74,7 @@ def feed_keyboard(
     dislikes: int = 0,
     rating: int = 0,
     author_id: int | None = None,
-    allow_contact: bool = False,
+    contact_author_id: int | None = None,
     admin_author_contact: bool = False,
 ) -> types.InlineKeyboardMarkup:
     like_text = f"❤️ {format_number(likes)}" if rating != 1 else f"❤️ {format_number(likes)} · Вы"
@@ -90,20 +90,25 @@ def feed_keyboard(
             types.InlineKeyboardButton(text="👤 Профиль автора", callback_data=f"profile_author:{author_id}"),
             types.InlineKeyboardButton(text="🏷 Отметить категорию", callback_data=f"circle_tags:{circle_id}"),
         ])
-        if allow_contact:
-            rows.append([types.InlineKeyboardButton(text="🔓 Открыть контакт", callback_data=f"contact_buy:{author_id}")])
     else:
         rows.append([
             types.InlineKeyboardButton(text="🏷 Отметить категорию", callback_data=f"circle_tags:{circle_id}"),
         ])
-        if admin_author_contact:
-            rows.append([
-                types.InlineKeyboardButton(
-                    text="👤 Узнать автора",
-                    callback_data=f"admin_contact_buy:{circle_id}",
-                    style=ButtonStyle.PRIMARY,
-                )
-            ])
+    if contact_author_id:
+        rows.append([
+            types.InlineKeyboardButton(
+                text="🔓 Открыть контакт",
+                callback_data=f"contact_buy:{contact_author_id}",
+            )
+        ])
+    elif admin_author_contact:
+        rows.append([
+            types.InlineKeyboardButton(
+                text="👤 Узнать автора",
+                callback_data=f"admin_contact_buy:{circle_id}",
+                style=ButtonStyle.PRIMARY,
+            )
+        ])
     rows.append([
         types.InlineKeyboardButton(text="Следующий кружок  ▶️", callback_data=f"feed:next:{index}:{mode}", style=ButtonStyle.PRIMARY),
     ])
@@ -142,7 +147,7 @@ def _feed_mode_is_valid(mode: str) -> bool:
 
 def _insufficient_balance_keyboard() -> types.InlineKeyboardMarkup:
     return types.InlineKeyboardMarkup(inline_keyboard=[
-        [types.InlineKeyboardButton(text="🎬 Загрузить кружок · +6 CC после одобрения", callback_data="publish:start")],
+        [types.InlineKeyboardButton(text="👤 Профиль и анкета автора", callback_data="profile")],
         [types.InlineKeyboardButton(text="🎁 Заработать CC", callback_data="daily")],
         [types.InlineKeyboardButton(text="⭐ Купить CC", callback_data="coins")],
         [types.InlineKeyboardButton(text="🔗 Пригласить", callback_data="referral")],
@@ -533,7 +538,7 @@ async def _render_feed(
         charge_label = "💎 Premium" if premium_active else ("✅ Доступ" if has_access else "🪙 Просмотр")
         charge_amount = 0
         rating = 0
-        allow_contact = False
+        contact_author_id = None
         admin_author_contact = False
         public_author_id = None
         insufficient_balance: int | None = None
@@ -567,16 +572,20 @@ async def _render_feed(
             )
             author_is_public = bool(
                 author
+                and author_profile
+                and profile_is_public(author_profile)
+                and not getattr(author_profile, "is_hidden", False)
                 and not getattr(circle, "is_anonymous", False)
-                and not getattr(author, "is_anonymous", False)
-                and not _is_admin_telegram_user(getattr(author, "telegram_id", None))
+                and is_public_author(author)
             )
             public_author_id = circle.author_id if author_is_public else None
-            allow_contact = bool(
-                author_is_public
-                and author_profile
-                and author_profile.allow_contact_purchase
-                and author.username
+            contact_author_id = (
+                circle.author_id
+                if (
+                    not getattr(circle, "is_anonymous", False)
+                    and can_purchase_author_contact(author, author_profile)
+                )
+                else None
             )
             admin_author_contact = await _admin_circle_author_is_configured(
                 session, circle, author
@@ -627,7 +636,7 @@ async def _render_feed(
         state=state,
         rating=rating,
         author_id=public_author_id,
-        allow_contact=allow_contact,
+        contact_author_id=contact_author_id,
         admin_author_contact=admin_author_contact,
         charge_amount=charge_amount,
         balance_after=user.balance,
@@ -759,16 +768,20 @@ async def open_feed_circle(
             author = await session.scalar(select(User).where(User.id == circle.author_id))
             author_is_public = bool(
                 author
+                and author_profile
+                and profile_is_public(author_profile)
+                and not getattr(author_profile, "is_hidden", False)
                 and not getattr(circle, "is_anonymous", False)
-                and not getattr(author, "is_anonymous", False)
-                and not _is_admin_telegram_user(getattr(author, "telegram_id", None))
+                and is_public_author(author)
             )
             public_author_id = circle.author_id if author_is_public else None
-            allow_contact = bool(
-                author_is_public
-                and author_profile
-                and author_profile.allow_contact_purchase
-                and author.username
+            contact_author_id = (
+                circle.author_id
+                if (
+                    not getattr(circle, "is_anonymous", False)
+                    and can_purchase_author_contact(author, author_profile)
+                )
+                else None
             )
             admin_author_contact = await _admin_circle_author_is_configured(
                 session, circle, author
@@ -801,7 +814,7 @@ async def open_feed_circle(
         state=state,
         rating=rating or 0,
         author_id=public_author_id,
-        allow_contact=allow_contact,
+        contact_author_id=contact_author_id,
         admin_author_contact=admin_author_contact,
         charge_amount=charge_amount,
         balance_after=user.balance,
@@ -832,7 +845,7 @@ async def _send_circle_card(
     state: FSMContext,
     rating: int = 0,
     author_id: int | None = None,
-    allow_contact: bool = False,
+    contact_author_id: int | None = None,
     admin_author_contact: bool = False,
     charge_amount: int = 0,
     balance_after: int | None = None,
@@ -849,7 +862,7 @@ async def _send_circle_card(
             dislikes=circle.dislikes,
             rating=rating,
             author_id=author_id,
-            allow_contact=allow_contact,
+            contact_author_id=contact_author_id,
             admin_author_contact=admin_author_contact,
         ),
     )
@@ -1043,15 +1056,22 @@ async def open_free_view_grant(callback: types.CallbackQuery, state: FSMContext)
         )
         public_author_id = (
             circle.author_id
-            if not getattr(circle, "is_anonymous", False)
-            and is_public_author(author)
+            if (
+                not getattr(circle, "is_anonymous", False)
+                and author_profile
+                and profile_is_public(author_profile)
+                and not getattr(author_profile, "is_hidden", False)
+                and is_public_author(author)
+            )
             else None
         )
-        allow_contact = bool(
-            public_author_id
-            and author_profile
-            and author_profile.allow_contact_purchase
-            and author.username
+        contact_author_id = (
+            circle.author_id
+            if (
+                not getattr(circle, "is_anonymous", False)
+                and can_purchase_author_contact(author, author_profile)
+            )
+            else None
         )
         admin_author_contact = await _admin_circle_author_is_configured(
             session, circle, author
@@ -1066,7 +1086,7 @@ async def open_free_view_grant(callback: types.CallbackQuery, state: FSMContext)
             dislikes=circle.dislikes,
             rating=rating,
             author_id=public_author_id,
-            allow_contact=allow_contact,
+            contact_author_id=contact_author_id,
             admin_author_contact=admin_author_contact,
         )
         balance_after = user.balance
@@ -1204,12 +1224,30 @@ async def _refresh_card_keyboard(
         author = await session.scalar(
             select(User).where(User.id == circle.author_id)
         )
+        from app.models.creator_profile import CreatorProfile
+        author_profile = await session.scalar(
+            select(CreatorProfile).where(CreatorProfile.user_id == circle.author_id)
+        )
         admin_author_contact = await _admin_circle_author_is_configured(
             session, circle, author
         )
     public_author_id = (
         circle.author_id
-        if not getattr(circle, "is_anonymous", False) and is_public_author(author)
+        if (
+            not getattr(circle, "is_anonymous", False)
+            and author_profile
+            and profile_is_public(author_profile)
+            and not getattr(author_profile, "is_hidden", False)
+            and is_public_author(author)
+        )
+        else None
+    )
+    contact_author_id = (
+        circle.author_id
+        if (
+            not getattr(circle, "is_anonymous", False)
+            and can_purchase_author_contact(author, author_profile)
+        )
         else None
     )
     await callback.message.edit_reply_markup(
@@ -1221,7 +1259,7 @@ async def _refresh_card_keyboard(
             dislikes=circle.dislikes,
             rating=rating,
             author_id=public_author_id,
-            allow_contact=False,
+            contact_author_id=contact_author_id,
             admin_author_contact=admin_author_contact,
         )
     )

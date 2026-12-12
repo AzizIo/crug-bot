@@ -6,9 +6,11 @@ from sqlalchemy import select
 
 from app.db import AsyncSessionLocal
 from app.handlers.states import PublishCircle
+from app.models.creator_profile import CreatorProfile
 from app.models.user import User
 from app.models.videocircle import VideoCircle
 from app.services.admin_notifications import notify_admins
+from app.services.marketplace import creator_can_publish
 from app.utils.ui import back_menu
 
 router = Router(name="publish")
@@ -34,25 +36,55 @@ def _confirm_keyboard() -> types.InlineKeyboardMarkup:
     ])
 
 
-async def _start_publication(state: FSMContext, telegram_id: int) -> None:
+async def _start_publication(state: FSMContext, telegram_id: int) -> bool:
+    # Always clear stale publication state before checking current permissions.
     await state.clear()
+    async with AsyncSessionLocal() as session:
+        user = await session.scalar(
+            select(User).where(User.telegram_id == telegram_id)
+        )
+        profile = (
+            await session.scalar(
+                select(CreatorProfile).where(CreatorProfile.user_id == user.id)
+            )
+            if user
+            else None
+        )
+        allowed = creator_can_publish(user, profile)
+    if not allowed:
+        return False
     await state.update_data(publish_owner_id=telegram_id)
     await state.set_state(PublishCircle.waiting_for_video)
+    return True
+
+
+async def _show_creator_application(message: types.Message, telegram_id: int) -> None:
+    from app.handlers.profiles import _send_creator_intro
+
+    await _send_creator_intro(message, telegram_id)
 
 
 @router.callback_query(F.data == "publish:start")
 async def publish_start(callback: types.CallbackQuery, state: FSMContext) -> None:
-    await _start_publication(state, callback.from_user.id)
+    if not await _start_publication(state, callback.from_user.id):
+        await callback.answer(
+            "Загрузка доступна только авторам с одобренной анкетой.",
+            show_alert=True,
+        )
+        await _show_creator_application(callback.message, callback.from_user.id)
+        return
     await callback.message.edit_text(_upload_prompt())
     await callback.answer()
 
 
 @router.message(F.text.in_({"➕ Загрузить кружок", "📹 Загрузить кружок", "Загрузить кружок", "Публикация", "📹 Публикация"}))
 async def publish_from_keyboard(message: types.Message, state: FSMContext) -> None:
+    if not await _start_publication(state, message.from_user.id):
+        await _show_creator_application(message, message.from_user.id)
+        return
     from app.handlers.feed import clear_feed_messages
 
     await clear_feed_messages(message, state, delete_current=False)
-    await _start_publication(state, message.from_user.id)
     await message.answer(_upload_prompt())
 
 
@@ -93,12 +125,52 @@ async def confirm_publication(callback: types.CallbackQuery, state: FSMContext) 
 
     async with AsyncSessionLocal() as session:
         user = await session.scalar(
-            select(User).where(User.telegram_id == callback.from_user.id)
+            select(User)
+            .where(User.telegram_id == callback.from_user.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if not user:
             await state.clear()
             await callback.answer("Сначала откройте /start", show_alert=True)
             return
+        profile = await session.scalar(
+            select(CreatorProfile)
+            .where(CreatorProfile.user_id == user.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if not creator_can_publish(user, profile):
+            await session.rollback()
+            await state.clear()
+            await callback.answer(
+                "Загрузка доступна только авторам с одобренной анкетой.",
+                show_alert=True,
+            )
+            await _show_creator_application(callback.message, callback.from_user.id)
+            return
+
+        # The user-row lock serializes parallel confirmations from the same
+        # author. This lookup makes a double tap idempotent and also prevents
+        # accidental re-uploads of an already pending/published Telegram file.
+        duplicate_circle_id = await session.scalar(
+            select(VideoCircle.id)
+            .where(
+                VideoCircle.author_id == user.id,
+                VideoCircle.file_id == file_id,
+                VideoCircle.status.in_(("pending", "approved")),
+            )
+            .with_for_update()
+        )
+        if duplicate_circle_id is not None:
+            await session.rollback()
+            await state.clear()
+            await callback.answer(
+                "Этот кружок уже отправлен на модерацию или опубликован.",
+                show_alert=True,
+            )
+            return
+
         circle = VideoCircle(
             author_id=user.id,
             file_id=file_id,

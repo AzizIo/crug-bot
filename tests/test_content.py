@@ -724,6 +724,11 @@ def test_confirmation_creates_pending_circle_without_category_even_with_legacy_f
 
     saved_circles = []
     user = User(id=12, telegram_id=123)
+    profile = SimpleNamespace(
+        moderation_status="approved",
+        has_approved_version=True,
+        is_hidden=False,
+    )
 
     class Session:
         async def __aenter__(self):
@@ -732,8 +737,11 @@ def test_confirmation_creates_pending_circle_without_category_even_with_legacy_f
         async def __aexit__(self, *_args):
             return None
 
+        def __init__(self):
+            self.scalar_results = [user, profile, None]
+
         async def scalar(self, _statement):
-            return user
+            return self.scalar_results.pop(0)
 
         def add(self, circle):
             saved_circles.append(circle)

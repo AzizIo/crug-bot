@@ -296,7 +296,7 @@ def test_new_upload_flow_explains_six_cc_reward_and_viewer_categories():
     assert not hasattr(PublishCircle, "waiting_for_category")
 
 
-def test_zero_balance_feed_offers_upload_as_earning_method():
+def test_zero_balance_feed_routes_user_to_profile_and_author_application():
     from app.handlers.feed import _insufficient_balance_keyboard
 
     keyboard = _insufficient_balance_keyboard()
@@ -305,6 +305,7 @@ def test_zero_balance_feed_offers_upload_as_earning_method():
         for row in keyboard.inline_keyboard
         for button in row
     ]
-    upload = next(button for button in buttons if button.callback_data == "publish:start")
+    profile = next(button for button in buttons if button.callback_data == "profile")
 
-    assert "+6 CC после одобрения" in upload.text
+    assert "Профиль" in profile.text
+    assert all(button.callback_data != "publish:start" for button in buttons)

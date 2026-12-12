@@ -169,7 +169,7 @@ def test_anonymous_profile_hides_telegram_identity_and_contact_button(monkeypatc
     from app.handlers.profiles import _privacy_content
 
     profile = SimpleNamespace(allow_contact_purchase=False)
-    user = SimpleNamespace(is_anonymous=True)
+    user = SimpleNamespace(is_anonymous=True, telegram_id=789)
     text, keyboard = _privacy_content(profile, user)
     callbacks = [
         button.callback_data
@@ -178,7 +178,7 @@ def test_anonymous_profile_hides_telegram_identity_and_contact_button(monkeypatc
     ]
 
     assert "Анонимность в ленте: <b>включена</b>" in text
-    assert "Telegram-имя и @username не показываются" in text
+    assert "Telegram-имя и @username скрыты в ленте" in text
     assert "privacy_anonymous_set:0" in callbacks
     assert "privacy_contact_set:1" in callbacks
 

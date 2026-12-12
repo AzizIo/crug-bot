@@ -28,11 +28,13 @@ def configured_admin_telegram_ids() -> set[int]:
 
 def is_public_author(user: User | None) -> bool:
     """Whether an author may be discovered or sold to in public surfaces."""
+    telegram_id = getattr(user, "telegram_id", None)
     return bool(
         user
-        and not user.is_blocked
-        and not user.is_anonymous
-        and user.telegram_id not in configured_admin_telegram_ids()
+        and not getattr(user, "is_blocked", False)
+        and not getattr(user, "is_anonymous", False)
+        and telegram_id is not None
+        and telegram_id not in configured_admin_telegram_ids()
     )
 
 
@@ -85,10 +87,41 @@ def validate_description(value: str) -> str:
     return value
 
 
-def profile_is_public(profile: CreatorProfile) -> bool:
-    return profile.moderation_status == "approved" or (
-        profile.has_approved_version
-        and profile.moderation_status in {"pending", "rejected"}
+def profile_is_public(profile: CreatorProfile | None) -> bool:
+    if profile is None:
+        return False
+    status = getattr(profile, "moderation_status", None)
+    return status == "approved" or (
+        bool(getattr(profile, "has_approved_version", False))
+        and status in {"pending", "rejected"}
+    )
+
+
+def can_purchase_author_contact(author: User | None, profile: CreatorProfile | None) -> bool:
+    """Contact-sale consent is independent from profile visibility and feed anonymity."""
+    username = (getattr(author, "username", None) or "").strip().lstrip("@")
+    return bool(
+        author
+        and not getattr(author, "is_blocked", False)
+        and getattr(author, "telegram_id", None) is not None
+        and author.telegram_id not in configured_admin_telegram_ids()
+        and profile
+        and profile_is_public(profile)
+        and profile.allow_contact_purchase
+        and re.fullmatch(r"[A-Za-z0-9_]{5,32}", username)
+    )
+
+
+def creator_can_publish(user: User | None, profile: CreatorProfile | None) -> bool:
+    """Only approved non-admin creators may submit public circles."""
+    return bool(
+        user
+        and not getattr(user, "is_blocked", False)
+        and getattr(user, "telegram_id", None) is not None
+        and user.telegram_id not in configured_admin_telegram_ids()
+        and profile
+        and getattr(profile, "moderation_status", None) == "approved"
+        and bool(getattr(profile, "has_approved_version", False))
     )
 
 
@@ -343,19 +376,18 @@ async def purchase_contact(session: AsyncSession, buyer: User, author_id: int) -
     if buyer.id == author.id:
         raise ValueError("Нельзя открыть собственный контакт")
 
-    # Privacy restrictions take precedence over a previously purchased
-    # username snapshot. A paid entitlement must not bypass anonymity,
-    # account blocking, admin privacy, or a hidden/unpublished profile.
+    # Contact consent is independent from public questionnaire visibility
+    # and feed anonymity. Blocked/admin/unapproved accounts are never sold.
     profile = await session.scalar(
         select(CreatorProfile).where(CreatorProfile.user_id == author.id)
     )
     if (
-        not is_public_author(author)
+        author.is_blocked
+        or author.telegram_id in configured_admin_telegram_ids()
         or not profile
         or not profile_is_public(profile)
-        or profile.is_hidden
     ):
-        raise ValueError("Автор скрыл Telegram-контакт")
+        raise ValueError("Контакт этого автора недоступен для покупки")
 
     existing = await session.scalar(
         select(CreatorContactPurchase).where(
