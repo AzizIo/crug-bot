@@ -33,7 +33,8 @@ def test_main_menu_has_premium_button(monkeypatch):
     premium = next(button for button in buttons if button.text == "💎 Premium ✓")
     assert premium.style == ButtonStyle.SUCCESS
     assert premium.icon_custom_emoji_id is None
-    assert len(keyboard.keyboard) == 5
+    assert len(keyboard.keyboard) == 6
+    assert "🌟 Анкета автора" in labels
     assert "👥 Смотреть анкеты" in labels
     assert "🎁 Бонусы" in labels
     assert "🔗 Пригласить друга" in labels
