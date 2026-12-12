@@ -177,6 +177,7 @@ async def test_history_is_owner_scoped_paginated_and_excludes_payout_details():
     params = statement.compile().params
     assert 77 in params.values()
     assert "creator_contact_purchases" in sql
+    assert "creator_earning_entries" in sql
     assert "creator_withdrawals" in sql
     assert "source_order" in sql
     assert "payout_details" not in sql
@@ -282,7 +283,12 @@ async def test_finance_screen_shows_stars_balance_and_hides_transfer_below_minim
     assert "40%" in shown_text and "60%" in shown_text
     assert "49.999 Stars" in shown_text
     assert "На удержании: 1.5 Stars" in shown_text
-    assert "Минимальный вывод — <b>50 Stars</b>" in shown_text
+    assert "Минимальный вывод — <b>200 Stars</b>" in shown_text
+    assert creator_finance._finance_keyboard(history, balance, transfers_enabled=True) is None
+    eligible_balance = CreatorStarsBalance(available_milli_stars=200_000)
+    eligible_keyboard = creator_finance._finance_keyboard(history, eligible_balance, transfers_enabled=True)
+    assert eligible_keyboard is not None
+    assert eligible_keyboard.inline_keyboard[0][0].callback_data == "creator:payout:request"
     assert "автоматический вывод пока неактивен" in shown_text
     assert message.answer.await_args.kwargs["reply_markup"] is None
 
