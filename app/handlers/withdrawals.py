@@ -90,12 +90,19 @@ async def start_withdrawal(callback: types.CallbackQuery, state: FSMContext) -> 
             )
         )
     await callback.message.answer(
-        "<b>💸 Вывод заработка</b>\n\n"
-        f"Доступно: <b>{balance} VC</b>\n"
-        f"Активных заявок: <b>{pending_count or 0}</b>\n\n"
-        "Выберите способ выплаты. После отправки заявки указанная сумма VC будет временно зарезервирована. "
-        "Сама выплата проводится после проверки администратором.\n\n"
-        "<i>Stars и TON выплачиваются вручную вне Telegram-бота; автоматический перевод Stars ботом не поддерживается.</i>",
+        "<b>💸 ВЫВОД ЗАРАБОТКА</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        f"💰 <b>Доступно:</b> {balance} VC\n"
+        f"📋 <b>Активных заявок:</b> {pending_count or 0}\n\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "📤 <b>КАК ПОЛУЧИТЬ ВЫПЛАТУ</b>\n"
+        "1. Выберите способ получения.\n"
+        "2. Укажите сумму и реквизиты.\n"
+        "3. Дождитесь проверки администратором.\n\n"
+        "🔒 После отправки заявки сумма будет зарезервирована и не сможет "
+        "использоваться в другой заявке.\n\n"
+        "ℹ️ Stars и TON выплачиваются вручную вне бота. "
+        "Автоматический перевод Stars через Bot API не поддерживается.",
         reply_markup=_user_keyboard(),
     )
     await callback.answer()
@@ -124,9 +131,10 @@ async def choose_withdrawal_method(callback: types.CallbackQuery, state: FSMCont
     await state.update_data(withdrawal_method=method)
     await state.set_state(CreatorWithdrawalFlow.amount)
     await callback.message.answer(
-        f"<b>Вывод через {METHOD_LABELS[method]}</b>\n"
-        f"Доступно: <b>{balance} VC</b>\n\n"
-        "Отправьте целое количество VC, которое хотите вывести."
+        f"<b>💸 ВЫВОД ЧЕРЕЗ {METHOD_LABELS[method].upper()}</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        f"💰 Доступно: <b>{balance} VC</b>\n\n"
+        "Введите целое количество VC, которое хотите вывести."
     )
     await callback.answer()
 
@@ -164,7 +172,11 @@ async def receive_withdrawal_amount(message: types.Message, state: FSMContext) -
         prompt = "Отправьте ваш Telegram @username или числовой Telegram ID для выплаты Stars через внешнего поставщика."
     else:
         prompt = "Отправьте TON-адрес кошелька. Проверьте его внимательно — выплата будет направлена на него."
-    await message.answer(f"<b>Реквизиты для {METHOD_LABELS[method]}</b>\n{prompt}")
+    await message.answer(
+        f"<b>📥 РЕКВИЗИТЫ ДЛЯ {METHOD_LABELS[method].upper()}</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        f"{prompt}"
+    )
 
 
 @router.message(CreatorWithdrawalFlow.details, F.text)
@@ -243,7 +255,8 @@ async def withdrawal_history(callback: types.CallbackQuery) -> None:
             for item in items
         )
     await callback.message.answer(
-        "<b>📋 История выплат</b>\n\n" + body,
+        "<b>📋 ИСТОРИЯ ВЫПЛАТ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n" + body,
         reply_markup=types.InlineKeyboardMarkup(inline_keyboard=[[
             types.InlineKeyboardButton(text="◀️ К выводу", callback_data="creator:withdrawal:start")
         ]]),

@@ -118,8 +118,10 @@ def new_content_notification_keyboard(grant_id: int) -> InlineKeyboardMarkup:
 
 def new_content_notification_text() -> str:
     return (
-        "В боте пополнились новые кружки! Время смотреть!\n\n"
-        "Жми кнопку — 1 кружок бесплатно 👀"
+        "🎉 <b>НОВЫЕ КРУЖКИ УЖЕ В ЛЕНТЕ!</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "👀 Загляни посмотреть свежие видео и оцени публикации.\n\n"
+        "🎁 <b>Тебя ждёт 1 бесплатный просмотр!</b>"
     )
 
 

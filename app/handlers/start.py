@@ -66,10 +66,15 @@ def _notification_settings_view(user: User) -> tuple[str, types.InlineKeyboardMa
         [types.InlineKeyboardButton(text="⌂ Главное меню", callback_data="menu")],
     ]
     text = (
-        "<b>🔔 УВЕДОМЛЕНИЯ</b>\n"
-        f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>.\n"
-        f"Уведомления о новых кружках: <b>{'отключены' if new_circles_disabled else 'включены'}</b>.\n"
-        "Напоминания о возвращении: <b>включены</b>."
+        "<b>🔔 НАСТРОЙКИ УВЕДОМЛЕНИЙ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "📣 <b>Рекламные задания</b>\n"
+        f"Статус: <b>{'отключены' if ads_disabled else 'включены'}</b>\n\n"
+        "🎬 <b>Новые кружки</b>\n"
+        f"Статус: <b>{'отключены' if new_circles_disabled else 'включены'}</b>\n\n"
+        "🔔 <b>Напоминания о возвращении</b>\n"
+        "Статус: <b>включены</b>\n"
+        "━━━━━━━━━━━━━━━━━━"
     )
     return text, types.InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -79,10 +84,13 @@ def _welcome_text(is_premium: bool = False) -> str:
     viewing = "безлимит с Premium" if is_premium else "1 CC за кружок"
     return (
         f"<b>{LOGO} {NAME.upper()}</b>\n"
-        "Кружки · авторы · коллекции.\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "🎬 <b>Кружки</b> · 👥 <b>Авторы</b> · 🎁 <b>Коллекции</b>\n\n"
+        "✨ <b>СМОТРИ И ОТКРЫВАЙ НОВОЕ</b>\n"
         f"🎬 Просмотр — {viewing}.\n"
         "💎 Premium — безлимитные просмотры.\n"
-        f"🎁 Стартовый бонус: +{start_bonus} CC.\n\n"
+        f"🎁 Стартовый бонус: <b>+{start_bonus} CC</b>.\n"
+        "━━━━━━━━━━━━━━━━━━\n"
         "Выберите раздел в меню ниже."
     )
 
@@ -110,12 +118,16 @@ async def _referral_content(bot: Bot, telegram_id: int) -> tuple[str, types.Inli
     share_url = (
         "https://t.me/share/url?"
         f"url={quote(link, safe='')}"
-        f"&text={quote('Присоединяйся к Circle Nova — смотри кружки и публикуй свои!', safe='')}"
+        f"&text={quote('Присоединяйся к KRUGIO — смотри кружки, открывай авторов и публикуй свои!', safe='')}"
     )
     return (
-        "<b>🔗 ПРИГЛАСИ ДРУГА</b>\n\n"
-        f"Тебе: <b>+{inviter_reward} CC</b> за первый одобренный кружок друга.\n"
-        f"Другу: <b>+{start_bonus + friend_reward} CC</b> при регистрации.\n\n"
+        "<b>🔗 ПРИГЛАШАЙ ДРУЗЕЙ В KRUGIO</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "🎁 <b>ТВОЯ НАГРАДА</b>\n"
+        f"+{inviter_reward} CC после первой одобренной публикации друга.\n\n"
+        "🎉 <b>НАГРАДА ДРУГА</b>\n"
+        f"+{start_bonus + friend_reward} CC сразу после регистрации.\n\n"
+        "📎 <b>ТВОЯ ПЕРСОНАЛЬНАЯ ССЫЛКА</b>\n"
         f"<code>{link}</code>",
         types.InlineKeyboardMarkup(inline_keyboard=[
             [types.InlineKeyboardButton(text="📤 Поделиться ссылкой", url=share_url)],
@@ -184,7 +196,10 @@ async def cmd_start(message: types.Message, state: FSMContext):
         return
     if not is_subscribed:
         await message.answer(
-            "Чтобы пользоваться ботом, подпишитесь на каналы спонсоров и нажмите «Проверить подписку».",
+            "<b>🔒 ПОДПИСКА НА СПОНСОРОВ</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
+            "Чтобы пользоваться ботом, подпишитесь на каналы спонсоров.\n\n"
+            "✅ После подписки нажмите «Проверить подписку».",
             reply_markup=sponsor_keyboard(sponsors),
         )
         return
@@ -211,7 +226,12 @@ async def _redeem_coin_check(bot: Bot, telegram_id: int, code: str, state: FSMCo
             await session.rollback()
             return f"🎟 {exc}"
         await session.commit()
-    return f"🎉 Чек активирован! Вам начислено <b>+{amount} CC</b>.\n⏳ Используйте монеты в течение 2 часов — затем остаток сгорит."
+    return (
+        "<b>🎉 ЧЕК АКТИВИРОВАН!</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        f"💰 Вам начислено: <b>+{amount} CC</b>\n"
+        "⏳ Монеты действуют 2 часа. После этого неиспользованный остаток сгорит."
+    )
 
 
 @router.callback_query(F.data == "sponsors:check")
@@ -231,6 +251,8 @@ async def check_required_sponsors(callback: types.CallbackQuery, state: FSMConte
     if not is_subscribed:
         await callback.answer("Подписка пока не найдена", show_alert=True)
         await callback.message.edit_text(
+            "<b>🔒 ПОДПИСКА ЕЩЁ НЕ ПОДТВЕРЖДЕНА</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
             "Подпишитесь на все каналы спонсоров и проверьте ещё раз.",
             reply_markup=sponsor_keyboard(sponsors),
         )
@@ -296,9 +318,13 @@ async def _claim_daily(telegram_id: int) -> tuple[int, int, bool]:
 
 def _daily_text(reward: int, streak: int, *, ads_disabled: bool = False) -> str:
     return (
-        f"<b>🎁 Ежедневный бонус: +{reward} CC</b>\n"
-        f"🔥 Серия входов: <b>{streak} дн.</b>\n"
-        f"Рекламные задания: <b>{'отключены' if ads_disabled else 'включены'}</b>."
+        "<b>🎁 ЕЖЕДНЕВНЫЙ БОНУС</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"✨ <b>+{reward} CC</b> уже начислено\n\n"
+        "🔥 <b>Ваша серия входов</b>\n"
+        f"{streak} дн. подряд\n\n"
+        "📣 <b>Рекламные задания</b>\n"
+        f"{'отключены' if ads_disabled else 'включены'}"
     )
 
 
@@ -421,8 +447,10 @@ async def _clear_feed(
 @router.callback_query(F.data == "ads:disable")
 async def disable_ads(callback: types.CallbackQuery):
     await callback.message.edit_text(
-        "Отключить рекламные задания? Награды за них перестанут быть доступны. "
-        "Настройку можно будет включить обратно в любой момент.",
+        "<b>🚫 Отключить рекламные задания?</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "Награды за задания перестанут быть доступны.\n"
+        "💡 Настройку можно включить обратно в любой момент.",
         reply_markup=types.InlineKeyboardMarkup(inline_keyboard=[
             [types.InlineKeyboardButton(
                 text="🚫 Да, отключить",
@@ -446,7 +474,8 @@ async def confirm_disable_ads(callback: types.CallbackQuery):
         await set_advertising_enabled(session, user, False)
         await session.commit()
     await callback.message.edit_text(
-        "Рекламные задания отключены. Их можно включить обратно в любой момент.",
+        "🚫 <b>Рекламные задания отключены</b>\n"
+        "Их можно снова включить в любой момент.",
         reply_markup=_daily_keyboard(ads_disabled=True),
     )
     await callback.answer("Настройка сохранена")
@@ -464,7 +493,8 @@ async def enable_ads(callback: types.CallbackQuery):
         await set_advertising_enabled(session, user, True)
         await session.commit()
     await callback.message.edit_text(
-        "Рекламные задания включены. Можно получать CC за доступные задания.",
+        "🎉 <b>Рекламные задания включены</b>\n"
+        "Теперь можно получать CC за доступные задания.",
         reply_markup=_daily_keyboard(),
     )
     await callback.answer("Настройка сохранена")
@@ -481,7 +511,8 @@ async def list_ad_tasks(callback: types.CallbackQuery):
             return
         if user.disable_ads:
             await callback.message.edit_text(
-                "Рекламные задания сейчас отключены. Включите их, если хотите получать CC за задания.",
+                "<b>📣 Рекламные задания отключены</b>\n"
+                "Включите их, чтобы получать CC за доступные задания.",
                 reply_markup=types.InlineKeyboardMarkup(inline_keyboard=[
                     [types.InlineKeyboardButton(
                         text="✅ Включить задания",
@@ -518,8 +549,15 @@ async def list_ad_tasks(callback: types.CallbackQuery):
         [types.InlineKeyboardButton(text="◀️ Назад", callback_data="daily")],
     ])
     await callback.message.edit_text(
-        "<b>📢 Рекламные задания</b>\n\n"
-        + ("Выберите задание, подпишитесь на канал и нажмите «Проверить»." if tasks else "Активных заданий пока нет."),
+        "<b>📢 РЕКЛАМНЫЕ ЗАДАНИЯ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        + (
+            "1. Выберите задание.\n"
+            "2. Подпишитесь на указанный канал.\n"
+            "3. Нажмите «Проверить» и получите награду. "
+            if tasks
+            else "⏳ Сейчас активных заданий нет. Загляните позже."
+        ),
         reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows),
     )
     await callback.answer()

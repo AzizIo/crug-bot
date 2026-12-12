@@ -97,9 +97,11 @@ def _parse_star_invoice_payload(
 
 def _premium_text() -> str:
     return (
-        "<b>💎 PREMIUM</b>\n"
-        "Безлимитные просмотры кружков.\n\n"
-        "Выберите срок подписки."
+        "<b>💎 KRUGIO PREMIUM</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "<b>Безлимитные просмотры кружков</b>\n"
+        "С Premium можно смотреть кружки без списания CC.\n\n"
+        "✨ Выберите срок подписки:"
     )
 
 
@@ -244,21 +246,23 @@ async def _load_balance(telegram_id: int):
 
 def _balance_text(balance: int, transactions: list[Transaction]) -> str:
     lines = [
-        f"💰 <b>Баланс: {format_number(balance)} CC</b>",
-        "🎬 Просмотр — 1 CC · 💎 Premium — безлимит.",
-        "🎁 CC: бонусы, задания, приглашения и чеки.",
+        f"💰 <b>ВАШ БАЛАНС: {format_number(balance)} CC</b>",
+        "━━━━━━━━━━━━━━━━━━",
+        "🎬 <b>Просмотр:</b> 1 CC за кружок",
+        "💎 <b>Premium:</b> безлимитные просмотры",
+        "🎁 <b>Как получить CC:</b> бонусы, задания, приглашения и чеки",
     ]
     if balance <= 0:
-        lines.append("CC закончились? Забери бонус или пополни баланс в магазине.")
+        lines.append("💡 <b>CC закончились?</b> Забери ежедневный бонус или пополни баланс в магазине.")
     if transactions:
-        lines.extend(["", "<b>История</b>"])
+        lines.extend(["", "━━━━━━━━━━━━━━━━━━", "📜 <b>ПОСЛЕДНИЕ ОПЕРАЦИИ</b>"])
         for transaction in transactions[:2]:
             amount = format_number(abs(transaction.amount))
             signed_amount = f"+{amount}" if transaction.amount > 0 else f"−{amount}"
             description = escape((transaction.description or transaction.type)[:40])
             lines.append(f"• {signed_amount} CC · {description}")
     else:
-        lines.append("\nОпераций пока нет.")
+        lines.extend(["", "━━━━━━━━━━━━━━━━━━", "📭 Операций пока нет."])
     return "\n".join(lines)
 
 @router.message(F.text.in_(BALANCE_BUTTON_LABELS))
@@ -296,10 +300,13 @@ async def _show_coins_menu(callback: types.CallbackQuery) -> None:
     promotion = await _first_coin_purchase_offer(callback.from_user.id)
     await callback.message.edit_text(
         "<b>⭐ МАГАЗИН CC</b>\n"
-        "Выбери пакет или введи своё количество. Оплата — Telegram Stars.\n"
-        "Базовый курс: 2 ⭐ = 1 CC. В пакетах побольше есть скидка.\n"
-        "1 CC = 1 просмотр. Premium — безлимит.\n\n"
-        + (f"{promotion}\n\n" if promotion else ""),
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "💳 <b>Пополните баланс</b>\n"
+        "Выберите готовый пакет или укажите своё количество. Оплата проходит через Telegram Stars.\n\n"
+        "📊 <b>Условия</b>\n"
+        "Базовый курс — <b>2 ⭐ = 1 CC</b>. В крупных пакетах действует скидка.\n"
+        "🎬 1 CC = 1 просмотр · 💎 Premium = безлимит.\n"
+        + (f"\n━━━━━━━━━━━━━━━━━━\n{promotion}\n" if promotion else ""),
         reply_markup=_coins_keyboard(prices, coin_pack_amounts),
     )
 

@@ -70,8 +70,8 @@ def test_campaign_notification_matches_requested_copy_and_grant_callback():
     text = new_content_notification_text()
     keyboard = new_content_notification_keyboard(123)
 
-    assert "В боте пополнились новые кружки! Время смотреть!" in text
-    assert "1 кружок бесплатно" in text
+    assert "НОВЫЕ КРУЖКИ УЖЕ В ЛЕНТЕ!" in text
+    assert "1 бесплатный просмотр" in text
     assert keyboard.inline_keyboard[0][0].text == "🎬 Смотреть бесплатно"
     assert keyboard.inline_keyboard[0][0].callback_data == "feed:free:123"
 

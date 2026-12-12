@@ -703,8 +703,8 @@ async def test_public_profile_exposes_one_full_author_collection(pg_db, monkeypa
         for row in owner_keyboard.inline_keyboard
         for button in row
     ]
-    assert "Кружков сейчас: <b>2</b>" in owner_text
-    assert "Ваша цена за весь набор: <b>25 CC</b>" in owner_text
+    assert "🎬 Кружков: <b>2</b>" in owner_text
+    assert "💰 Цена набора: <b>25 CC</b>" in owner_text
     assert f"author_bundle:price:{bundle_id}" in owner_callbacks
     assert f"author_bundle:toggle:{bundle_id}" in owner_callbacks
     assert f"author_bundle:public:{author_id}" in owner_callbacks
@@ -729,8 +729,8 @@ async def test_public_profile_exposes_one_full_author_collection(pg_db, monkeypa
         for row in public_keyboard.inline_keyboard
         for button in row
     ]
-    assert "Одобренных кружков: <b>2</b>" in public_text
-    assert "Цена за всю коллекцию: <b>25 CC</b>" in public_text
+    assert "🎬 <b>Одобренных кружков:</b> 2" in public_text
+    assert "💰 <b>Цена:</b> 25 CC за всю коллекцию" in public_text
     assert public_callbacks.count(f"author_bundle:buy:{bundle_id}") == 1
     assert not any(":public:" in item and item.rsplit(":", 1)[-1].isdigit() and int(item.rsplit(":", 1)[-1]) > 0 for item in public_callbacks)
 

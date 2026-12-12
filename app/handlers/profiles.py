@@ -203,16 +203,24 @@ async def public_profile_text(profile: CreatorProfile, user: User, own: bool = F
     parts = [
         "<b>👤 ПРОФИЛЬ АВТОРА</b>",
         "━━━━━━━━━━━━━━━━━━",
-        f"<b>{escape(profile.nickname)}</b>",
+        f"✨ <b>{escape(profile.nickname)}</b>",
     ]
     if profile.description:
         parts.append(escape(profile.description[:300]))
-    parts.append(f"🎬 Опубликовано: <b>{count or 0}</b>")
-    parts.append(f"🎁 Доступных наборов: <b>{bundle_count or 0}</b>")
+    parts.extend([
+        "━━━━━━━━━━━━━━━━━━",
+        "📊 <b>СТАТИСТИКА</b>",
+        f"🎬 Опубликовано: <b>{count or 0}</b>",
+        f"🎁 Доступных наборов: <b>{bundle_count or 0}</b>",
+    ])
     if own:
-        parts.append(f"📦 Покупок наборов: <b>{stats['bundle_sales']}</b>")
-        parts.append(f"🔓 Открытий контакта: <b>{stats['contact_sales']}</b>")
-        parts.append("💼 За каждый одобренный кружок начисляется разовый бонус 6 CC.")
+        parts.extend([
+            "━━━━━━━━━━━━━━━━━━",
+            "💼 <b>АКТИВНОСТЬ АВТОРА</b>",
+            f"📦 Покупок наборов: <b>{stats['bundle_sales']}</b>",
+            f"🔓 Открытий контакта: <b>{stats['contact_sales']}</b>",
+            "🎁 За каждый одобренный кружок начисляется разовый бонус 6 CC.",
+        ])
         from app.services.creator_revenue import creator_share_percent
         from app.services.payouts import creator_earnings_enabled
         if creator_earnings_enabled():
@@ -529,16 +537,23 @@ def _privacy_content(
         )
 
     text = (
-        "<b>Настройки приватности</b>\n\n"
-        "Анонимность в ленте: "
-        + ("<b>включена</b>" if is_anonymous else "<b>выключена</b>")
-        + "\nTelegram-имя и @username скрыты в ленте, если анонимность включена.\n\n"
-        "Анкета автора: "
-        + profile_status
-        + "\nПродажа контакта: "
-        + (contact_status if profile_ready or is_admin else "<b>недоступна без анкеты автора</b>")
-        + "\n\nМожно скрыть имя и @username в ленте независимо от наличия анкеты автора. "
-        "Скрытие анкеты и согласие на продажу контакта настраиваются отдельно."
+        "<b>🔐 НАСТРОЙКИ ПРИВАТНОСТИ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "👤 <b>АККАУНТ</b>\n"
+        + ("Анонимность в ленте: <b>включена</b>" if is_anonymous else "Анонимность в ленте: <b>выключена</b>")
+        + "\nTelegram-имя и @username скрыты в ленте, когда анонимность включена.\n\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "📝 <b>АНКЕТА АВТОРА</b>\n"
+        + f"Анкета автора: {profile_status}\n\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "🔓 <b>ПРОДАЖА КОНТАКТА</b>\n"
+        + (
+            f"Продажа контакта: {contact_status}"
+            if profile_ready or is_admin
+            else "Продажа контакта: <b>недоступна без анкеты автора</b>"
+        )
+        + "\n\n💡 Анонимность аккаунта, видимость анкеты и согласие на открытие "
+        "контакта — три независимые настройки."
     )
 
     rows = []
@@ -715,8 +730,13 @@ async def show_my_circles(callback: types.CallbackQuery):
     )] for circle in circles]
     rows.append([types.InlineKeyboardButton(text="◀️ Профиль", callback_data="profile")])
     await callback.message.answer(
-        "<b>🎬 Мои кружки</b>\n"
-        + (f"Показаны последние {len(circles)}." if circles else "Вы ещё не загрузили кружки."),
+        "<b>🎬 МОИ КРУЖКИ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        + (
+            f"📊 Показано публикаций: {len(circles)}."
+            if circles
+            else "🎬 Вы ещё не загружали кружки. Начните с кнопки «Загрузить» в профиле автора."
+        ),
         reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows),
     )
     await callback.answer()
@@ -762,11 +782,13 @@ async def show_my_circle(callback: types.CallbackQuery):
         else "Без категории"
     )
     await callback.message.answer(
-        f"<b>{escape(circle.title or f'Кружок #{circle.id}')}</b>\n"
-        f"Категория: {escape(category_name)}\n"
-        f"Стоимость просмотра: <b>1 Circle Coin</b>\n"
-        f"Статус: <b>{status_labels.get(circle.status, escape(circle.status))}</b>\n"
-        f"Просмотры: <b>{circle.views}</b>"
+        f"<b>🎬 {escape(circle.title or f'КРУЖОК #{circle.id}')}</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"🏷 <b>Категория:</b> {escape(category_name)}\n"
+        f"💰 <b>Просмотр:</b> 1 CC\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"📌 <b>Статус:</b> {status_labels.get(circle.status, escape(circle.status))}\n"
+        f"👁 <b>Просмотры:</b> {circle.views}"
     )
 
 
@@ -784,9 +806,11 @@ async def _next_profile_card(
         return False
 
     text = (
-        f"<b>👥 АНКЕТА АВТОРА</b>\n"
-        f"<b>{escape(profile.nickname)}</b>\n"
+        "<b>👥 АНКЕТА АВТОРА</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"✨ <b>{escape(profile.nickname)}</b>\n"
         f"{escape(profile.description[:300]) if profile.description else 'Описание не указано'}\n"
+        "━━━━━━━━━━━━━━━━━━\n"
         f"🎬 Кружков: <b>{circle_count}</b>"
     )
     text += f"\n🎁 Доступных наборов: <b>{bundle_count or 0}</b>"
@@ -991,9 +1015,11 @@ async def _show_admin_circle_author_confirmation(callback: types.CallbackQuery) 
     ])
     await callback.answer()
     await callback.message.answer(
-        "🔓 <b>Подтвердите раскрытие автора</b>\n\n"
-        "Стоимость: <b>30 CC</b>. Средства будут списаны только после подтверждения.\n"
-        "Если вы уже открывали автора этого кружка, повторного списания не будет.",
+        "<b>🔓 Подтвердите раскрытие автора</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "💰 Стоимость: <b>30 CC</b>\n"
+        "Средства спишутся только после подтверждения.\n\n"
+        "✅ Если вы уже открывали автора этого кружка, повторно платить не придётся.",
         reply_markup=keyboard,
     )
 
@@ -1053,14 +1079,17 @@ async def _buy_admin_circle_author_contact(callback: types.CallbackQuery) -> Non
             return
 
     payment_note = (
-        f"Списано: <b>{purchase.amount}</b> CC\nНовый баланс: <b>{buyer.balance}</b> CC"
+        f"💰 Списано: <b>{purchase.amount}</b> CC\n"
+        f"👛 Новый баланс: <b>{buyer.balance}</b> CC"
         if created
-        else "Вы уже открывали автора этого кружка. Повторное списание не требуется."
+        else "✅ Вы уже открывали автора этого кружка. Повторного списания не было."
     )
     await callback.answer("Автор открыт")
     await callback.message.answer(
-        "<b>Автор открыт</b>\n"
-        f"@{escape(username)}\nhttps://t.me/{escape(username)}\n"
+        "<b>🔓 АВТОР ОТКРЫТ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        f"👤 <b>@{escape(username)}</b>\n"
+        f"https://t.me/{escape(username)}\n\n"
         f"{payment_note}"
     )
 
@@ -1089,25 +1118,40 @@ async def buy_contact(callback: types.CallbackQuery):
             await callback.answer(str(exc), show_alert=True)
             return
     payment_note = (
-        f"Списано: <b>{purchase.amount}</b> CC\\nНовый баланс: <b>{buyer.balance}</b> CC"
+        f"💰 Списано: <b>{purchase.amount}</b> CC\n"
+        f"👛 Новый баланс: <b>{buyer.balance}</b> CC"
         if created
-        else "Вы уже открывали этот контакт. Повторное списание не требуется."
+        else "✅ Вы уже открывали этот контакт. Повторное списание не требуется."
     )
     await callback.message.answer(
-        f"<b>Контакт открыт</b>\\n@{escape(username)}\\nhttps://t.me/{escape(username)}\\n"
+        "<b>🔓 КОНТАКТ ОТКРЫТ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        f"👤 <b>@{escape(username)}</b>\n"
+        f"https://t.me/{escape(username)}\n\n"
         f"{payment_note}"
     )
     await callback.answer("Контакт открыт")
 
 
 CREATOR_INTRO_TEXT = (
-    "<b>🌟 Стать автором KRUGIO</b>\n\n"
-    "Создавайте кружки, публикуйте их после модерации и собирайте полную коллекцию.\n"
-    "Цена набора — на ваш выбор. После одобрения кружок появится в общей ленте.\n\n"
-    "🎁 За каждый одобренный кружок начисляется разовый бонус 6 CC (+6 CC к балансу).\n"
-    "💸 Доля автора — 40% по умолчанию от Stars-себестоимости платных просмотров, наборов и открытий контакта. Бонусные и промо-CC не создают выводимый доход.\n"
-    "Старый баланс VC сохраняется отдельно. Доступность автоматического вывода зависит от платёжного партнёра.\n\n"
-    "Публикации проходят модерацию. Контент с несовершеннолетними, незаконный контент и насилие запрещены."
+    "<b>🌟 Стань автором KRUGIO</b>\n"
+    "━━━━━━━━━━━━━━━━━━\n\n"
+    "🎬 <b>Создавай и публикуй</b>\n"
+    "Загружай кружки, проходи модерацию и собирай свою полную коллекцию. "
+    "После одобрения видео появится в общей ленте. Цена набора — на твой выбор.\n\n"
+    "━━━━━━━━━━━━━━━━━━\n"
+    "🎁 <b>Награда за публикации</b>\n"
+    "За каждый одобренный кружок начисляется разовый бонус 6 CC "
+    "(<b>+6 CC к балансу</b>).\n\n"
+    "💸 <b>Доля с покупок</b>\n"
+    "Доля автора — <b>40% по умолчанию</b> от Stars-себестоимости оплаченных просмотров, "
+    "наборов и открытий контакта. Бонусные и промо-CC не создают выводимый доход.\n"
+    "Старый баланс VC сохраняется отдельно. Доступность автоматического вывода "
+    "зависит от платёжного партнёра.\n\n"
+    "━━━━━━━━━━━━━━━━━━\n"
+    "🛡 <b>Правила публикации</b>\n"
+    "Все публикации проходят модерацию. Запрещены незаконный контент, насилие "
+    "и материалы с несовершеннолетними."
 )
 
 
@@ -1146,7 +1190,7 @@ async def _basic_profile_stats_text(session, user: User) -> str:
         "<b>📊 Ваша статистика</b>\n"
         f"🎬 Одобрено кружков: <b>{circle_count or 0}</b>\n"
         f"👁 Просмотров: <b>{views or 0}</b>\n"
-        f"👍 Оценки: <b>{likes or 0}</b> / 👎 <b>{dislikes or 0}</b>\n"
+        f"❤️ Лайки: <b>{likes or 0}</b> / 👎 <b>{dislikes or 0}</b>\n"
         f"💰 Баланс: <b>{user.balance} CC</b>\n"
         f"⭐ Premium: <b>{'активен' if user.premium_until and user.premium_until > datetime.now(timezone.utc) else 'нет'}</b>"
     )
@@ -1239,7 +1283,8 @@ async def creator_onboarding_agree(callback: types.CallbackQuery, state: FSMCont
     await state.clear()
     await state.set_state(CreatorOnboarding.photo)
     await callback.message.answer(
-        "📷 <b>Шаг 1 из 4 — фотография профиля</b>\n"
+        "<b>📷 Шаг 1 из 4 · Фотография</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
         "Отправьте фотографию, которая будет отображаться в вашей анкете."
     )
     await callback.answer()
@@ -1250,8 +1295,10 @@ async def creator_onboarding_photo(message: types.Message, state: FSMContext) ->
     await state.update_data(creator_photo_file_id=message.photo[-1].file_id)
     await state.set_state(CreatorOnboarding.description)
     await message.answer(
-        "📝 <b>Шаг 2 из 4 — описание</b>\n"
-        "Расскажите о себе и своих кружках. До 300 символов. Ссылки запрещены."
+        "<b>📝 Шаг 2 из 4 · Описание</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "Расскажите о себе и своих кружках.\n"
+        "До 300 символов. Ссылки запрещены."
     )
 
 
@@ -1273,8 +1320,10 @@ async def creator_onboarding_description(message: types.Message, state: FSMConte
     await state.update_data(creator_description=value)
     await state.set_state(CreatorOnboarding.nickname)
     await message.answer(
-        "👤 <b>Шаг 3 из 4 — никнейм</b>\n"
-        "Придумайте отображаемое имя автора (2–32 символа). Это имя увидят пользователи."
+        "<b>👤 Шаг 3 из 4 · Имя автора</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "Придумайте имя, которое увидят другие пользователи.\n"
+        "От 2 до 32 символов."
     )
 
 
@@ -1293,9 +1342,11 @@ async def creator_onboarding_nickname(message: types.Message, state: FSMContext)
     await state.update_data(creator_nickname=nickname)
     await state.set_state(CreatorOnboarding.price)
     await message.answer(
-        "💰 <b>Шаг 4 из 4 — цена полного набора</b>\n"
-        "Укажите стоимость всех одобренных кружков в CC. "
-        "Введите целое число от 0 до 2147483647. Ноль означает бесплатный набор."
+        "<b>💰 Шаг 4 из 4 · Цена коллекции</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "Укажите стоимость всех одобренных кружков в CC.\n"
+        "📊 Введите целое число от 0 до 2 147 483 647.\n"
+        "🎁 Ноль означает, что коллекция будет бесплатной."
     )
 
 
@@ -1358,9 +1409,10 @@ async def creator_onboarding_price(message: types.Message, state: FSMContext) ->
     )
     await state.clear()
     await message.answer(
-        "✅ <b>Полная анкета отправлена на модерацию!</b>\n"
-        "Фото, описание, никнейм и цена набора отправлены вместе. "
-        "После проверки вы получите уведомление."
+        "<b>🎉 АНКЕТА ОТПРАВЛЕНА НА МОДЕРАЦИЮ!</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "📷 Фото, описание, имя автора и цена коллекции отправлены вместе.\n"
+        "⏳ После проверки вы получите уведомление."
     )
 
 

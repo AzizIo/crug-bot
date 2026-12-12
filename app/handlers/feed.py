@@ -641,7 +641,11 @@ async def _render_feed(
             preserve_cards=navigation_action is not None,
         )
         await message.answer(
-            "Недостаточно CC для просмотра. Можно получить +6 CC: загрузи кружок и дождись одобрения модерацией. Также доступны бонусы и задания.",
+            "<b>😕 Недостаточно CC для просмотра.</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
+            "🎁 <b>Как получить CC</b>\n"
+            "Можно получить +6 CC: загрузи кружок и дождись одобрения модерацией.\n"
+            "Также доступны ежедневные бонусы и задания.",
             reply_markup=_insufficient_balance_keyboard(),
         )
         return True
@@ -707,11 +711,13 @@ async def _send_feed_preview(
         else "Просмотр — 1 CC. Premium — безлимит."
     )
     preview_text = (
-        f"<b>{title}</b>\n"
-        f"Категория: {category_label}\n\n"
+        f"<b>🎬 {title}</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"🏷 <b>Категория:</b> {category_label}\n\n"
         f"{description}\n\n"
-        f"{access_message}\n"
-        f"Баланс: <b>{format_number(balance)} CC</b>"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"🎟 {access_message}\n"
+        f"💰 <b>Баланс:</b> {format_number(balance)} CC"
     )
     if charge_note:
         preview_text += f"\n<i>{escape(charge_note)}</i>"
@@ -819,7 +825,11 @@ async def open_feed_circle(
             show_alert=True,
         )
         await callback.message.answer(
-            "Недостаточно CC для просмотра. Можно получить +6 CC: загрузи кружок и дождись одобрения модерацией. Также доступны бонусы и задания.",
+            "<b>😕 Недостаточно CC для просмотра.</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
+            "🎁 <b>Как получить CC</b>\n"
+            "Можно получить +6 CC: загрузи кружок и дождись одобрения модерацией.\n"
+            "Также доступны ежедневные бонусы и задания.",
             reply_markup=_insufficient_balance_keyboard(),
         )
         return
