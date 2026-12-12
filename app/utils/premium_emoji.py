@@ -236,7 +236,8 @@ def plain_markup(markup: Any) -> Any:
         return markup
     updated = markup.model_copy(deep=True)
     for button in _buttons(updated):
-        button.icon_custom_emoji_id = None
+        if hasattr(button, "icon_custom_emoji_id"):
+            button.icon_custom_emoji_id = None
     return updated
 
 
