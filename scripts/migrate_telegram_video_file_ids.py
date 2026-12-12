@@ -14,7 +14,6 @@ import os
 import tempfile
 from io import BytesIO
 from pathlib import Path
-from typing import Any
 
 from aiogram import Bot
 from aiogram.exceptions import (
@@ -216,10 +215,11 @@ async def run_apply(args: argparse.Namespace) -> int:
     async with engine.begin() as connection:
         await connection.execute(text("LOCK TABLE videocircles IN SHARE ROW EXCLUSIVE MODE"))
         before_rows = await connection.scalar(text("SELECT COUNT(*) FROM videocircles"))
-        current_ids_result = await connection.execute(
-            text("SELECT DISTINCT file_id FROM videocircles ORDER BY file_id")
+        counts_result = await connection.execute(
+            text("SELECT file_id, COUNT(*) FROM videocircles GROUP BY file_id ORDER BY file_id")
         )
-        current_ids = {row[0] for row in current_ids_result.fetchall()}
+        current_counts = {row[0]: row[1] for row in counts_result.fetchall()}
+        current_ids = set(current_counts)
         missing = current_ids - mapping.keys()
         if missing:
             raise RuntimeError(
@@ -233,14 +233,16 @@ async def run_apply(args: argparse.Namespace) -> int:
                 text("UPDATE videocircles SET file_id = :new_id WHERE file_id = :old_id"),
                 {"new_id": mapping[old_file_id], "old_id": old_file_id},
             )
-            updated += result.rowcount or 0
+            expected = current_counts[old_file_id]
+            changed = result.rowcount or 0
+            if changed != expected:
+                raise RuntimeError(
+                    f"Unexpected row count for one file_id: expected {expected}, updated {changed}."
+                )
+            updated += changed
 
         after_rows = await connection.scalar(text("SELECT COUNT(*) FROM videocircles"))
-        remaining = await connection.scalar(
-            text("SELECT COUNT(*) FROM videocircles WHERE file_id = ANY(:old_ids)"),
-            {"old_ids": list(current_ids)},
-        )
-        if before_rows != after_rows or updated != before_rows or remaining:
+        if before_rows != after_rows or updated != before_rows:
             raise RuntimeError(
                 "Post-update verification failed; transaction will be rolled back."
             )
@@ -264,8 +266,12 @@ async def main() -> int:
     return await run_transfer(args)
 
 
-if __name__ == "__main__":
+async def entrypoint() -> int:
     try:
-        raise SystemExit(asyncio.run(main()))
+        return await main()
     finally:
-        asyncio.run(engine.dispose())
+        await engine.dispose()
+
+
+if __name__ == "__main__":
+    raise SystemExit(asyncio.run(entrypoint()))
