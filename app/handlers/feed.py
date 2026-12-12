@@ -378,6 +378,12 @@ async def _random_feed_candidate(session, filters: list) -> VideoCircle | None:
     )
 
 
+@router.callback_query(F.data.startswith("feed:free:"))
+async def dispatch_free_view_grant(callback: types.CallbackQuery, state: FSMContext):
+    """Route notification grants before the generic paid-feed callback handler."""
+    await open_free_view_grant(callback, state)
+
+
 @router.callback_query(F.data.startswith("feed:"))
 async def show_feed(callback: types.CallbackQuery, state: FSMContext):
     parts = (callback.data or "").split(":")
@@ -385,17 +391,6 @@ async def show_feed(callback: types.CallbackQuery, state: FSMContext):
         await callback.answer("Некорректное действие", show_alert=True)
         return
     action = parts[1]
-    if action == "free":
-        grant_id = (
-            parse_bounded_int(parts[2], minimum=1)
-            if len(parts) == 3
-            else None
-        )
-        if grant_id is None:
-            await callback.answer("Некорректный бесплатный просмотр", show_alert=True)
-            return
-        await open_free_view_grant(callback, state)
-        return
     if action == "open":
         circle_id = (
             parse_bounded_int(parts[2], minimum=1)
@@ -952,7 +947,6 @@ async def clear_feed_messages(
     )
 
 
-@router.callback_query(F.data.startswith("feed:free:"))
 async def open_free_view_grant(callback: types.CallbackQuery, state: FSMContext) -> None:
     parts = (callback.data or "").split(":")
     grant_id = (
