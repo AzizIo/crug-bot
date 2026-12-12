@@ -53,7 +53,7 @@ async def test_my_profile_shows_statistics_with_separate_inline_creator_entry(mo
         premium_until=None,
         withdrawable_balance=0,
     )
-    session = IntroSession([user, user, None, 3, 44, 12, 2])
+    session = IntroSession([3, 44, 12, 2])
     monkeypatch.setenv("ADMIN_IDS", "")
     monkeypatch.setattr(profiles, "AsyncSessionLocal", lambda: session)
 

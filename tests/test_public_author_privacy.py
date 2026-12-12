@@ -669,21 +669,22 @@ async def test_admin_visibility_action_restores_fixed_anonymous_contact_policy(m
 
 
 @pytest.mark.asyncio
-async def test_admin_identity_is_anonymous_even_without_creator_profile(monkeypatch):
+async def test_admin_circle_author_profile_is_official_even_without_creator_profile(monkeypatch):
     from app.handlers import profiles
 
     monkeypatch.setenv("ADMIN_IDS", "999")
     admin_user = SimpleNamespace(
         id=1,
         telegram_id=999,
-        is_anonymous=False,
+        is_anonymous=True,
         is_blocked=False,
     )
 
-    class Session:
-        def __init__(self):
-            self.values = [admin_user]
+    class Result:
+        def one(self):
+            return 0, 0, 0, 0
 
+    class Session:
         async def __aenter__(self):
             return self
 
@@ -691,7 +692,13 @@ async def test_admin_identity_is_anonymous_even_without_creator_profile(monkeypa
             return None
 
         async def scalar(self, _statement):
-            return self.values.pop(0)
+            return admin_user
+
+        async def execute(self, _statement):
+            return Result()
+
+        async def commit(self):
+            return None
 
     monkeypatch.setattr(profiles, "AsyncSessionLocal", Session)
     callback = SimpleNamespace(
@@ -703,11 +710,12 @@ async def test_admin_identity_is_anonymous_even_without_creator_profile(monkeypa
 
     await profiles.show_public_profile(callback)
 
-    callback.answer.assert_awaited_once_with(
-        "Пользователь анонимен",
-        show_alert=True,
-    )
-    callback.message.answer.assert_not_awaited()
+    callback.message.answer.assert_awaited_once()
+    shown_text = callback.message.answer.await_args.args[0]
+    assert "ОФИЦИАЛЬНЫЙ АВТОР KRUGIO" in shown_text
+    assert "Администрация KRUGIO BOT" in shown_text
+    assert "@" not in shown_text
+    callback.answer.assert_awaited_once_with()
 
 
 @pytest.mark.asyncio
