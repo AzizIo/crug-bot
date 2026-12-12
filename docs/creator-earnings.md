@@ -17,7 +17,7 @@ withdrawal requests. Withdrawals use an exact reservation ledger and an
 idempotent TgSuperstars Partner order. Ambiguous supplier statuses go to
 manual review and do not release the reserved balance.
 
-Migration 0022_creator_paid_star_ledger creates the source-lot, paid-spend,
+Migration 0027_creator_paid_star_ledger creates the source-lot, paid-spend,
 creator-earning and Stars-withdrawal tables.
 
 Accrual and provider payout are separate gates:
