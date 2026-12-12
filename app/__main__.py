@@ -24,6 +24,7 @@ from app.middleware import (
 from app.services.economy import expire_due_coin_check_credits
 from app.services.reactivation import run_reactivation_scheduler
 from app.services.content_notifications import run_content_notification_scheduler
+from app.services.sponsor_notifications import run_sponsor_notification_scheduler
 
 
 def setup_routers():
@@ -78,6 +79,10 @@ async def main():
         run_content_notification_scheduler(bot),
         name="circle-nova-content-notifications",
     )
+    sponsor_notification_task = asyncio.create_task(
+        run_sponsor_notification_scheduler(bot),
+        name="krugio-sponsor-notifications",
+    )
     coin_expiration_task = asyncio.create_task(
         run_coin_check_expiration_scheduler(),
         name="circle-nova-coin-check-expiration",
@@ -87,6 +92,7 @@ async def main():
     finally:
         reactivation_task.cancel()
         content_notification_task.cancel()
+        sponsor_notification_task.cancel()
         coin_expiration_task.cancel()
         try:
             await reactivation_task
@@ -94,6 +100,10 @@ async def main():
             pass
         try:
             await content_notification_task
+        except asyncio.CancelledError:
+            pass
+        try:
+            await sponsor_notification_task
         except asyncio.CancelledError:
             pass
         try:
