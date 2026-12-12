@@ -73,8 +73,8 @@ def test_welcome_and_premium_copy_use_actual_product_benefits(monkeypatch):
     assert "Стартовый бонус: <b>+250 CC</b>" in welcome
     assert "1 CC за кружок" in welcome
     assert "безлимит с Premium" in premium_welcome
-    assert "просматривайте без ограничений" in premium.lower()
-    assert "не нужно тратить cc" in premium.lower()
+    assert "безлимитные просмотры кружков" in premium.lower()
+    assert "без списания cc" in premium.lower()
     assert "ежедневная награда" not in premium.lower()
 
 
@@ -113,7 +113,7 @@ def test_daily_reward_copy_does_not_promise_growth_after_the_cap():
 def test_creator_onboarding_copy_is_split_into_clear_sections():
     from app.handlers.profiles import CREATOR_INTRO_TEXT
 
-    assert "<b>🌟 СТАНЬ АВТОРОМ KRUGIO</b>" in CREATOR_INTRO_TEXT
+    assert "<b>🌟 Стань автором KRUGIO</b>" in CREATOR_INTRO_TEXT
     assert "🎬 <b>Создавай и публикуй</b>" in CREATOR_INTRO_TEXT
     assert "🎁 <b>Награда за публикации</b>" in CREATOR_INTRO_TEXT
     assert "💸 <b>Доля с покупок</b>" in CREATOR_INTRO_TEXT
