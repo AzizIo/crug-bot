@@ -1015,7 +1015,7 @@ async def _show_admin_circle_author_confirmation(callback: types.CallbackQuery) 
     ])
     await callback.answer()
     await callback.message.answer(
-        "<b>🔓 РАСКРЫТИЕ АВТОРА</b>\n"
+        "<b>🔓 Подтвердите раскрытие автора</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
         "💰 <b>Стоимость: 30 CC</b>\n"
         "Средства спишутся только после подтверждения.\n\n"
@@ -1121,7 +1121,7 @@ async def buy_contact(callback: types.CallbackQuery):
         f"💰 Списано: <b>{purchase.amount}</b> CC\n"
         f"👛 Новый баланс: <b>{buyer.balance}</b> CC"
         if created
-        else "✅ Вы уже открывали этот контакт. Повторного списания не было."
+        else "✅ Вы уже открывали этот контакт. Повторное списание не требуется."
     )
     await callback.message.answer(
         "<b>🔓 КОНТАКТ ОТКРЫТ</b>\n"
