@@ -70,11 +70,11 @@ def _profile_link_author_id(
     author: User | None,
     author_profile,
 ) -> int | None:
-    """Return a safe profile target; admin circles use an official anonymous profile."""
+    """Return a public profile target, or the anonymous target for imported admin circles."""
     if author is None:
         return None
     if _is_admin_telegram_user(getattr(author, "telegram_id", 0) or 0):
-        return author.id
+        return author.id if getattr(circle, "is_anonymous", False) else None
     if (
         getattr(circle, "is_anonymous", False)
         or author_profile is None
