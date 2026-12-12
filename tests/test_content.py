@@ -1266,3 +1266,127 @@ def test_regular_anonymous_circle_does_not_get_a_public_author_link(monkeypatch)
     )
 
     assert _profile_link_author_id(circle, author, profile) is None
+
+
+@pytest.mark.asyncio
+async def test_free_view_grant_does_not_charge_user_with_zero_balance(monkeypatch):
+    from app.handlers import feed as feed_handlers
+
+    user = SimpleNamespace(
+        id=1,
+        telegram_id=123,
+        balance=0,
+        is_blocked=False,
+    )
+    author = SimpleNamespace(
+        id=2,
+        telegram_id=456,
+        balance=0,
+        is_blocked=False,
+    )
+    circle = SimpleNamespace(
+        id=31,
+        author_id=author.id,
+        file_id="free-grant-video-note",
+        likes=0,
+        dislikes=0,
+    )
+    grant = SimpleNamespace(
+        id=77,
+        user_id=user.id,
+        sent_at=object(),
+        delivery_failed=False,
+        redeemed_at=None,
+        videocircle_id=None,
+    )
+
+    class CandidateResult:
+        def first(self):
+            return circle.id, author.id
+
+    class Session:
+        def __init__(self):
+            self.scalar_values = [user, grant, circle.id, 0, None]
+            self.execute_count = 0
+            self.committed = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return self.scalar_values.pop(0)
+
+        async def execute(self, _statement):
+            self.execute_count += 1
+            if self.execute_count == 1:  # viewer advisory lock
+                return None
+            return CandidateResult()
+
+        async def get(self, _model, _circle_id):
+            return circle
+
+        async def commit(self):
+            self.committed = True
+
+        async def add(self, *_args, **_kwargs):
+            raise AssertionError("free-view redemption must not create a paid transaction")
+
+    session = Session()
+    monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", lambda: session)
+    monkeypatch.setattr(
+        feed_handlers,
+        "lock_user_balances",
+        AsyncMock(return_value=[user, author]),
+    )
+    monkeypatch.setattr(
+        feed_handlers,
+        "_record_unique_view",
+        AsyncMock(return_value=True),
+    )
+    monkeypatch.setattr(
+        feed_handlers,
+        "_profile_link_author_id",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        feed_handlers,
+        "can_purchase_author_contact",
+        lambda *_args, **_kwargs: False,
+    )
+    monkeypatch.setattr(
+        feed_handlers,
+        "_admin_circle_author_is_configured",
+        AsyncMock(return_value=False),
+    )
+    monkeypatch.setattr(
+        feed_handlers,
+        "feed_keyboard",
+        lambda *_args, **_kwargs: None,
+    )
+    paid_charge = AsyncMock(
+        side_effect=AssertionError("a free view must never call charge_feed_view")
+    )
+    monkeypatch.setattr(feed_handlers, "charge_feed_view", paid_charge)
+
+    callback = SimpleNamespace(
+        data=f"feed:free:{grant.id}",
+        from_user=SimpleNamespace(id=user.telegram_id),
+        message=FakeMessage(),
+        answer=AsyncMock(),
+    )
+    state = FakeState()
+
+    await feed_handlers.open_free_view_grant(callback, state)
+
+    paid_charge.assert_not_awaited()
+    assert user.balance == 0
+    assert grant.redeemed_at is not None
+    assert grant.videocircle_id == circle.id
+    assert session.committed is True
+    assert len(callback.message.video_notes) == 1
+    assert "Бесплатный просмотр использован" in callback.message.texts[-1][0]
+    assert "0 CC" in callback.message.texts[-1][0]
+
