@@ -177,6 +177,7 @@ async def test_history_is_owner_scoped_paginated_and_excludes_payout_details():
     params = statement.compile().params
     assert 77 in params.values()
     assert "creator_contact_purchases" in sql
+    assert "creator_earning_entries" in sql
     assert "creator_withdrawals" in sql
     assert "source_order" in sql
     assert "payout_details" not in sql
@@ -239,6 +240,7 @@ class _SessionContext:
 
 @pytest.mark.asyncio
 async def test_finance_screen_shows_stars_balance_and_hides_transfer_below_minimum(monkeypatch):
+    monkeypatch.setenv("CREATOR_PAYOUT_MIN_STARS", "50")  # legacy deployments are promoted to 200
     from app.handlers import creator_finance
     from app.services.creator_revenue import CreatorStarsBalance
 
@@ -282,7 +284,18 @@ async def test_finance_screen_shows_stars_balance_and_hides_transfer_below_minim
     assert "40%" in shown_text and "60%" in shown_text
     assert "49.999 Stars" in shown_text
     assert "На удержании: 1.5 Stars" in shown_text
-    assert "Минимальный вывод — <b>50 Stars</b>" in shown_text
+    assert "Минимальный вывод — <b>200 Stars</b>" in shown_text
+    assert creator_finance._finance_keyboard(history, balance, transfers_enabled=True) is None
+    eligible_balance = CreatorStarsBalance(available_milli_stars=200_000)
+    eligible_keyboard = creator_finance._finance_keyboard(history, eligible_balance, transfers_enabled=True)
+    assert eligible_keyboard is not None
+    assert eligible_keyboard.inline_keyboard[0][0].callback_data == "creator:payout:request"
+    assert creator_finance._finance_keyboard(
+        history,
+        eligible_balance,
+        transfers_enabled=True,
+        has_active_withdrawal=True,
+    ) is None
     assert "автоматический вывод пока неактивен" in shown_text
     assert message.answer.await_args.kwargs["reply_markup"] is None
 
@@ -725,3 +738,48 @@ def test_history_renderer_uses_readable_labels_for_legacy_finance_types():
     assert "Старый бонус за одобрение кружка (VC)" in rendered
     assert "статус: ожидает обработки" in rendered
     assert "status: pending" not in rendered
+
+
+def test_history_renderer_shows_itemized_stars_earnings_and_payout_state():
+    from app.handlers.creator_finance import _format_history
+
+    created_at = datetime(2026, 12, 12, 12, 0, tzinfo=timezone.utc)
+    available = EarningsHistoryEntry(
+        id=50,
+        kind="creator_earning",
+        created_at=created_at,
+        amount=16_000,
+        currency="milli-Stars",
+        creator_amount=4_000,
+        commission_amount=2_000,
+        status="available",
+        description="Доля с продажи коллекции #77",
+    )
+    pending = EarningsHistoryEntry(
+        id=51,
+        kind="creator_earning",
+        created_at=created_at,
+        amount=5_000,
+        currency="milli-Stars",
+        creator_amount=0,
+        commission_amount=0,
+        status="pending",
+        description="Доля с платного просмотра кружка #91",
+    )
+    page = EarningsHistoryPage(
+        items=(available, pending),
+        offset=0,
+        limit=10,
+        has_next=False,
+    )
+
+    rendered = _format_history(page)
+
+    assert "доля автора 16 Stars" in rendered
+    assert "доступно: 10 Stars" in rendered
+    assert "зарезервировано: 4 Stars" in rendered
+    assert "выплачено: 2 Stars" in rendered
+    assert "Доля с продажи коллекции #77" in rendered
+    assert "доля автора 5 Stars" in rendered
+    assert "на удержании: 5 Stars" in rendered
+    assert "Доля с платного просмотра кружка #91" in rendered

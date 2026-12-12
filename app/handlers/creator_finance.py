@@ -41,6 +41,7 @@ from app.services.creator_revenue import (
 from app.services.payouts import (
     MIN_CREATOR_PAYOUT_STARS,
     PayoutConfigurationError,
+    get_minimum_creator_payout_stars,
     payouts_enabled,
 )
 from app.utils.telegram_ids import parse_telegram_id_list
@@ -73,6 +74,16 @@ def _format_stars(milli_stars: int) -> str:
     return f"{milli_stars / 1000:.3f}".rstrip("0").rstrip(".")
 
 
+def _minimum_payout_stars() -> int:
+    try:
+        return get_minimum_creator_payout_stars()
+    except PayoutConfigurationError:
+        # Invalid payout settings disable transfers; keep the screen readable
+        # and show the hard safety floor rather than crashing finance history.
+        logger.exception("Invalid CREATOR_PAYOUT_MIN_STARS; displaying hard minimum")
+        return MIN_CREATOR_PAYOUT_STARS
+
+
 def _format_history(page: EarningsHistoryPage) -> str:
     if not page.items:
         return "История операций пока пуста."
@@ -98,6 +109,25 @@ def _format_history(page: EarningsHistoryPage) -> str:
                 f"оборот {entry.amount} CC; доля автора "
                 f"{entry.creator_amount} CC; комиссия {entry.commission_amount} CC"
             )
+        elif entry.kind == "creator_earning":
+            total = _format_stars(entry.amount)
+            reserved = _format_stars(entry.creator_amount)
+            settled = _format_stars(entry.commission_amount)
+            remaining_milli = max(
+                0,
+                entry.amount - entry.creator_amount - entry.commission_amount,
+            )
+            remaining = _format_stars(remaining_milli)
+            if entry.status == "pending":
+                details = f"доля автора {total} Stars · на удержании: {remaining} Stars"
+            else:
+                details = f"доля автора {total} Stars · доступно: {remaining} Stars"
+            if entry.creator_amount:
+                details += f" · зарезервировано: {reserved} Stars"
+            if entry.commission_amount:
+                details += f" · выплачено: {settled} Stars"
+            if description:
+                details += f" — {description}"
         elif entry.kind == "withdrawal":
             label = _WITHDRAWAL_STATUS_LABELS.get(
                 entry.status, entry.status.replace("_", " ")
@@ -147,7 +177,7 @@ def render_finance_screen(
         "Начисление рассчитывается только с CC, купленных за Telegram Stars. "
         "Бонусные, реферальные, промо- и старые CC не создают выводимый доход.",
         "⏳ Новое начисление становится доступным после 21-дневного периода сверки.",
-        f"💸 Минимальный вывод — <b>{MIN_CREATOR_PAYOUT_STARS} Stars</b>.",
+        f"💸 Минимальный вывод — <b>{_minimum_payout_stars()} Stars</b>.",
         "",
         "━━━━━━━━━━━━━━━━━━",
         "📊 <b>ИСТОРИЧЕСКАЯ СТАТИСТИКА CC</b>",
@@ -208,9 +238,14 @@ def _finance_keyboard(
     balance: CreatorStarsBalance,
     *,
     transfers_enabled: bool,
+    has_active_withdrawal: bool = False,
 ) -> InlineKeyboardMarkup | None:
     rows: list[list[InlineKeyboardButton]] = []
-    if transfers_enabled and balance.available_stars >= MIN_CREATOR_PAYOUT_STARS:
+    if (
+        transfers_enabled
+        and not has_active_withdrawal
+        and balance.available_stars >= _minimum_payout_stars()
+    ):
         rows.append([InlineKeyboardButton(
             text=f"💸 Вывести {balance.available_stars} Stars",
             callback_data="creator:payout:request",
@@ -234,6 +269,10 @@ async def _send_finance(message: Message, telegram_id: int) -> None:
         return
     report, history, balance, withdrawals = result
     transfers = payouts_enabled()
+    has_active_withdrawal = any(
+        item.status in {"pending", "processing", "manual_review"}
+        for item in withdrawals
+    )
     await message.answer(
         render_finance_screen(
             report, history, balance,
@@ -241,7 +280,10 @@ async def _send_finance(message: Message, telegram_id: int) -> None:
             withdrawals=withdrawals,
         ),
         reply_markup=_finance_keyboard(
-            history, balance, transfers_enabled=transfers
+            history,
+            balance,
+            transfers_enabled=transfers,
+            has_active_withdrawal=has_active_withdrawal,
         ),
     )
 
@@ -285,14 +327,22 @@ async def show_creator_finance_page(callback: CallbackQuery) -> None:
         await callback.answer("Профиль пользователя не найден.", show_alert=True)
         return
     report, history, balance, withdrawals = result
+    has_active_withdrawal = any(
+        item.status in {"pending", "processing", "manual_review"}
+        for item in withdrawals
+    )
+    transfers = payouts_enabled()
     await callback.message.answer(
         render_finance_screen(
             report, history, balance,
-            transfers_enabled=payouts_enabled(),
+            transfers_enabled=transfers,
             withdrawals=withdrawals,
         ),
         reply_markup=_finance_keyboard(
-            history, balance, transfers_enabled=payouts_enabled()
+            history,
+            balance,
+            transfers_enabled=transfers,
+            has_active_withdrawal=has_active_withdrawal,
         ),
     )
     await callback.answer()

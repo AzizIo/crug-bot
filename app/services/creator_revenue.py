@@ -27,10 +27,10 @@ from app.models import (
 )
 from app.services.payouts import (
     MAX_CREATOR_PAYOUT_STARS,
-    MIN_CREATOR_PAYOUT_STARS,
     PayoutProviderError,
     creator_earnings_enabled,
     get_payout_provider,
+    get_minimum_creator_payout_stars,
     payouts_enabled,
 )
 from app.services.payouts.tgsuperstars import normalize_telegram_username
@@ -225,6 +225,7 @@ async def create_creator_stars_withdrawal(
         raise ValueError(
             "Автовыплаты пока не настроены: проверьте API-ключ и баланс TgSuperstars."
         )
+    minimum_stars = get_minimum_creator_payout_stars()
     if not isinstance(telegram_id, int) or isinstance(telegram_id, bool) or telegram_id <= 0:
         raise ValueError("Некорректный Telegram ID")
 
@@ -279,9 +280,9 @@ async def create_creator_stars_withdrawal(
         for entry in entries
     )
     amount_stars = min(MAX_CREATOR_PAYOUT_STARS, available // MILLI_STARS)
-    if amount_stars < MIN_CREATOR_PAYOUT_STARS:
+    if amount_stars < minimum_stars:
         raise ValueError(
-            f"Минимальный вывод — {MIN_CREATOR_PAYOUT_STARS} Stars. "
+            f"Минимальный вывод — {minimum_stars} Stars. "
             f"Сейчас доступно {available / MILLI_STARS:.3f} Stars."
         )
 

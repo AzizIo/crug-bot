@@ -4,7 +4,7 @@ This module deliberately does not mutate balances, create withdrawal requests,
 or initiate provider transfers. All monetary facts are read from persisted rows.
 """
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_DOWN
 from typing import Any
 
@@ -15,6 +15,7 @@ from app.models import (
     AuthorBundlePurchase,
     CreatorCollectionPurchase,
     CreatorContactPurchase,
+    CreatorEarningEntry,
     Transaction,
     User,
     VideoCircle,
@@ -338,11 +339,40 @@ def _history_selects(creator_user_id: int) -> list[Any]:
         literal("Открытие контакта автора", type_=String()).label("description"),
     ).where(CreatorContactPurchase.author_id == creator_user_id)
 
-    # Only non-sensitive withdrawal fields are selected. In particular,
+    # Stars-backed earnings are a separate ledger from CC purchase totals.
+    # Expose only the creator's own share and its payout accounting state; never
+    # include buyer identifiers, provider keys, usernames or payout destinations.
+    earning_source_description = case(
+        (CreatorEarningEntry.source_type == "feed_view",
+            func.concat(literal("Доля с платного просмотра кружка #"), cast(CreatorEarningEntry.source_id, String))),
+        (CreatorEarningEntry.source_type == "author_bundle",
+            func.concat(literal("Доля с продажи коллекции #"), cast(CreatorEarningEntry.source_id, String))),
+        (CreatorEarningEntry.source_type == "contact_purchase",
+            func.concat(literal("Доля с открытия контакта #"), cast(CreatorEarningEntry.source_id, String))),
+        else_=literal("Начисление авторской доли", type_=String()),
+    )
+    earning_status = case(
+        (CreatorEarningEntry.available_at <= datetime.now(timezone.utc), literal("available")),
+        else_=literal("pending"),
+    )
+    creator_earning_rows = select(
+        literal("creator_earning", type_=String(24)).label("kind"),
+        literal(4, type_=BigInteger()).label("source_order"),
+        cast(CreatorEarningEntry.id, BigInteger).label("id"),
+        CreatorEarningEntry.created_at.label("created_at"),
+        cast(CreatorEarningEntry.share_stars_milli, BigInteger).label("amount"),
+        literal("milli-Stars", type_=String(16)).label("currency"),
+        cast(CreatorEarningEntry.reserved_stars_milli, BigInteger).label("creator_amount"),
+        cast(CreatorEarningEntry.settled_stars_milli, BigInteger).label("commission_amount"),
+        earning_status.label("status"),
+        earning_source_description.label("description"),
+    ).where(CreatorEarningEntry.creator_user_id == creator_user_id)
+
+    # Only non-sensitive legacy withdrawal fields are selected. In particular,
     # payout_details and provider credentials never enter the reporting query.
     withdrawal_rows = select(
         literal("withdrawal", type_=String(24)).label("kind"),
-        literal(4, type_=BigInteger()).label("source_order"),
+        literal(5, type_=BigInteger()).label("source_order"),
         cast(CreatorWithdrawal.id, BigInteger).label("id"),
         CreatorWithdrawal.created_at.label("created_at"),
         cast(CreatorWithdrawal.amount_vc, BigInteger).label("amount"),
@@ -358,6 +388,7 @@ def _history_selects(creator_user_id: int) -> list[Any]:
         legacy_bundle_rows,
         current_bundle_rows,
         contact_rows,
+        creator_earning_rows,
         withdrawal_rows,
     ]
 
