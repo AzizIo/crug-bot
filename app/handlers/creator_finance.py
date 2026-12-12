@@ -133,30 +133,33 @@ def render_finance_screen(
     withdrawals: tuple[CreatorStarsWithdrawal, ...] = (),
 ) -> str:
     lines = [
-        "<b>💰 Финансы автора</b>",
+        "<b>💰 ФИНАНСЫ АВТОРА</b>",
+        "━━━━━━━━━━━━━━━━━━",
+        "💎 <b>БАЛАНС В TELEGRAM STARS</b>",
+        f"🟢 Доступно к выводу: <b>{_format_stars(balance.available_milli_stars)} Stars</b>",
+        f"⏳ На удержании: {_format_stars(balance.pending_milli_stars)} Stars",
+        f"🔒 Зарезервировано заявками: {_format_stars(balance.reserved_milli_stars)} Stars",
+        f"✅ Уже выплачено: {_format_stars(balance.settled_milli_stars)} Stars",
         "",
-        "<b>Баланс в Telegram Stars</b>",
-        f"Доступно к выводу: <b>{_format_stars(balance.available_milli_stars)} Stars</b>",
-        f"На удержании: {_format_stars(balance.pending_milli_stars)} Stars",
-        f"Зарезервировано заявками: {_format_stars(balance.reserved_milli_stars)} Stars",
-        f"Уже выплачено: {_format_stars(balance.settled_milli_stars)} Stars",
-        "",
-        "<b>Правила начисления</b>",
-        "Доля автора — <b>40%</b>, доля платформы — <b>60%</b>.",
+        "━━━━━━━━━━━━━━━━━━",
+        "📊 <b>ПРАВИЛА НАЧИСЛЕНИЯ</b>",
+        "🤝 Доля автора — <b>40%</b>, доля платформы — <b>60%</b>.",
         "Начисление рассчитывается только с CC, купленных за Telegram Stars. "
         "Бонусные, реферальные, промо- и старые CC не создают выводимый доход.",
-        "Новое начисление становится доступным после 21-дневного периода сверки.",
-        f"Минимальный вывод — <b>{MIN_CREATOR_PAYOUT_STARS} Stars</b>.",
+        "⏳ Новое начисление становится доступным после 21-дневного периода сверки.",
+        f"💸 Минимальный вывод — <b>{MIN_CREATOR_PAYOUT_STARS} Stars</b>.",
         "",
-        "<b>Историческая статистика CC</b>",
-        f"Одобренных кружков: {report.approved_circles}.",
-        f"Бонусы за одобрение: {report.approval_bonus_cc} CC.",
-        f"Продажи наборов: {report.bundle_sales.count}; оборот {report.bundle_sales.gross_cc} CC.",
-        f"Открытия контактов: {report.contact_openings.count}; оборот {report.contact_openings.gross_cc} CC.",
-        f"Обычный баланс: {report.regular_balance_cc} CC.",
-        f"Старый баланс: {report.legacy_vc_balance} VC (не конвертируется в Stars).",
+        "━━━━━━━━━━━━━━━━━━",
+        "📚 <b>ИСТОРИЧЕСКАЯ СТАТИСТИКА CC</b>",
+        f"🎬 Одобренных кружков: {report.approved_circles}.",
+        f"🎁 Бонусы за одобрение: {report.approval_bonus_cc} CC.",
+        f"🎁 Продажи наборов: {report.bundle_sales.count}; оборот {report.bundle_sales.gross_cc} CC.",
+        f"🔓 Открытия контактов: {report.contact_openings.count}; оборот {report.contact_openings.gross_cc} CC.",
+        f"💰 Обычный баланс: {report.regular_balance_cc} CC.",
+        f"📦 Старый баланс: {report.legacy_vc_balance} VC (не конвертируется в Stars).",
         "",
-        "<b>Последние заявки на вывод</b>",
+        "━━━━━━━━━━━━━━━━━━",
+        "📤 <b>ПОСЛЕДНИЕ ЗАЯВКИ НА ВЫВОД</b>",
         *(
             [
                 f"#{item.id} · {item.amount_stars} Stars · "
@@ -166,10 +169,10 @@ def render_finance_screen(
         ),
         "",
         (
-            "Автовыплаты подключены. После создания заявки бот отправит Stars "
+            "🚀 Автовыплаты подключены. После создания заявки бот отправит Stars "
             "и будет сверять статус заказа у провайдера."
             if transfers_enabled
-            else "Начисления можно вести, но автоматический вывод пока неактивен: "
+            else "⚠️ Начисления можно вести, но автоматический вывод пока неактивен: "
             "не настроен или не пополнен партнёрский аккаунт провайдера."
         ),
         "",
