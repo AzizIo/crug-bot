@@ -289,6 +289,7 @@ class RequiredSponsorsMiddleware(BaseMiddleware):
             data = event.data or ""
             return (
                 data == "sponsors:check"
+                or data.startswith("sponsor:reward:check:")
                 or data == "notifications:settings"
                 or data.startswith("notifications:reactivation:")
                 or data.startswith("notifications:new_circles:")
