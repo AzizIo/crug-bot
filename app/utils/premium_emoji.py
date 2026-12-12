@@ -190,8 +190,8 @@ def premiumize_markup(markup: Any) -> tuple[Any, bool]:
     for button in _buttons(updated):
         text = button.text
         first = _EMOJI_PATTERN.search(text)
-        callback_data = button.callback_data or ""
-        if button.style is None and callback_data:
+        callback_data = getattr(button, "callback_data", None) or ""
+        if getattr(button, "style", None) is None and callback_data:
             action = callback_data.rsplit(":", 1)[-1].lower()
             if any(token in action for token in _DANGER_CALLBACKS):
                 button.style = ButtonStyle.DANGER
