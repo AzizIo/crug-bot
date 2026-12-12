@@ -215,7 +215,7 @@ async def run_transfer(args: argparse.Namespace) -> int:
         if remaining:
             print("Database was NOT modified. Re-run the transfer command to resume.")
             # A bounded smoke test is successful when its selected item(s) transfer.
-            return 0 if args.limit else 2
+            return 0 if args.limit and failures == 0 else 2
         print("All current unique IDs are mapped. Database was NOT modified.")
         print("Run again with --apply only after reviewing this result.")
         return 0
