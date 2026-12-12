@@ -244,21 +244,23 @@ async def _load_balance(telegram_id: int):
 
 def _balance_text(balance: int, transactions: list[Transaction]) -> str:
     lines = [
-        f"💰 <b>Баланс: {format_number(balance)} CC</b>",
-        "🎬 Просмотр — 1 CC · 💎 Premium — безлимит.",
-        "🎁 CC: бонусы, задания, приглашения и чеки.",
+        f"💰 <b>ВАШ БАЛАНС: {format_number(balance)} CC</b>",
+        "━━━━━━━━━━━━━━━━━━",
+        "🎬 <b>Просмотр:</b> 1 CC за кружок",
+        "💎 <b>Premium:</b> безлимитные просмотры",
+        "🎁 <b>Как получить CC:</b> бонусы, задания, приглашения и чеки",
     ]
     if balance <= 0:
-        lines.append("CC закончились? Забери бонус или пополни баланс в магазине.")
+        lines.append("💡 <b>CC закончились?</b> Забери ежедневный бонус или пополни баланс в магазине.")
     if transactions:
-        lines.extend(["", "<b>История</b>"])
+        lines.extend(["", "━━━━━━━━━━━━━━━━━━", "📜 <b>ПОСЛЕДНИЕ ОПЕРАЦИИ</b>"])
         for transaction in transactions[:2]:
             amount = format_number(abs(transaction.amount))
             signed_amount = f"+{amount}" if transaction.amount > 0 else f"−{amount}"
             description = escape((transaction.description or transaction.type)[:40])
             lines.append(f"• {signed_amount} CC · {description}")
     else:
-        lines.append("\nОпераций пока нет.")
+        lines.extend(["", "━━━━━━━━━━━━━━━━━━", "📭 Пока нет операций по балансу."])
     return "\n".join(lines)
 
 @router.message(F.text.in_(BALANCE_BUTTON_LABELS))
