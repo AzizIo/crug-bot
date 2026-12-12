@@ -200,12 +200,19 @@ def premiumize_markup(markup: Any) -> tuple[Any, bool]:
                 button.style = ButtonStyle.SUCCESS
                 changed = True
 
-        if first and not button.icon_custom_emoji_id:
+        has_custom_emoji_field = hasattr(button, "icon_custom_emoji_id")
+        if (
+            first
+            and has_custom_emoji_field
+            and not getattr(button, "icon_custom_emoji_id", None)
+        ):
             button.icon_custom_emoji_id = _EMOJI_TO_ID[first.group()]
             changed = True
         if first:
-            strip_first = not button.icon_custom_emoji_id or (
-                button.icon_custom_emoji_id == _EMOJI_TO_ID[first.group()]
+            strip_first = (
+                has_custom_emoji_field
+                and getattr(button, "icon_custom_emoji_id", None)
+                == _EMOJI_TO_ID[first.group()]
             )
 
             def replace(match: re.Match[str]) -> str:
