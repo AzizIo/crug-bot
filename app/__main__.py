@@ -8,6 +8,7 @@ from app.handlers import (
     author_bundles_router,
     categories_admin_router,
     coin_checks_router,
+    creator_finance_router,
     feed_router,
     premium_router,
     profiles_router,
@@ -21,6 +22,7 @@ from app.middleware import (
     PublishNavigationMiddleware,
     RequiredSponsorsMiddleware,
 )
+from app.services.creator_revenue import run_creator_stars_payout_scheduler
 from app.services.economy import expire_due_coin_check_credits
 from app.services.reactivation import run_reactivation_scheduler
 from app.services.content_notifications import run_content_notification_scheduler
@@ -37,6 +39,7 @@ def setup_routers():
         premium_router,
         categories_admin_router,
         withdrawals_router,
+        creator_finance_router,
         coin_checks_router,
         admin_router,
     )
@@ -83,6 +86,10 @@ async def main():
         run_sponsor_notification_scheduler(bot),
         name="krugio-sponsor-notifications",
     )
+    creator_payout_task = asyncio.create_task(
+        run_creator_stars_payout_scheduler(),
+        name="krugio-creator-stars-payouts",
+    )
     coin_expiration_task = asyncio.create_task(
         run_coin_check_expiration_scheduler(),
         name="circle-nova-coin-check-expiration",
@@ -93,6 +100,7 @@ async def main():
         reactivation_task.cancel()
         content_notification_task.cancel()
         sponsor_notification_task.cancel()
+        creator_payout_task.cancel()
         coin_expiration_task.cancel()
         try:
             await reactivation_task
@@ -104,6 +112,10 @@ async def main():
             pass
         try:
             await sponsor_notification_task
+        except asyncio.CancelledError:
+            pass
+        try:
+            await creator_payout_task
         except asyncio.CancelledError:
             pass
         try:
