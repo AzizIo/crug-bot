@@ -65,6 +65,27 @@ async def _admin_circle_author_is_configured(session, circle: VideoCircle, autho
         return False
     return bool(await get_admin_circle_author_username(session))
 
+def _profile_link_author_id(
+    circle: VideoCircle,
+    author: User | None,
+    author_profile,
+) -> int | None:
+    """Return a safe profile target; admin circles use an official anonymous profile."""
+    if author is None:
+        return None
+    if _is_admin_telegram_user(getattr(author, "telegram_id", 0) or 0):
+        return author.id
+    if (
+        getattr(circle, "is_anonymous", False)
+        or author_profile is None
+        or getattr(author_profile, "is_hidden", False)
+        or not profile_is_public(author_profile)
+        or not is_public_author(author)
+    ):
+        return None
+    return circle.author_id
+
+
 
 def feed_keyboard(
     circle_id: int,
@@ -364,6 +385,17 @@ async def show_feed(callback: types.CallbackQuery, state: FSMContext):
         await callback.answer("Некорректное действие", show_alert=True)
         return
     action = parts[1]
+    if action == "free":
+        grant_id = (
+            parse_bounded_int(parts[2], minimum=1)
+            if len(parts) == 3
+            else None
+        )
+        if grant_id is None:
+            await callback.answer("Некорректный бесплатный просмотр", show_alert=True)
+            return
+        await open_free_view_grant(callback, state)
+        return
     if action == "open":
         circle_id = (
             parse_bounded_int(parts[2], minimum=1)
@@ -570,15 +602,11 @@ async def _render_feed(
             author = await session.scalar(
                 select(User).where(User.id == circle.author_id)
             )
-            author_is_public = bool(
-                author
-                and author_profile
-                and profile_is_public(author_profile)
-                and not getattr(author_profile, "is_hidden", False)
-                and not getattr(circle, "is_anonymous", False)
-                and is_public_author(author)
+            public_author_id = _profile_link_author_id(
+                circle,
+                author,
+                author_profile,
             )
-            public_author_id = circle.author_id if author_is_public else None
             contact_author_id = (
                 circle.author_id
                 if (
@@ -1054,16 +1082,10 @@ async def open_free_view_grant(callback: types.CallbackQuery, state: FSMContext)
         author_profile = await session.scalar(
             select(CreatorProfile).where(CreatorProfile.user_id == circle.author_id)
         )
-        public_author_id = (
-            circle.author_id
-            if (
-                not getattr(circle, "is_anonymous", False)
-                and author_profile
-                and profile_is_public(author_profile)
-                and not getattr(author_profile, "is_hidden", False)
-                and is_public_author(author)
-            )
-            else None
+        public_author_id = _profile_link_author_id(
+            circle,
+            author,
+            author_profile,
         )
         contact_author_id = (
             circle.author_id

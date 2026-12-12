@@ -1194,3 +1194,69 @@ def test_legacy_circle_purchase_callback_is_rejected():
     asyncio.run(reject_legacy_circle_purchase(callback))
     assert callback.answer_alert
     assert "1 CC" in callback.answer_text
+
+
+def test_feed_free_callback_is_dispatched_before_generic_feed_navigation(monkeypatch):
+    from app.handlers import feed as feed_handlers
+
+    callback = SimpleNamespace(
+        data="feed:free:123",
+        answer=AsyncMock(),
+        from_user=SimpleNamespace(id=123),
+    )
+    state = FakeState()
+    open_free = AsyncMock()
+    monkeypatch.setattr(feed_handlers, "open_free_view_grant", open_free)
+
+    asyncio.run(feed_handlers.show_feed(callback, state))
+
+    open_free.assert_awaited_once_with(callback, state)
+    callback.answer.assert_not_awaited()
+
+
+def test_free_view_notification_callback_matches_feed_dispatcher():
+    from app.services.content_notifications import new_content_notification_keyboard
+
+    keyboard = new_content_notification_keyboard(123)
+    button = keyboard.inline_keyboard[0][0]
+    assert button.callback_data == "feed:free:123"
+
+
+def test_admin_circle_keeps_official_author_profile_link(monkeypatch):
+    from app.handlers.feed import _profile_link_author_id
+
+    monkeypatch.setenv("ADMIN_IDS", "123")
+    admin = SimpleNamespace(id=7, telegram_id=123, is_anonymous=True)
+    anonymous_admin_circle = SimpleNamespace(is_anonymous=True)
+
+    author_id = _profile_link_author_id(
+        anonymous_admin_circle,
+        admin,
+        None,
+    )
+    assert author_id == 7
+    profile_buttons = [
+        button
+        for row in feed_keyboard(99, 0, author_id=author_id).inline_keyboard
+        for button in row
+    ]
+    assert any(
+        button.text == "👤 Профиль автора"
+        and button.callback_data == "profile_author:7"
+        for button in profile_buttons
+    )
+
+
+def test_regular_anonymous_circle_does_not_get_a_public_author_link(monkeypatch):
+    from app.handlers.feed import _profile_link_author_id
+
+    monkeypatch.setenv("ADMIN_IDS", "")
+    author = SimpleNamespace(id=8, telegram_id=456, is_blocked=False, is_anonymous=False)
+    circle = SimpleNamespace(is_anonymous=True)
+    profile = SimpleNamespace(
+        is_hidden=False,
+        moderation_status="approved",
+        has_approved_version=True,
+    )
+
+    assert _profile_link_author_id(circle, author, profile) is None
