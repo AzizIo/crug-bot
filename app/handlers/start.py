@@ -196,7 +196,10 @@ async def cmd_start(message: types.Message, state: FSMContext):
         return
     if not is_subscribed:
         await message.answer(
-            "Чтобы пользоваться ботом, подпишитесь на каналы спонсоров и нажмите «Проверить подписку».",
+            "<b>🔒 ПОДПИСКА НА СПОНСОРОВ</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
+            "Чтобы пользоваться ботом, подпишитесь на каналы спонсоров.\n\n"
+            "✅ После подписки нажмите «Проверить подписку».",
             reply_markup=sponsor_keyboard(sponsors),
         )
         return
@@ -223,7 +226,12 @@ async def _redeem_coin_check(bot: Bot, telegram_id: int, code: str, state: FSMCo
             await session.rollback()
             return f"🎟 {exc}"
         await session.commit()
-    return f"🎉 Чек активирован! Вам начислено <b>+{amount} CC</b>.\n⏳ Используйте монеты в течение 2 часов — затем остаток сгорит."
+    return (
+        "<b>🎉 ЧЕК АКТИВИРОВАН!</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        f"💰 Вам начислено: <b>+{amount} CC</b>\n"
+        "⏳ Монеты действуют 2 часа. После этого неиспользованный остаток сгорит."
+    )
 
 
 @router.callback_query(F.data == "sponsors:check")
@@ -243,6 +251,8 @@ async def check_required_sponsors(callback: types.CallbackQuery, state: FSMConte
     if not is_subscribed:
         await callback.answer("Подписка пока не найдена", show_alert=True)
         await callback.message.edit_text(
+            "<b>🔒 ПОДПИСКА ЕЩЁ НЕ ПОДТВЕРЖДЕНА</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
             "Подпишитесь на все каналы спонсоров и проверьте ещё раз.",
             reply_markup=sponsor_keyboard(sponsors),
         )
