@@ -1273,7 +1273,8 @@ async def creator_onboarding_agree(callback: types.CallbackQuery, state: FSMCont
     await state.clear()
     await state.set_state(CreatorOnboarding.photo)
     await callback.message.answer(
-        "📷 <b>Шаг 1 из 4 — фотография профиля</b>\n"
+        "<b>📷 ШАГ 1 ИЗ 4 · ФОТОГРАФИЯ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
         "Отправьте фотографию, которая будет отображаться в вашей анкете."
     )
     await callback.answer()
@@ -1284,8 +1285,10 @@ async def creator_onboarding_photo(message: types.Message, state: FSMContext) ->
     await state.update_data(creator_photo_file_id=message.photo[-1].file_id)
     await state.set_state(CreatorOnboarding.description)
     await message.answer(
-        "📝 <b>Шаг 2 из 4 — описание</b>\n"
-        "Расскажите о себе и своих кружках. До 300 символов. Ссылки запрещены."
+        "<b>📝 ШАГ 2 ИЗ 4 · ОПИСАНИЕ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "Расскажите о себе и своих кружках.\n"
+        "📏 До 300 символов. Ссылки запрещены."
     )
 
 
@@ -1307,8 +1310,10 @@ async def creator_onboarding_description(message: types.Message, state: FSMConte
     await state.update_data(creator_description=value)
     await state.set_state(CreatorOnboarding.nickname)
     await message.answer(
-        "👤 <b>Шаг 3 из 4 — никнейм</b>\n"
-        "Придумайте отображаемое имя автора (2–32 символа). Это имя увидят пользователи."
+        "<b>👤 ШАГ 3 ИЗ 4 · ИМЯ АВТОРА</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "Придумайте имя, которое увидят другие пользователи.\n"
+        "📏 От 2 до 32 символов."
     )
 
 
@@ -1327,9 +1332,11 @@ async def creator_onboarding_nickname(message: types.Message, state: FSMContext)
     await state.update_data(creator_nickname=nickname)
     await state.set_state(CreatorOnboarding.price)
     await message.answer(
-        "💰 <b>Шаг 4 из 4 — цена полного набора</b>\n"
-        "Укажите стоимость всех одобренных кружков в CC. "
-        "Введите целое число от 0 до 2147483647. Ноль означает бесплатный набор."
+        "<b>💰 ШАГ 4 ИЗ 4 · ЦЕНА КОЛЛЕКЦИИ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "Укажите стоимость всех одобренных кружков в CC.\n"
+        "📊 Введите целое число от 0 до 2 147 483 647.\n"
+        "🎁 Ноль означает, что коллекция будет бесплатной."
     )
 
 
@@ -1392,9 +1399,10 @@ async def creator_onboarding_price(message: types.Message, state: FSMContext) ->
     )
     await state.clear()
     await message.answer(
-        "✅ <b>Полная анкета отправлена на модерацию!</b>\n"
-        "Фото, описание, никнейм и цена набора отправлены вместе. "
-        "После проверки вы получите уведомление."
+        "<b>🎉 АНКЕТА ОТПРАВЛЕНА НА МОДЕРАЦИЮ!</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "📷 Фото, описание, имя автора и цена коллекции отправлены вместе.\n"
+        "⏳ После проверки вы получите уведомление."
     )
 
 
