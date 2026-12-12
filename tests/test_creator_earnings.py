@@ -240,6 +240,7 @@ class _SessionContext:
 
 @pytest.mark.asyncio
 async def test_finance_screen_shows_stars_balance_and_hides_transfer_below_minimum(monkeypatch):
+    monkeypatch.setenv("CREATOR_PAYOUT_MIN_STARS", "50")  # legacy deployments are promoted to 200
     from app.handlers import creator_finance
     from app.services.creator_revenue import CreatorStarsBalance
 
