@@ -164,3 +164,22 @@ def test_creator_payout_documentation_matches_current_safe_policy():
     assert "CREATOR_EARNINGS_HOLD_DAYS=21" not in detailed
     assert "checked-in example enables the feature flags" not in summary
 
+
+def test_payout_cost_comparison_distinguishes_supplier_stars_from_ton_wallets():
+    comparison = (
+        ROOT / "docs" / "creator-payout-cost-comparison.md"
+    ).read_text(encoding="utf-8")
+    safe_docs = (
+        ROOT / "docs" / "creator-payouts.md"
+    ).read_text(encoding="utf-8")
+
+    assert "Research snapshot: 13 December 2026" in comparison
+    assert "Minimum bot/channel Stars withdrawal: **1,000 Stars**" in comparison
+    assert "configured minimum is **200 Stars**" in comparison
+    assert "0.00039 TON" in comparison
+    assert "0.001 USDt" in comparison
+    assert "No adapter or wallet custody" in comparison
+    assert "CREATOR_PAYOUTS_ENABLED=false" in comparison
+    assert "creator-payout-cost-comparison.md" in safe_docs
+    assert "No payout threshold, share percentage, conversion rate or existing balance is" in comparison
+
