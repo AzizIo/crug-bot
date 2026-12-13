@@ -31,3 +31,10 @@ the active reconciliation mechanism. It does not implement TON payouts.
 
 See [creator-revenue-stars.md](creator-revenue-stars.md) for the full policy,
 safe environment baseline and operational checks.
+
+## Route-cost comparison
+
+See [creator-payout-cost-comparison.md](creator-payout-cost-comparison.md) for
+the dated Stars vs TON operating-cost comparison, current public rate references,
+supplier top-up fees and activation checklist. It does not enable payouts or
+change the 200-Star minimum.
