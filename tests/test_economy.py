@@ -16,6 +16,7 @@ from app.services.economy import (
     apply_stars_pack_payment,
     MAX_BALANCE,
     change_balance,
+    confirm_pending_refund,
     credit_withdrawable_balance,
     charge_feed_view,
     configured_creator_circle_reward,
@@ -772,3 +773,43 @@ async def test_spent_coin_pack_is_rejected_by_refund_preflight_before_provider_c
         isinstance(item, Transaction)
         for item in session.items
     )
+
+
+@pytest.mark.asyncio
+async def test_manual_confirm_of_pending_refund_rechecks_coin_lot_before_local_storno():
+    user = User(id=1, telegram_id=1, balance=499)
+    requested_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    payment = Payment(
+        id=78,
+        user_id=user.id,
+        telegram_charge_id="reconciled-partial-charge",
+        stars=100,
+        kind="currency_pack",
+        payload="coins:custom:500",
+        status="refund_pending",
+        refunded_at=None,
+        refund_requested_at=requested_at,
+    )
+    lot = PaidCoinLot(
+        id=92,
+        user_id=user.id,
+        payment_id=payment.id,
+        total_cc=500,
+        remaining_cc=499,
+        total_stars_milli=100_000,
+        remaining_stars_milli=99_800,
+    )
+    session = FakeSession(user, payment, lot)
+
+    with pytest.raises(ValueError, match="частично потрачен"):
+        await confirm_pending_refund(
+            session,
+            user,
+            payment.telegram_charge_id,
+            now=requested_at + timedelta(hours=1),
+        )
+
+    assert payment.status == "refund_pending"
+    assert user.balance == 499
+    assert lot.remaining_cc == 499
+    assert not any(isinstance(item, Transaction) for item in session.items)
