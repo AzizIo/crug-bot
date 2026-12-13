@@ -163,32 +163,46 @@ async def get_creator_stars_balance(
     now: datetime | None = None,
 ) -> CreatorStarsBalance:
     now = now or datetime.now(timezone.utc)
-    rows = (await session.execute(
-        select(
-            CreatorEarningEntry.available_at,
-            CreatorEarningEntry.share_stars_milli,
-            CreatorEarningEntry.reserved_stars_milli,
-            CreatorEarningEntry.settled_stars_milli,
-        ).where(CreatorEarningEntry.creator_user_id == creator_user_id)
-    )).all()
-
-    available = pending = reserved = settled = 0
-    for available_at, share, reserved_amount, settled_amount in rows:
-        share = int(share)
-        reserved_amount = int(reserved_amount)
-        settled_amount = int(settled_amount)
-        reserved += reserved_amount
-        settled += settled_amount
-        remainder = max(0, share - reserved_amount - settled_amount)
-        if available_at <= now:
-            available += remainder
-        else:
-            pending += remainder
+    remainder = case(
+        (
+            CreatorEarningEntry.share_stars_milli
+            > CreatorEarningEntry.reserved_stars_milli
+            + CreatorEarningEntry.settled_stars_milli,
+            CreatorEarningEntry.share_stars_milli
+            - CreatorEarningEntry.reserved_stars_milli
+            - CreatorEarningEntry.settled_stars_milli,
+        ),
+        else_=0,
+    )
+    row = (
+        await session.execute(
+            select(
+                func.coalesce(
+                    func.sum(case(
+                        (CreatorEarningEntry.available_at <= now, remainder),
+                        else_=0,
+                    )),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(case(
+                        (CreatorEarningEntry.available_at > now, remainder),
+                        else_=0,
+                    )),
+                    0,
+                ),
+                func.coalesce(func.sum(CreatorEarningEntry.reserved_stars_milli), 0),
+                func.coalesce(func.sum(CreatorEarningEntry.settled_stars_milli), 0),
+            )
+            .where(CreatorEarningEntry.creator_user_id == creator_user_id)
+            .execution_options(autoflush=False)
+        )
+    ).one()
     return CreatorStarsBalance(
-        available_milli_stars=available,
-        pending_milli_stars=pending,
-        reserved_milli_stars=reserved,
-        settled_milli_stars=settled,
+        available_milli_stars=int(row[0] or 0),
+        pending_milli_stars=int(row[1] or 0),
+        reserved_milli_stars=int(row[2] or 0),
+        settled_milli_stars=int(row[3] or 0),
     )
 
 
