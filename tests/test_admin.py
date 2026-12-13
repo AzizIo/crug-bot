@@ -325,6 +325,11 @@ async def test_stars_refund_helper_refreshes_locked_payment_before_api_call():
                 self.payment_lock_statement = statement
             return await super().scalar(statement)
 
+        async def scalars(self, _statement):
+            # lock_user_balances() uses the plural result API for its FOR UPDATE
+            # user-row query; keep this fake aligned with the real AsyncSession.
+            return [target]
+
     session = CapturingSession(target, payment)
     bot = SimpleNamespace(refund_star_payment=AsyncMock())
 

@@ -248,6 +248,26 @@ async def change_balance(
                 raise ValueError("Ключ идемпотентности уже использован для другой операции")
             return existing
 
+    if (
+        amount < 0
+        and reversal_payment_id is None
+        and kind != "first_purchase_bonus_refund"
+    ):
+        pending_refund = await session.scalar(
+            select(Payment)
+            .where(
+                Payment.user_id == user.id,
+                Payment.kind == "currency_pack",
+                Payment.status.in_(("refund_pending", "refund_confirmed")),
+                Payment.refunded_at.is_(None),
+            )
+            .limit(1)
+        )
+        if pending_refund is not None:
+            raise ValueError(
+                "Списание CC временно остановлено: возврат Stars ожидает сверки."
+            )
+
     if amount < MIN_BALANCE or amount > MAX_BALANCE:
         raise ValueError("Сумма выходит за пределы хранения Circles Coin")
 
@@ -836,6 +856,95 @@ async def apply_first_purchase_bonus(
     }
 
 
+async def validate_currency_pack_refund(
+    session: AsyncSession,
+    user: User,
+    payment: Payment,
+) -> None:
+    """Validate a Stars coin-pack reversal before asking Telegram to refund.
+
+    The caller must hold the user's row lock and the payment row lock. Ordinary
+    CC debits are frozen while the payment is refund_pending/refund_confirmed,
+    so the preflight remains valid across the external Telegram request.
+    """
+    if payment.user_id != user.id or payment.kind != "currency_pack":
+        raise ValueError("Платёж не является пополнением Circles Coin")
+
+    pack_token = (
+        payment.payload.removeprefix("coins:")
+        if payment.payload and payment.payload.startswith("coins:")
+        else ""
+    )
+    coins = coin_pack_amount_from_token(pack_token)
+    if (
+        not pack_token
+        or coins is None
+        or (
+            pack_token.split(":", 1)[0] not in STAR_PACKS
+            and pack_token.split(":", 1)[0] != "custom"
+        )
+        or payment.payload != f"coins:{pack_token}"
+    ):
+        raise ValueError("Неизвестный пакет для возврата")
+
+    lot = await session.scalar(
+        select(PaidCoinLot)
+        .where(
+            PaidCoinLot.payment_id == payment.id,
+            PaidCoinLot.user_id == user.id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    other_lots = list((await session.scalars(
+        select(PaidCoinLot)
+        .where(
+            PaidCoinLot.user_id == user.id,
+            PaidCoinLot.remaining_cc > 0,
+            PaidCoinLot.id != (lot.id if lot else -1),
+        )
+        .order_by(PaidCoinLot.created_at, PaidCoinLot.id)
+        .with_for_update()
+    )).all())
+    other_paid_cc = sum(int(item.remaining_cc) for item in other_lots)
+    balance_after_pack_refund = int(user.balance) - int(coins)
+
+    if lot is not None:
+        if int(lot.remaining_cc) != int(lot.total_cc):
+            raise ValueError(
+                "Пакет уже частично потрачен. Автоматический возврат остановлен "
+                "для ручной финансовой сверки."
+            )
+        if balance_after_pack_refund < other_paid_cc or balance_after_pack_refund < 0:
+            raise ValueError(
+                "Возврат затронет другие оплаченные монеты. Нужна ручная финансовая сверка."
+            )
+    elif other_paid_cc:
+        raise ValueError(
+            "Старый платёж нельзя автоматически вернуть после новых пополнений. "
+            "Нужна ручная финансовая сверка."
+        )
+
+    bonus_grant = await session.scalar(
+        select(FirstPurchaseBonusGrant)
+        .where(
+            FirstPurchaseBonusGrant.user_id == user.id,
+            FirstPurchaseBonusGrant.payment_id == payment.id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if (
+        bonus_grant is not None
+        and other_paid_cc > 0
+        and balance_after_pack_refund - int(bonus_grant.amount) < other_paid_cc
+    ):
+        raise ValueError(
+            "Возврат затронет другие оплаченные монеты после сторно бонуса. "
+            "Нужна ручная финансовая сверка."
+        )
+
+
 async def refund_payment(
     session: AsyncSession,
     user: User,
@@ -847,6 +956,8 @@ async def refund_payment(
         return False
     if payment.status not in {"completed", "refund_confirmed"}:
         raise ValueError("Платёж нельзя вернуть в текущем статусе")
+    if payment.kind == "currency_pack":
+        await validate_currency_pack_refund(session, user, payment)
 
     return await _apply_locked_payment_refund(
         session,
@@ -870,6 +981,8 @@ async def confirm_pending_refund(
         payment,
         now,
     )
+    if payment.kind == "currency_pack":
+        await validate_currency_pack_refund(session, user, payment)
     payment.status = "refund_confirmed"
     return await _apply_locked_payment_refund(
         session,

@@ -18,7 +18,9 @@ from app.models.user import User
 from app.services.economy import (
     activate_premium_purchase,
     apply_stars_pack_payment,
+    lock_user_balances,
     refund_payment,
+    validate_currency_pack_refund,
 )
 from app.services.star_pricing import (
     COIN_PACKS,
@@ -593,7 +595,13 @@ async def successful_payment(message: types.Message):
 
 
 async def refund_telegram_payment(bot, session, user: User, charge_id: str) -> bool:
-    """Request a Telegram refund and persist each recoverable local state."""
+    """Request a Telegram refund only after local CC reversal preflight succeeds."""
+    # Keep the global wallet lock order consistent: user first, then payment,
+    # then paid-coin lots. This also serializes spending against the refund flag.
+    locked_users = await lock_user_balances(session, (user.id,))
+    user = next((item for item in locked_users if item.id == user.id), None)
+    if user is None:
+        raise ValueError("Пользователь не найден")
     payment = await session.scalar(
         select(Payment)
         .where(Payment.telegram_charge_id == charge_id)
@@ -618,17 +626,8 @@ async def refund_telegram_payment(bot, session, user: User, charge_id: str) -> b
     if payment.kind not in {"currency_pack", "premium"}:
         raise ValueError("Этот тип платежа нельзя вернуть")
     if payment.kind == "currency_pack":
-        pack_token = (
-            payment.payload.removeprefix("coins:")
-            if payment.payload and payment.payload.startswith("coins:")
-            else ""
-        )
-        if (
-            not pack_token
-            or coin_pack_amount_from_token(pack_token) is None
-            or pack_token.split(":", 1)[0] not in {*COIN_PACKS, *LEGACY_COIN_PACKS, "custom"}
-        ):
-            raise ValueError("Неизвестный пакет для возврата")
+        # Reject spent/ambiguous coin lots before any external Stars refund.
+        await validate_currency_pack_refund(session, user, payment)
 
     payment.status = "refund_pending"
     payment.refund_requested_at = datetime.now(timezone.utc)
@@ -639,6 +638,11 @@ async def refund_telegram_payment(bot, session, user: User, charge_id: str) -> b
         telegram_payment_charge_id=charge_id,
     )
 
+    # Reacquire locks in the same user -> payment order after the network call.
+    locked_users = await lock_user_balances(session, (user.id,))
+    user = next((item for item in locked_users if item.id == user.id), None)
+    if user is None:
+        raise ValueError("Пользователь не найден")
     payment = await session.scalar(
         select(Payment)
         .where(Payment.telegram_charge_id == charge_id)
