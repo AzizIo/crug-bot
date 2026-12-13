@@ -309,3 +309,37 @@ def test_zero_balance_feed_routes_user_to_profile_and_author_application():
 
     assert "Профиль" in profile.text
     assert all(button.callback_data != "publish:start" for button in buttons)
+
+
+@pytest.mark.asyncio
+async def test_long_telegram_retry_after_refreshes_campaign_lease_before_expiry(monkeypatch):
+    from app.services import content_notifications
+
+    sleep_calls = []
+    refresh_calls = []
+
+    async def fake_sleep(seconds):
+        sleep_calls.append(seconds)
+
+    async def fake_refresh(campaign_id, grant_id):
+        refresh_calls.append((campaign_id, grant_id))
+
+    monkeypatch.setattr(content_notifications.asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(
+        content_notifications,
+        "_refresh_campaign_claim",
+        fake_refresh,
+    )
+
+    delay = content_notifications.CAMPAIGN_CLAIM_TTL.total_seconds() * 2 + 1
+    await content_notifications._sleep_with_campaign_claim_refresh(
+        campaign_id=17,
+        grant_id=23,
+        delay_seconds=delay,
+    )
+
+    heartbeat = content_notifications.CAMPAIGN_CLAIM_TTL.total_seconds() / 3
+    assert len(sleep_calls) == 7
+    assert all(0 < interval <= heartbeat for interval in sleep_calls)
+    assert sum(sleep_calls) == delay
+    assert refresh_calls == [(17, 23)] * 6
