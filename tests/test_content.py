@@ -1288,6 +1288,9 @@ async def test_free_view_grant_does_not_charge_user_with_zero_balance(monkeypatc
         id=31,
         author_id=author.id,
         file_id="free-grant-video-note",
+        title="Free grant video",
+        description="",
+        category_id=None,
         likes=0,
         dislikes=0,
     )
