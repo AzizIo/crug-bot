@@ -378,3 +378,91 @@ async def test_creator_withdrawal_skips_fully_settled_history_before_query_limit
     assert len(items) == 1
     assert items[0].earning_entry_id == latest_available.id
     assert items[0].amount_milli_stars == 200_000
+
+
+@pytest.mark.asyncio
+async def test_creator_withdrawal_keyset_paginates_past_more_than_five_thousand_small_entries(monkeypatch):
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    from sqlalchemy.dialects import postgresql
+    from app.models.creator_revenue import CreatorStarsWithdrawalItem
+    from app.services import creator_revenue
+
+    monkeypatch.setattr(creator_revenue, "payouts_enabled", lambda: True)
+    user = SimpleNamespace(
+        id=2,
+        telegram_id=123,
+        username="creator_name",
+        role="user",
+        is_blocked=False,
+    )
+    profile = SimpleNamespace(
+        moderation_status="approved",
+        has_approved_version=True,
+    )
+    now = datetime.now(timezone.utc)
+    available_at = now - timedelta(minutes=1)
+    small_entries = [
+        SimpleNamespace(
+            id=index,
+            creator_user_id=2,
+            share_stars_milli=10,
+            reserved_stars_milli=0,
+            settled_stars_milli=0,
+            available_at=available_at,
+        )
+        for index in range(1, 5_002)
+    ]
+    latest_entry = SimpleNamespace(
+        id=5_002,
+        creator_user_id=2,
+        share_stars_milli=200_000,
+        reserved_stars_milli=0,
+        settled_stars_milli=0,
+        available_at=available_at,
+    )
+
+    class KeysetWithdrawalSession(WithdrawalSession):
+        def __init__(self, user, profile, entries):
+            super().__init__(user, profile, entries)
+            self.eligible = list(entries)
+            self.offset = 0
+            self.queries = []
+
+        async def scalars(self, statement):
+            sql = str(statement.compile(
+                dialect=postgresql.dialect(),
+                compile_kwargs={"literal_binds": True},
+            )).lower()
+            assert "creator_earning_entries.share_stars_milli >" in sql
+            assert "creator_earning_entries.reserved_stars_milli" in sql
+            assert "creator_earning_entries.settled_stars_milli" in sql
+            if self.offset:
+                assert "creator_earning_entries.available_at >" in sql
+                assert "creator_earning_entries.id >" in sql
+            self.queries.append(sql)
+            rows = self.eligible[
+                self.offset:self.offset + creator_revenue.PAYOUT_EARNING_BATCH_SIZE
+            ]
+            self.offset += len(rows)
+            return WithdrawalResult(rows)
+
+    session = KeysetWithdrawalSession(
+        user,
+        profile,
+        [*small_entries, latest_entry],
+    )
+
+    request = await creator_revenue.create_creator_stars_withdrawal(session, 123)
+
+    assert request.amount_stars == 250
+    assert len(session.queries) == 6
+    items = [
+        item for item in session.added
+        if isinstance(item, CreatorStarsWithdrawalItem)
+    ]
+    assert len(items) == 5_002
+    assert sum(item.amount_milli_stars for item in items) == 250_000
+    assert all(entry.reserved_stars_milli == 10 for entry in small_entries)
+    assert latest_entry.reserved_stars_milli == 199_990
