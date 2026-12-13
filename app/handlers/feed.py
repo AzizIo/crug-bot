@@ -992,6 +992,80 @@ async def open_free_view_grant(callback: types.CallbackQuery, state: FSMContext)
         await session.execute(
             select(func.pg_advisory_xact_lock(184227, user_snapshot.id))
         )
+        grant = await session.scalar(
+            select(FreeViewGrant)
+            .where(
+                FreeViewGrant.id == grant_id,
+                FreeViewGrant.user_id == user_snapshot.id,
+                FreeViewGrant.sent_at.is_not(None),
+                FreeViewGrant.delivery_failed.is_(False),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if grant is None:
+            await callback.answer("Бесплатный просмотр не найден", show_alert=True)
+            return
+
+        # A previous attempt may have committed the grant before the process
+        # crashed or Telegram failed twice. Reopen only the same bound circle.
+        # This recovery branch must run before random candidate selection so
+        # it also works when the user has no unseen circles left.
+        if grant.redeemed_at is not None:
+            redeemed_circle = None
+            if grant.videocircle_id is not None:
+                redeemed_circle = await session.scalar(
+                    select(VideoCircle).where(
+                        VideoCircle.id == grant.videocircle_id,
+                        *_public_feed_circle_filters(),
+                    )
+                )
+            if redeemed_circle is None:
+                await callback.answer(
+                    "Бесплатный просмотр уже использован, но этот кружок больше недоступен.",
+                    show_alert=True,
+                )
+                return
+            circle_preview = SimpleNamespace(
+                id=redeemed_circle.id,
+                title=redeemed_circle.title,
+                description=redeemed_circle.description,
+                category_id=redeemed_circle.category_id,
+            )
+            circle_id = redeemed_circle.id
+            balance_after = int(user_snapshot.balance or 0)
+            await session.rollback()
+            try:
+                await _send_feed_preview(
+                    callback.message,
+                    circle_preview,
+                    index=0,
+                    mode="new",
+                    state=state,
+                    has_access=True,
+                    balance=balance_after,
+                    charge_note="Бесплатный доступ уже закреплён. Повторное открытие не спишет CC.",
+                )
+                await state.update_data(
+                    feed_sequence=[circle_id],
+                    feed_cursor=0,
+                    feed_index=0,
+                    feed_mode="new",
+                )
+            except TelegramAPIError:
+                logger.exception(
+                    "Could not restore retry preview for redeemed free view grant=%s circle=%s",
+                    grant_id,
+                    circle_id,
+                )
+                await callback.answer(
+                    "Бесплатный доступ сохранён. Нажмите эту кнопку ещё раз позже — повторного списания не будет.",
+                    show_alert=True,
+                )
+                return
+            await callback.answer("Ваш бесплатный доступ восстановлен. Откройте кружок бесплатно.")
+            return
+
         candidate = (
             await session.execute(
                 select(VideoCircle.id, VideoCircle.author_id)
@@ -1030,24 +1104,6 @@ async def open_free_view_grant(callback: types.CallbackQuery, state: FSMContext)
         author = users_by_id.get(candidate_author_id)
         if user is None or author is None or user.is_blocked:
             await callback.answer("Пользователь не найден", show_alert=True)
-            return
-
-        grant = await session.scalar(
-            select(FreeViewGrant)
-            .where(
-                FreeViewGrant.id == grant_id,
-                FreeViewGrant.user_id == user.id,
-                FreeViewGrant.sent_at.is_not(None),
-                FreeViewGrant.delivery_failed.is_(False),
-            )
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-        if grant is None:
-            await callback.answer("Бесплатный просмотр не найден", show_alert=True)
-            return
-        if grant.redeemed_at is not None:
-            await callback.answer("Этот бесплатный просмотр уже использован", show_alert=True)
             return
 
         # Revalidate and lock only the circle's base row after ordered user locks.
