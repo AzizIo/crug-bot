@@ -44,6 +44,16 @@ async def test_creator_intro_is_a_separate_screen_and_does_not_create_a_profile(
     create_profile.assert_not_awaited()
 
 
+def test_creator_intro_uses_short_payout_copy_and_preserves_legacy_text():
+    assert "Автору начисляется <b>40%</b>" in profiles.CREATOR_INTRO_TEXT
+    assert "Бонусные и промо-CC не учитываются." in profiles.CREATOR_INTRO_TEXT
+    assert len(profiles.CREATOR_PAYOUT_COPY) < len(profiles.LEGACY_CREATOR_PAYOUT_COPY)
+    assert "Старый баланс VC сохраняется отдельно." in profiles.LEGACY_CREATOR_PAYOUT_COPY
+    assert "Доступность автоматического вывода зависит от платёжного партнёра." in (
+        profiles.LEGACY_CREATOR_PAYOUT_COPY
+    )
+
+
 @pytest.mark.asyncio
 async def test_my_profile_shows_statistics_with_separate_inline_creator_entry(monkeypatch):
     user = SimpleNamespace(
