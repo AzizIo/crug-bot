@@ -246,6 +246,22 @@ async def _refresh_campaign_claim(campaign_id: int, grant_id: int) -> None:
             await session.commit()
 
 
+async def _sleep_with_campaign_claim_refresh(
+    campaign_id: int,
+    grant_id: int,
+    delay_seconds: float,
+) -> None:
+    """Sleep through long Telegram rate limits without letting the lease expire."""
+    remaining = max(0.0, float(delay_seconds))
+    heartbeat_interval = max(1.0, CAMPAIGN_CLAIM_TTL.total_seconds() / 3)
+    while remaining > 0:
+        interval = min(remaining, heartbeat_interval)
+        await asyncio.sleep(interval)
+        remaining -= interval
+        if remaining > 0:
+            await _refresh_campaign_claim(campaign_id, grant_id)
+
+
 async def _finish_delivery(
     *,
     campaign_id: int,
@@ -314,7 +330,11 @@ async def _send_one_grant(
                 )
                 return False
             await _refresh_campaign_claim(campaign_id, grant_id)
-            await asyncio.sleep(float(exc.retry_after) + 0.1)
+            await _sleep_with_campaign_claim_refresh(
+                campaign_id,
+                grant_id,
+                float(exc.retry_after) + 0.1,
+            )
             continue
         except TelegramForbiddenError:
             logger.info(
