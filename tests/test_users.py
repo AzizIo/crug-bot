@@ -1,4 +1,5 @@
 import pytest
+import unittest.mock
 from aiogram.types import User as TelegramUser
 from unittest.mock import AsyncMock
 from sqlalchemy.exc import IntegrityError
@@ -68,9 +69,14 @@ async def test_new_user_receives_configurable_start_bonus(monkeypatch):
     monkeypatch.setattr("app.services.economy.change_balance", apply_balance)
     telegram_user = TelegramUser(id=20, is_bot=False, first_name="New")
 
-    user = await get_or_create_user(session, telegram_user)
+    user, created = await get_or_create_user(
+        session,
+        telegram_user,
+        return_created=True,
+    )
 
     assert user.balance == 60
+    assert created is True
     assert session.scalar_calls == 1
 
 
@@ -138,7 +144,7 @@ async def test_start_notifies_inviter_when_new_referral_registers(monkeypatch):
 
         async def scalar(self, _statement):
             self.scalar_calls += 1
-            return None if self.scalar_calls == 1 else inviter.telegram_id
+            return inviter.telegram_id
 
         async def commit(self):
             return None
@@ -156,12 +162,13 @@ async def test_start_notifies_inviter_when_new_referral_registers(monkeypatch):
     )
     monkeypatch.setattr(start, "AsyncSessionLocal", Session)
     monkeypatch.setattr(start, "_clear_feed", AsyncMock())
-    monkeypatch.setattr(start, "get_or_create_user", AsyncMock(return_value=referred))
+    monkeypatch.setattr(start, "get_or_create_user", AsyncMock(return_value=(referred, True)))
     monkeypatch.setattr(
         start,
         "check_sponsor_membership",
         AsyncMock(return_value=(True, [])),
     )
+    monkeypatch.setenv("ADMIN_IDS", "")
     monkeypatch.setenv("START_BONUS_CC", "100")
     monkeypatch.setenv("REFERRAL_WELCOME_BONUS_CC", "10")
     monkeypatch.setenv("REFERRAL_BONUS_CC", "25")
@@ -233,11 +240,133 @@ async def test_concurrent_start_recovers_existing_user_without_duplicate_bonuses
         last_name="Name",
         username="new_name",
     )
-    user = await get_or_create_user(session, telegram_user)
+    user, created = await get_or_create_user(
+        session,
+        telegram_user,
+        return_created=True,
+    )
 
     assert user is existing
+    assert created is False
     assert user.username == "new_name"
     assert user.full_name == "Updated Name"
     assert session.savepoint_rolled_back is True
     assert session.scalar_calls == 2
     unexpected_bonus.assert_not_awaited()
+
+
+
+@pytest.mark.asyncio
+async def test_start_notifies_each_admin_about_only_a_new_user(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.handlers import start
+
+    new_user = User(
+        id=2,
+        telegram_id=20,
+        username="new_user",
+        full_name="<New & User>",
+        balance=0,
+    )
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return None
+
+        async def commit(self):
+            return None
+
+    bot = SimpleNamespace(send_message=AsyncMock())
+    message = SimpleNamespace(
+        text="/start",
+        from_user=SimpleNamespace(
+            id=20,
+            username="new_user",
+            full_name="<New & User>",
+        ),
+        bot=bot,
+        answer=AsyncMock(),
+    )
+    monkeypatch.setattr(start, "AsyncSessionLocal", Session)
+    monkeypatch.setattr(start, "_clear_feed", AsyncMock())
+    register = AsyncMock(return_value=(new_user, True))
+    monkeypatch.setattr(start, "get_or_create_user", register)
+    monkeypatch.setattr(
+        start,
+        "check_sponsor_membership",
+        AsyncMock(return_value=(True, [])),
+    )
+    monkeypatch.setenv("ADMIN_IDS", "42,43")
+
+    await start.cmd_start(message, SimpleNamespace())
+
+    assert bot.send_message.await_count == 2
+    for call, admin_id in zip(bot.send_message.await_args_list, (42, 43)):
+        assert call.args[0] == admin_id
+        text = call.args[1]
+        assert "Новый пользователь" in text
+        assert "&lt;New &amp; User&gt;" in text
+        assert "@new_user" in text
+        assert "20" in text
+        assert call.kwargs["parse_mode"] == "HTML"
+    register.assert_awaited_once_with(
+        unittest.mock.ANY,
+        message.from_user,
+        None,
+        return_created=True,
+    )
+    message.answer.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_start_does_not_notify_admin_for_existing_user(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.handlers import start
+
+    existing_user = User(id=2, telegram_id=20, username="member", full_name="Member")
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return None
+
+        async def commit(self):
+            return None
+
+    bot = SimpleNamespace(send_message=AsyncMock())
+    message = SimpleNamespace(
+        text="/start",
+        from_user=SimpleNamespace(id=20, username="member", full_name="Member"),
+        bot=bot,
+        answer=AsyncMock(),
+    )
+    monkeypatch.setattr(start, "AsyncSessionLocal", Session)
+    monkeypatch.setattr(start, "_clear_feed", AsyncMock())
+    monkeypatch.setattr(
+        start,
+        "get_or_create_user",
+        AsyncMock(return_value=(existing_user, False)),
+    )
+    monkeypatch.setattr(
+        start,
+        "check_sponsor_membership",
+        AsyncMock(return_value=(True, [])),
+    )
+    monkeypatch.setenv("ADMIN_IDS", "42")
+
+    await start.cmd_start(message, SimpleNamespace())
+
+    bot.send_message.assert_not_awaited()
