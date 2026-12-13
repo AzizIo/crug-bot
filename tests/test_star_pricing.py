@@ -1,5 +1,6 @@
 import asyncio
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -40,9 +41,62 @@ def test_coin_and_premium_menus_show_prices_and_discount_value():
     assert "🚀 500 CC · 750 ⭐ · выгода 25%" in coin_labels
     assert "✍️ Своя сумма" in coin_labels
     assert "💎  1 месяц · 500 ⭐" in premium_labels
-    assert "💎  1 год · 4 000 ⭐" in premium_labels
+    assert not any("год" in label.lower() for label in premium_labels)
+    from app.handlers.premium import _balance_text
+    assert "2 CC за кружок" in _balance_text(4, [])
     assert "безлимитные просмотры кружков" in _premium_text().lower()
     assert "ежедневная награда" not in _premium_text().lower()
+
+
+def test_premium_periods_are_monthly_only_but_legacy_annual_payloads_remain_parseable():
+    from app.services.star_pricing import PURCHASABLE_PREMIUM_PERIODS
+    from app.handlers.premium import _parse_star_invoice_payload
+
+    assert PURCHASABLE_PREMIUM_PERIODS == ("month",)
+    assert _parse_star_invoice_payload("premium:year:4000") == (
+        "premium:year",
+        "premium:year",
+        4000,
+    )
+
+
+@pytest.mark.asyncio
+async def test_yearly_premium_checkout_is_rejected(monkeypatch):
+    from app.handlers import premium
+
+    query = SimpleNamespace(
+        invoice_payload="premium:year:4000",
+        answer=AsyncMock(),
+    )
+    monkeypatch.setattr(
+        premium,
+        "AsyncSessionLocal",
+        lambda: pytest.fail("Annual checkout must be rejected before DB access"),
+    )
+
+    await premium.pre_checkout(query)
+
+    query.answer.assert_awaited_once_with(
+        ok=False,
+        error_message="Годовая подписка больше недоступна.",
+    )
+
+
+@pytest.mark.asyncio
+async def test_buy_yearly_premium_callback_is_rejected():
+    from app.handlers.premium import buy_premium
+
+    callback = SimpleNamespace(
+        data="buy_premium:year",
+        answer=AsyncMock(),
+    )
+
+    await buy_premium(callback)
+
+    callback.answer.assert_awaited_once_with(
+        "Годовая подписка больше недоступна.",
+        show_alert=True,
+    )
 
 
 def test_coin_menu_uses_admin_configured_price_and_coin_amount():
@@ -109,6 +163,7 @@ def test_coin_amount_from_payment_token(token, expected):
         ("coins:starter", MAX_STAR_PRICE + 1),
         ("coins:starter", True),
         ("coins:starter", 2.5),
+        ("premium:year", 5000),
     ],
 )
 def test_invalid_star_prices_are_rejected_before_database_write(
