@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from html import escape
 
 from aiogram import F, Router, types
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -315,6 +316,33 @@ async def show_own_profile_message(message: types.Message):
     await message.answer(text, reply_markup=keyboard)
 
 
+async def _send_public_profile_card(
+    message: types.Message,
+    profile: CreatorProfile,
+    text: str,
+    keyboard: types.InlineKeyboardMarkup,
+) -> None:
+    """Show the approved author photo when available, with a text-only fallback."""
+    photo_file_id = (getattr(profile, "photo_file_id", None) or "").strip()
+    if photo_file_id:
+        try:
+            await message.answer_photo(
+                photo=photo_file_id,
+                caption=text,
+                reply_markup=keyboard,
+            )
+            return
+        except TelegramBadRequest:
+            # Old/bot-migrated Telegram file IDs must not make the public profile
+            # inaccessible. The stored profile data and purchase buttons remain.
+            logger.warning(
+                "Could not render public creator profile photo profile_id=%s",
+                getattr(profile, "id", None),
+                exc_info=True,
+            )
+    await message.answer(text, reply_markup=keyboard)
+
+
 @router.callback_query(F.data.startswith("profile_author:"))
 async def show_public_profile(callback: types.CallbackQuery):
     parts = (callback.data or "").split(":")
@@ -367,7 +395,12 @@ async def show_public_profile(callback: types.CallbackQuery):
     if profile.allow_contact_purchase and user.username and not getattr(user, "is_anonymous", False) and not _is_admin_user(user.telegram_id):
         rows.append([types.InlineKeyboardButton(text="🔓 Открыть контакт", callback_data=f"contact_buy:{author_id}")])
     rows.append([types.InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu")])
-    await callback.message.answer(text, reply_markup=types.InlineKeyboardMarkup(inline_keyboard=rows))
+    await _send_public_profile_card(
+        callback.message,
+        profile,
+        text,
+        types.InlineKeyboardMarkup(inline_keyboard=rows),
+    )
     await callback.answer()
 
 
