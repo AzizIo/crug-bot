@@ -13,7 +13,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
@@ -39,6 +39,7 @@ logger = logging.getLogger(__name__)
 MILLI_STARS = 1000
 DEFAULT_CREATOR_SHARE_PERCENT = 40
 DEFAULT_EARNINGS_HOLD_DAYS = 0
+PAYOUT_EARNING_BATCH_SIZE = 1000
 ACTIVE_WITHDRAWAL_STATUSES = ("pending", "processing", "manual_review")
 
 
@@ -253,30 +254,58 @@ async def create_creator_stars_withdrawal(
         raise ValueError("У вас уже есть незавершённая выплата.")
 
     now = datetime.now(timezone.utc)
-    entries = list((await session.scalars(
-        select(CreatorEarningEntry)
-        .where(
+    # Read eligible rows in keyset-paginated batches. A fixed LIMIT can
+    # incorrectly hide later earnings when an author has more than that many
+    # small but still-positive entries; loading the whole ledger is also
+    # unnecessary because a single request is capped at MAX_CREATOR_PAYOUT_STARS.
+    entries: list[CreatorEarningEntry] = []
+    available = 0
+    cursor_available_at: datetime | None = None
+    cursor_entry_id: int | None = None
+    max_reservable_milli = MAX_CREATOR_PAYOUT_STARS * MILLI_STARS
+    while available < max_reservable_milli:
+        query = select(CreatorEarningEntry).where(
             CreatorEarningEntry.creator_user_id == user.id,
             CreatorEarningEntry.available_at <= now,
-            # Skip fully reserved/settled history before applying the safety
-            # limit, otherwise 5,000 old rows can permanently hide new earnings.
             CreatorEarningEntry.share_stars_milli
             > CreatorEarningEntry.reserved_stars_milli
             + CreatorEarningEntry.settled_stars_milli,
         )
-        .order_by(CreatorEarningEntry.available_at, CreatorEarningEntry.id)
-        .with_for_update()
-        .limit(5000)
-    )).all())
-    available = sum(
-        max(
-            0,
-            int(entry.share_stars_milli)
-            - int(entry.reserved_stars_milli)
-            - int(entry.settled_stars_milli),
-        )
-        for entry in entries
-    )
+        if cursor_available_at is not None and cursor_entry_id is not None:
+            query = query.where(
+                or_(
+                    CreatorEarningEntry.available_at > cursor_available_at,
+                    and_(
+                        CreatorEarningEntry.available_at == cursor_available_at,
+                        CreatorEarningEntry.id > cursor_entry_id,
+                    ),
+                )
+            )
+        batch = list((await session.scalars(
+            query
+            .order_by(CreatorEarningEntry.available_at, CreatorEarningEntry.id)
+            .limit(PAYOUT_EARNING_BATCH_SIZE)
+            .with_for_update()
+        )).all())
+        if not batch:
+            break
+
+        entries.extend(batch)
+        for entry in batch:
+            available += max(
+                0,
+                int(entry.share_stars_milli)
+                - int(entry.reserved_stars_milli)
+                - int(entry.settled_stars_milli),
+            )
+            if available >= max_reservable_milli:
+                break
+
+        last_entry = batch[-1]
+        cursor_available_at = last_entry.available_at
+        cursor_entry_id = last_entry.id
+        if len(batch) < PAYOUT_EARNING_BATCH_SIZE:
+            break
     amount_stars = min(MAX_CREATOR_PAYOUT_STARS, available // MILLI_STARS)
     if amount_stars < minimum_stars:
         raise ValueError(
