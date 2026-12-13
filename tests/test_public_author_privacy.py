@@ -823,3 +823,108 @@ def test_non_creator_profile_menu_exposes_privacy_settings(monkeypatch):
 
     assert "profile_privacy" in callbacks
     assert "creator:onboarding" in callbacks
+
+
+@pytest.mark.asyncio
+async def test_public_author_profile_includes_approved_photo_file_id(monkeypatch):
+    from app.handlers import profiles
+
+    monkeypatch.setenv("ADMIN_IDS", "")
+    user = SimpleNamespace(
+        id=52,
+        telegram_id=5200,
+        username="creator_52",
+        is_anonymous=False,
+        is_blocked=False,
+    )
+    profile = SimpleNamespace(
+        id=88,
+        user_id=user.id,
+        nickname="Автор с фото",
+        description="",
+        photo_file_id="approved-profile-photo-file-id",
+        is_hidden=False,
+        allow_contact_purchase=False,
+        moderation_status="approved",
+        has_approved_version=True,
+    )
+
+    class Session:
+        def __init__(self):
+            self.values = [user, profile, 0]
+            self.committed = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return self.values.pop(0)
+
+        async def commit(self):
+            self.committed = True
+
+    session = Session()
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", lambda: session)
+    monkeypatch.setattr(
+        profiles,
+        "public_profile_text",
+        AsyncMock(return_value="<b>ПРОФИЛЬ АВТОРА</b>"),
+    )
+
+    callback = SimpleNamespace(
+        data=f"profile_author:{user.id}",
+        from_user=SimpleNamespace(id=9000),
+        message=SimpleNamespace(
+            answer=AsyncMock(),
+            answer_photo=AsyncMock(),
+        ),
+        answer=AsyncMock(),
+    )
+
+    await profiles.show_public_profile(callback)
+
+    callback.message.answer_photo.assert_awaited_once()
+    photo_call = callback.message.answer_photo.await_args
+    assert photo_call.kwargs["photo"] == "approved-profile-photo-file-id"
+    assert photo_call.kwargs["caption"] == "<b>ПРОФИЛЬ АВТОРА</b>"
+    assert photo_call.kwargs["reply_markup"] is not None
+    callback.message.answer.assert_not_awaited()
+    callback.answer.assert_awaited_once()
+    assert session.committed is True
+
+
+@pytest.mark.asyncio
+async def test_public_author_profile_falls_back_to_text_when_photo_file_id_is_invalid():
+    from aiogram.exceptions import TelegramBadRequest
+
+    from app.handlers.profiles import _send_public_profile_card
+
+    class Message:
+        def __init__(self):
+            self.answer_photo = AsyncMock(
+                side_effect=TelegramBadRequest(
+                    method=SimpleNamespace(),
+                    message="wrong file identifier",
+                )
+            )
+            self.answer = AsyncMock()
+
+    message = Message()
+    profile = SimpleNamespace(id=88, photo_file_id="stale-file-id")
+    keyboard = SimpleNamespace()
+
+    await _send_public_profile_card(
+        message,
+        profile,
+        "<b>ПРОФИЛЬ АВТОРА</b>",
+        keyboard,
+    )
+
+    message.answer_photo.assert_awaited_once()
+    message.answer.assert_awaited_once_with(
+        "<b>ПРОФИЛЬ АВТОРА</b>",
+        reply_markup=keyboard,
+    )
