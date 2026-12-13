@@ -113,6 +113,30 @@ def test_admin_ids_ignore_malformed_environment_values(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_admin_bulk_done_finalizes_one_campaign_for_the_import_batch(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "42")
+    finalize = AsyncMock(return_value=(901, 100))
+    monkeypatch.setattr(admin, "_finalize_admin_circle_import", finalize)
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=42),
+        data="admin:bulk_done",
+        answer=AsyncMock(),
+        message=SimpleNamespace(edit_text=AsyncMock()),
+    )
+    state = FakeState({})
+
+    await admin.admin_callbacks(callback, state)
+
+    finalize.assert_awaited_once_with()
+    assert state.data == {}
+    text_arg = callback.message.edit_text.await_args.args[0]
+    assert "одна рассылка" in text_arg
+    assert "100 кружков" in text_arg
+    assert "1 бесплатный просмотр" in text_arg
+    callback.answer.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
 async def test_admin_balance_change_uses_reasoned_ledger_entry(monkeypatch):
     monkeypatch.setenv("ADMIN_IDS", "42")
     target = User(id=9, telegram_id=9009, balance=100)
