@@ -258,6 +258,11 @@ async def create_creator_stars_withdrawal(
         .where(
             CreatorEarningEntry.creator_user_id == user.id,
             CreatorEarningEntry.available_at <= now,
+            # Skip fully reserved/settled history before applying the safety
+            # limit, otherwise 5,000 old rows can permanently hide new earnings.
+            CreatorEarningEntry.share_stars_milli
+            > CreatorEarningEntry.reserved_stars_milli
+            + CreatorEarningEntry.settled_stars_milli,
         )
         .order_by(CreatorEarningEntry.available_at, CreatorEarningEntry.id)
         .with_for_update()
