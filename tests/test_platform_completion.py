@@ -231,7 +231,7 @@ def test_admin_circle_anonymity_migration_follows_user_anonymity():
 
 
 def test_creator_onboarding_uses_one_complete_moderation_submission():
-    from app.handlers.profiles import CREATOR_INTRO_TEXT, creator_intro_keyboard
+    from app.handlers.profiles import CREATOR_INTRO_TEXT, LEGACY_CREATOR_PAYOUT_COPY, creator_intro_keyboard
 
     callbacks = [
         button.callback_data
@@ -244,11 +244,14 @@ def test_creator_onboarding_uses_one_complete_moderation_submission():
     assert "уникальный просмотр" not in CREATOR_INTRO_TEXT.lower()
     assert "авторский доход" not in CREATOR_INTRO_TEXT.lower()
     assert "разовый бонус 6 cc" in CREATOR_INTRO_TEXT.lower()
-    assert "40% по умолчанию" in CREATOR_INTRO_TEXT.lower()
-    assert "бонусные и промо-cc не создают выводимый доход" in CREATOR_INTRO_TEXT.lower()
+    assert "40%" in CREATOR_INTRO_TEXT
+    assert "бонусные и промо-cc не учитываются" in CREATOR_INTRO_TEXT.lower()
+    assert "вывод зависит от платёжного партнёра" in CREATOR_INTRO_TEXT.lower()
+    assert "40% по умолчанию" in LEGACY_CREATOR_PAYOUT_COPY
+    assert "бонусные и промо-cc не создают выводимый доход" in LEGACY_CREATOR_PAYOUT_COPY.lower()
     assert "цена набора" in CREATOR_INTRO_TEXT.lower()
-    assert "VC" in CREATOR_INTRO_TEXT
-    assert "Доступность автоматического вывода зависит от платёжного партнёра" in CREATOR_INTRO_TEXT
+    assert "Старый баланс VC сохраняется отдельно." in LEGACY_CREATOR_PAYOUT_COPY
+    assert "Доступность автоматического вывода зависит от платёжного партнёра." in LEGACY_CREATOR_PAYOUT_COPY
     assert "можно вывести вручную" not in CREATOR_INTRO_TEXT
     assert "перевод на карту" not in CREATOR_INTRO_TEXT
     assert "@vivod_krug" not in CREATOR_INTRO_TEXT

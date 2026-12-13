@@ -137,6 +137,50 @@ async def test_admin_bulk_done_finalizes_one_campaign_for_the_import_batch(monke
 
 
 @pytest.mark.asyncio
+async def test_admin_star_pricing_hides_annual_premium_and_rejects_annual_override(monkeypatch):
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+    from app.services.star_pricing import DEFAULT_STAR_PRICES, COIN_PACKS
+
+    monkeypatch.setattr(admin, "AsyncSessionLocal", Session)
+    monkeypatch.setattr(admin, "get_star_prices", AsyncMock(return_value=DEFAULT_STAR_PRICES))
+    monkeypatch.setattr(admin, "get_coin_pack_amounts", AsyncMock(return_value=COIN_PACKS))
+    callback = SimpleNamespace(
+        message=SimpleNamespace(edit_text=AsyncMock()),
+        answer=AsyncMock(),
+    )
+
+    await admin._show_star_pricing(callback)
+
+    markup = callback.message.edit_text.await_args.kwargs["reply_markup"]
+    callbacks = [
+        button.callback_data
+        for row in markup.inline_keyboard
+        for button in row
+    ]
+    assert "admin:star_price:premium_month" in callbacks
+    assert "admin:star_price:premium_year" not in callbacks
+
+    monkeypatch.setenv("ADMIN_IDS", "42")
+    forged = SimpleNamespace(
+        from_user=SimpleNamespace(id=42),
+        data="admin:star_price:premium_year",
+        message=SimpleNamespace(edit_text=AsyncMock()),
+        answer=AsyncMock(),
+    )
+    await admin.admin_callbacks(forged, FakeState({}))
+    forged.answer.assert_awaited_once_with(
+        "Этот тариф больше недоступен",
+        show_alert=True,
+    )
+
+
+@pytest.mark.asyncio
 async def test_admin_balance_change_uses_reasoned_ledger_entry(monkeypatch):
     monkeypatch.setenv("ADMIN_IDS", "42")
     target = User(id=9, telegram_id=9009, balance=100)

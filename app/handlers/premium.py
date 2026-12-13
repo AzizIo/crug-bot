@@ -29,11 +29,12 @@ from app.services.star_pricing import (
     LEGACY_COIN_PACKS,
     MAX_COIN_PACK_AMOUNT,
     MAX_STAR_PRICE,
+    PURCHASABLE_PREMIUM_PERIODS,
     coin_pack_amount_from_token,
     get_coin_pack_amounts,
     get_star_prices,
 )
-from app.utils.ui import BALANCE_BUTTON_TEXT, format_number, main_menu, premium_button
+from app.utils.ui import BALANCE_BUTTON_TEXT, format_number, main_menu
 from app.utils.callbacks import parse_bounded_int
 
 router = Router(name="premium")
@@ -111,23 +112,18 @@ def _premium_keyboard(
     prices: dict[str, int] | None = None,
 ) -> types.InlineKeyboardMarkup:
     prices = prices or DEFAULT_STAR_PRICES
-    return types.InlineKeyboardMarkup(inline_keyboard=[
-        [
-            types.InlineKeyboardButton(
-                text=f"💎  1 месяц · {prices['premium:month']:,} ⭐".replace(",", " "),
-                callback_data="buy_premium:month",
-                style=ButtonStyle.PRIMARY,
-            )
-        ],
-        [
-            premium_button(
-                f"💎  1 год · {prices['premium:year']:,} ⭐".replace(",", " "),
-                "buy_premium:year",
-            )
-        ],
+    premium_rows = [[
+        types.InlineKeyboardButton(
+            text=f"💎  1 месяц · {prices['premium:month']:,} ⭐".replace(",", " "),
+            callback_data="buy_premium:month",
+            style=ButtonStyle.PRIMARY,
+        )
+    ]]
+    premium_rows.extend([
         [types.InlineKeyboardButton(text="💰 Купить CC", callback_data="coins")],
         [types.InlineKeyboardButton(text="🏠 Меню", callback_data="menu")],
     ])
+    return types.InlineKeyboardMarkup(inline_keyboard=premium_rows)
 
 
 @router.callback_query(F.data == "premium")
@@ -161,8 +157,13 @@ async def premium_from_keyboard(message: types.Message, state: FSMContext):
 @router.callback_query(F.data.startswith("buy_premium:"))
 async def buy_premium(callback: types.CallbackQuery):
     period = callback.data.split(":", 1)[1]
-    if period not in {"month", "year"}:
-        await callback.answer("Неизвестный тариф", show_alert=True)
+    if period not in PURCHASABLE_PREMIUM_PERIODS:
+        message = (
+            "Годовая подписка больше недоступна."
+            if period == "year"
+            else "Неизвестный тариф"
+        )
+        await callback.answer(message, show_alert=True)
         return
     async with AsyncSessionLocal() as session:
         prices = await get_star_prices(session)
@@ -250,7 +251,7 @@ def _balance_text(balance: int, transactions: list[Transaction]) -> str:
     lines = [
         f"💰 <b>ВАШ БАЛАНС: {format_number(balance)} CC</b>",
         "━━━━━━━━━━━━━━━━━━",
-        "🎬 <b>Просмотр:</b> 1 CC за кружок",
+        "🎬 <b>Просмотр:</b> 2 CC за кружок",
         "💎 <b>Premium:</b> безлимитные просмотры",
         "🎁 <b>Как получить CC:</b> бонусы, задания, приглашения и чеки",
     ]
@@ -307,7 +308,7 @@ async def _show_coins_menu(callback: types.CallbackQuery) -> None:
         "Выберите готовый пакет или укажите своё количество. Оплата проходит через Telegram Stars.\n\n"
         "📊 <b>Условия</b>\n"
         "Базовый курс — <b>2 ⭐ = 1 CC</b>. В крупных пакетах действует скидка.\n"
-        "🎬 1 CC = 1 просмотр · 💎 Premium = безлимит.\n"
+        "🎬 2 CC = 1 просмотр · 💎 Premium = безлимит.\n"
         + (f"\n━━━━━━━━━━━━━━━━━━\n{promotion}\n" if promotion else ""),
         reply_markup=_coins_keyboard(prices, coin_pack_amounts),
     )
@@ -476,6 +477,14 @@ async def pre_checkout(pre_checkout_query: types.PreCheckoutQuery):
         await pre_checkout_query.answer(ok=False, error_message="Неизвестный товар")
         return
     setting_key, _, quoted_price = invoice
+    # Keep parsing old annual invoice payloads for payment reconciliation, but
+    # stop Telegram checkout before an annual payment can be completed.
+    if setting_key == "premium:year":
+        await pre_checkout_query.answer(
+            ok=False,
+            error_message="Годовая подписка больше недоступна.",
+        )
+        return
     async with AsyncSessionLocal() as session:
         user = await session.scalar(
             select(User).where(User.telegram_id == pre_checkout_query.from_user.id)

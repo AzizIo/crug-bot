@@ -87,6 +87,7 @@ from app.services.star_pricing import (
     DEFAULT_STAR_PRICES,
     MAX_COIN_PACK_AMOUNT,
     MAX_STAR_PRICE,
+    PURCHASABLE_PREMIUM_PERIODS,
     STAR_PRICE_LABELS,
     get_coin_pack_amounts,
     get_star_prices,
@@ -240,7 +241,8 @@ async def _show_star_pricing(callback: CallbackQuery) -> None:
                 callback_data=f"admin:star_price:coins_{pack_id}",
             ),
         ])
-    for key in ("premium:month", "premium:year"):
+    for period in PURCHASABLE_PREMIUM_PERIODS:
+        key = f"premium:{period}"
         rows.append([InlineKeyboardButton(
             text=f"{STAR_PRICE_LABELS[key]} · {prices[key]:,} ⭐".replace(",", " "),
             callback_data=f"admin:star_price:{key.replace(':', '_')}",
@@ -842,8 +844,11 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         return
     if data.startswith("admin:star_price:"):
         product = data.removeprefix("admin:star_price:").replace("_", ":")
-        if product not in DEFAULT_STAR_PRICES:
-            await callback.answer("Неизвестный товар", show_alert=True)
+        if (
+            product not in DEFAULT_STAR_PRICES
+            or product == "premium:year"
+        ):
+            await callback.answer("Этот тариф больше недоступен", show_alert=True)
             return
         await state.set_data({"star_price_key": product})
         await state.set_state(AdminStarPricing.waiting_for_value)

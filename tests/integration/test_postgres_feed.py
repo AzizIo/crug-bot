@@ -134,8 +134,8 @@ async def test_fixed_price_feed_view_charges_once_and_records_unique_view(pg_db)
         first_charge = await charge_feed_view(session, viewer, circle_id)
         duplicate_charge = await charge_feed_view(session, viewer, circle_id)
         assert await _record_unique_view(session, viewer, circle)
-        assert first_charge == (1, 99)
-        assert duplicate_charge == (0, 99)
+        assert first_charge == (2, 98)
+        assert duplicate_charge == (0, 98)
 
     async with pg_db.sessions() as session:
         view = await session.scalar(
@@ -205,9 +205,9 @@ async def test_reciprocal_feed_views_lock_balances_without_deadlock(pg_db):
             ).all()
         )
 
-    assert {user.balance for user in users} == {99}
+    assert {user.balance for user in users} == {98}
     assert all(
-        sum(tx.amount for tx in transactions if tx.user_id == user_id) == -1
+        sum(tx.amount for tx in transactions if tx.user_id == user_id) == -2
         for user_id in (first_user_id, second_user_id)
     )
 
