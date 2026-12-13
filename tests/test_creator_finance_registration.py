@@ -175,7 +175,7 @@ def test_payout_cost_comparison_distinguishes_supplier_stars_from_ton_wallets():
 
     assert "Research snapshot: 13 December 2026" in comparison
     assert "Minimum bot/channel Stars withdrawal: **1,000 Stars**" in comparison
-    assert "configured minimum is **200 Stars**" in comparison
+    assert "minimum is **200 Stars**" in comparison
     assert "0.00039 TON" in comparison
     assert "0.001 USDt" in comparison
     assert "No adapter or wallet custody" in comparison
