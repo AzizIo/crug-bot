@@ -27,6 +27,7 @@ from app.services.economy import expire_due_coin_check_credits
 from app.services.reactivation import run_reactivation_scheduler
 from app.services.content_notifications import run_content_notification_scheduler
 from app.services.sponsor_notifications import run_sponsor_notification_scheduler
+from app.services.advertising_task_notifications import run_advertising_task_notification_scheduler
 
 
 def setup_routers():
@@ -86,6 +87,10 @@ async def main():
         run_sponsor_notification_scheduler(bot),
         name="krugio-sponsor-notifications",
     )
+    advertising_task_notification_task = asyncio.create_task(
+        run_advertising_task_notification_scheduler(bot),
+        name="krugio-advertising-task-notifications",
+    )
     creator_payout_task = asyncio.create_task(
         run_creator_stars_payout_scheduler(),
         name="krugio-creator-stars-payouts",
@@ -100,6 +105,7 @@ async def main():
         reactivation_task.cancel()
         content_notification_task.cancel()
         sponsor_notification_task.cancel()
+        advertising_task_notification_task.cancel()
         creator_payout_task.cancel()
         coin_expiration_task.cancel()
         try:
@@ -112,6 +118,10 @@ async def main():
             pass
         try:
             await sponsor_notification_task
+        except asyncio.CancelledError:
+            pass
+        try:
+            await advertising_task_notification_task
         except asyncio.CancelledError:
             pass
         try:
