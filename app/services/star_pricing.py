@@ -50,6 +50,10 @@ MAX_STAR_PRICE = 1_000_000
 MAX_COIN_PACK_AMOUNT = MAX_STAR_PRICE // 2
 CUSTOM_COINS_STARS_RATE = 2
 
+# Only these subscription terms may be purchased now. The legacy annual
+# price remains in DEFAULT_STAR_PRICES solely to validate already-issued invoices.
+PURCHASABLE_PREMIUM_PERIODS = ("month",)
+
 
 def coin_pack_amount_from_token(pack_token: str) -> int | None:
     """Resolve the coin amount from a payment payload product token."""
@@ -88,7 +92,7 @@ async def set_star_price(
     value: int,
     admin_telegram_id: int,
 ) -> None:
-    if setting_key not in DEFAULT_STAR_PRICES:
+    if setting_key not in DEFAULT_STAR_PRICES or setting_key == "premium:year":
         raise ValueError("Неизвестный товар")
     if (
         not isinstance(value, int)
