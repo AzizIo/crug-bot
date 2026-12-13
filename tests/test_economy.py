@@ -206,9 +206,9 @@ async def test_expired_premium_is_charged_for_feed_views():
 
     result = await charge_feed_view(session, user, 42)
 
-    assert result == (1, 6)
+    assert result == (2, 5)
     assert user.is_premium is False
-    assert [item.amount for item in session.items if isinstance(item, Transaction)] == [-1]
+    assert [item.amount for item in session.items if isinstance(item, Transaction)] == [-2]
 
 
 @pytest.mark.asyncio
@@ -221,18 +221,18 @@ async def test_feed_view_charge_is_idempotent_across_feed_sessions(monkeypatch):
     duplicate = await charge_feed_view(session, user, 42)
     next_session = await charge_feed_view(session, user, 42)
 
-    assert first == (1, 9)
-    assert duplicate == (0, 9)
-    assert next_session == (0, 9)
+    assert first == (2, 8)
+    assert duplicate == (0, 8)
+    assert next_session == (0, 8)
     charges = [item for item in session.items if isinstance(item, Transaction)]
-    assert [item.amount for item in charges] == [-1]
+    assert [item.amount for item in charges] == [-2]
 
 
 def test_feed_view_cost_is_fixed_and_ignores_legacy_configuration(monkeypatch):
     monkeypatch.setenv("FEED_VIEW_COST_CC", "0")
-    assert configured_feed_view_cost() == 1
+    assert configured_feed_view_cost() == 2
     monkeypatch.setenv("FEED_VIEW_COST_CC", "250")
-    assert configured_feed_view_cost() == 1
+    assert configured_feed_view_cost() == 2
 
 
 @pytest.mark.asyncio
