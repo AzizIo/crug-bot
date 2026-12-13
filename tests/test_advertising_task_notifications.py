@@ -88,7 +88,7 @@ async def test_send_one_sends_task_notification_and_finishes_delivery(monkeypatc
     assert delivered is True
     bot.send_message.assert_awaited_once()
     args = bot.send_message.await_args.kwargs
-    assert args["chat_id"] if "chat_id" in args else bot.send_message.await_args.args[0] == 111
+    assert bot.send_message.await_args.args[0] == 111
     assert "Подпишись и получи награду!" in bot.send_message.await_args.args[1]
     buttons = [
         button
