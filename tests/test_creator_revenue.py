@@ -466,3 +466,42 @@ async def test_creator_withdrawal_keyset_paginates_past_more_than_five_thousand_
     assert sum(item.amount_milli_stars for item in items) == 250_000
     assert all(entry.reserved_stars_milli == 10 for entry in small_entries)
     assert latest_entry.reserved_stars_milli == 199_990
+
+
+@pytest.mark.asyncio
+async def test_creator_stars_balance_uses_one_bounded_sql_aggregate_query():
+    from sqlalchemy.dialects import postgresql
+
+    from app.services.creator_revenue import get_creator_stars_balance
+
+    now = datetime.now(timezone.utc)
+
+    class AggregateResult:
+        def one(self):
+            return (12_000, 3_000, 4_000, 5_000)
+
+    class AggregateSession:
+        def __init__(self):
+            self.statements = []
+
+        async def execute(self, statement):
+            self.statements.append(statement)
+            return AggregateResult()
+
+    session = AggregateSession()
+    balance = await get_creator_stars_balance(session, 42, now=now)
+
+    assert balance.available_milli_stars == 12_000
+    assert balance.pending_milli_stars == 3_000
+    assert balance.reserved_milli_stars == 4_000
+    assert balance.settled_milli_stars == 5_000
+    assert len(session.statements) == 1
+
+    statement = session.statements[0]
+    sql = str(statement.compile(dialect=postgresql.dialect())).lower()
+    assert sql.count("sum(") >= 4
+    assert "case when" in sql
+    assert "creator_earning_entries.share_stars_milli" in sql
+    assert "creator_earning_entries.reserved_stars_milli" in sql
+    assert "creator_earning_entries.settled_stars_milli" in sql
+    assert statement.get_execution_options().get("autoflush") is False
