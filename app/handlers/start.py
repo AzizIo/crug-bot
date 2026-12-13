@@ -1,4 +1,6 @@
 import logging
+import os
+from html import escape
 from urllib.parse import quote
 
 from aiogram import Bot, F, Router, types
@@ -21,6 +23,7 @@ from app.services.sponsors import (
     sponsor_keyboard,
 )
 from app.utils.ui import LOGO, NAME, main_menu
+from app.utils.telegram_ids import parse_telegram_id_list
 
 router = Router(name="start")
 logger = logging.getLogger(__name__)
@@ -137,6 +140,36 @@ async def _referral_content(bot: Bot, telegram_id: int) -> tuple[str, types.Inli
     )
 
 
+async def _notify_admins_new_user(bot: Bot, telegram_user) -> None:
+    """Notify configured admins once, only after a new user is committed."""
+    admin_ids = parse_telegram_id_list(os.getenv("ADMIN_IDS", ""))
+    if not admin_ids:
+        return
+
+    display_name = escape((telegram_user.full_name or "").strip() or "Не указано")
+    username = (
+        f"@{escape(telegram_user.username)}"
+        if telegram_user.username
+        else "не указан"
+    )
+    notification = (
+        "🆕 <b>Новый пользователь запустил KRUGIO</b>\n\n"
+        f"👤 Имя: <a href=\"tg://user?id={telegram_user.id}\">{display_name}</a>\n"
+        f"🔗 Username: <b>{username}</b>\n"
+        f"🆔 Telegram ID: <code>{telegram_user.id}</code>"
+    )
+    for admin_id in sorted(admin_ids):
+        try:
+            await bot.send_message(admin_id, notification, parse_mode="HTML")
+        except TelegramAPIError:
+            logger.warning(
+                "Could not notify admin %s about new Telegram user %s",
+                admin_id,
+                telegram_user.id,
+                exc_info=True,
+            )
+
+
 @router.message(CommandStart())
 async def cmd_start(message: types.Message, state: FSMContext):
     await _clear_feed(message, state)
@@ -148,17 +181,22 @@ async def cmd_start(message: types.Message, state: FSMContext):
         await state.update_data(pending_coin_check=coin_check_code)
 
     async with AsyncSessionLocal() as session:
-        existing_user = await session.scalar(
-            select(User).where(User.telegram_id == message.from_user.id)
+        user, is_new_user = await get_or_create_user(
+            session,
+            message.from_user,
+            referrer_id,
+            return_created=True,
         )
-        user = await get_or_create_user(session, message.from_user, referrer_id)
         inviter_telegram_id = None
-        if not existing_user and user.referrer_id:
+        if is_new_user and user.referrer_id:
             inviter_telegram_id = await session.scalar(
                 select(User.telegram_id).where(User.id == user.referrer_id)
             )
         premium_active = premium_is_active(user)
         await session.commit()
+
+    if is_new_user:
+        await _notify_admins_new_user(message.bot, message.from_user)
 
     if inviter_telegram_id:
         friend_bonus = configured_reward("START_BONUS_CC", 3) + configured_reward(

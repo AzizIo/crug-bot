@@ -33,6 +33,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.db import AsyncSessionLocal
 from app.handlers.admin_preview import (
+    _send_video_preview,
     handle_preview_callback,
     router as admin_preview_router,
 )
@@ -41,6 +42,7 @@ from app.handlers.states import (
     AdminAdvertisingTask,
     AdminBulkAddCircles,
     AdminCircleAuthor,
+    AdminCircleSearch,
     AdminCampaign,
     AdminSponsor,
     AdminStarPricing,
@@ -217,6 +219,7 @@ def _admin_group_keyboard(group: str) -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="➕ Доверенный импорт кружков", callback_data="admin:add_circles")],
             [InlineKeyboardButton(text="🗑 Удалить кружки", callback_data="admin:delete_circles", style=ButtonStyle.DANGER)],
             [InlineKeyboardButton(text="📂 Управление категориями", callback_data="admin:categories")],
+            [InlineKeyboardButton(text="🔎 Найти кружок по ID", callback_data="admin:circle_search")],
         ],
     }
     rows = [list(row) for row in groups.get(group, [])]
@@ -795,6 +798,7 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         await handle_preview_callback(callback, state)
         return
     if data.startswith("admin:group:"):
+        await state.clear()
         group = data.rsplit(":", 1)[-1]
         if group not in {"moderation", "users", "growth", "content"}:
             await callback.answer("Неизвестный раздел", show_alert=True)
@@ -820,6 +824,22 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         async with AsyncSessionLocal() as session:
             text = await _admin_dashboard_text(session)
         await callback.message.edit_text(text, reply_markup=_admin_keyboard())
+        await callback.answer()
+        return
+    if data == "admin:circle_search":
+        await state.set_data({})
+        await state.set_state(AdminCircleSearch.waiting_for_id)
+        await callback.message.edit_text(
+            "<b>🔎 Поиск кружка по номеру</b>\n\n"
+            "Отправьте ID кружка. Например: <code>123</code> или <code>#123</code>.\n"
+            "Бот пришлёт найденный кружок. Для отмены отправьте /cancel.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(
+                    text="↩️ Назад к контенту",
+                    callback_data="admin:group:content",
+                )],
+            ]),
+        )
         await callback.answer()
         return
     if data == "admin:star_pricing":
@@ -1828,6 +1848,67 @@ async def _cancel_admin_flow_if_requested(message: Message, state: FSMContext) -
     else:
         await message.answer("Операция отменена.", reply_markup=_admin_keyboard())
     return True
+
+
+def _parse_admin_circle_id(value: str) -> int | None:
+    raw = (value or "").strip()
+    if raw.startswith("#"):
+        raw = raw[1:]
+    return _parse_admin_callback_int(raw)
+
+
+def _admin_circle_search_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text="↩️ К контенту",
+            callback_data="admin:group:content",
+        )],
+    ])
+
+
+@router.message(AdminCircleSearch.waiting_for_id, F.text)
+async def receive_admin_circle_search(message: Message, state: FSMContext) -> None:
+    if not await _ensure_admin_message(message, state):
+        return
+    if await _cancel_admin_flow_if_requested(message, state):
+        return
+
+    circle_id = _parse_admin_circle_id(message.text or "")
+    if circle_id is None:
+        await message.answer(
+            "Введите корректный номер кружка, например <code>123</code> или <code>#123</code>.",
+            reply_markup=_admin_circle_search_keyboard(),
+        )
+        return
+
+    async with AsyncSessionLocal() as session:
+        circle = await session.scalar(
+            select(VideoCircle).where(VideoCircle.id == circle_id)
+        )
+        if circle is not None:
+            circle_id = circle.id
+            status = circle.status
+            file_id = circle.file_id
+
+    await state.clear()
+    if circle is None:
+        await message.answer(
+            f"Кружок #{circle_id} не найден.",
+            reply_markup=_admin_circle_search_keyboard(),
+        )
+        return
+
+    _, error = await _send_video_preview(message.bot, message.chat.id, file_id)
+    if error:
+        await message.answer(
+            f"Кружок #{circle_id} найден, но Telegram не смог отправить видео: {escape(error)}",
+            reply_markup=_admin_circle_search_keyboard(),
+        )
+        return
+    await message.answer(
+        f"✅ Найден кружок <b>#{circle_id}</b> · Статус: <b>{escape(status)}</b>.",
+        reply_markup=_admin_circle_search_keyboard(),
+    )
 
 
 @router.message(AdminUserSearch.waiting_for_query, F.text)
