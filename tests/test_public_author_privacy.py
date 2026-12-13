@@ -43,7 +43,7 @@ def test_creator_onboarding_explains_approval_bonus_and_paid_revenue_share():
     assert "40%" in CREATOR_INTRO_TEXT
     assert "бонусные и промо-cc не учитываются" in CREATOR_INTRO_TEXT.lower()
     assert "40% по умолчанию" in LEGACY_CREATOR_PAYOUT_COPY
-    assert "бонусные и промо-CC не создают выводимый доход" in LEGACY_CREATOR_PAYOUT_COPY
+    assert "бонусные и промо-cc не создают выводимый доход" in LEGACY_CREATOR_PAYOUT_COPY.lower()
     assert "Старый баланс VC сохраняется отдельно." in LEGACY_CREATOR_PAYOUT_COPY
 
 
