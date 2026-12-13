@@ -33,6 +33,10 @@ from .profile_support import (
     AdvertisingTask,
     AdvertisingTaskCompletion,
 )
+from .advertising_task_notification import (
+    AdvertisingTaskNotificationCampaign,
+    AdvertisingTaskNotificationDelivery,
+)
 from .promotion import FirstPurchaseCampaign, FirstPurchaseBonusGrant
 from .platform_setting import PlatformSetting
 from .platform_text_setting import PlatformTextSetting
@@ -52,7 +56,7 @@ from .content_engagement import (
 
 __all__ = [
     "Base", "User", "VideoCircle", "Transaction", "PremiumSubscription",
-    "Complaint", "Rating", "ViewRecord", "Payment", "SponsorChannel", "SponsorNotificationCampaign", "SponsorNotificationDelivery", "SponsorSubscriptionReward",
+    "Complaint", "Rating", "ViewRecord", "Payment", "SponsorChannel", "SponsorNotificationCampaign", "SponsorNotificationDelivery", "SponsorSubscriptionReward", "AdvertisingTaskNotificationCampaign", "AdvertisingTaskNotificationDelivery",
     "VideoCirclePurchase", "AdminActionLog", "AdminCircleAuthorPurchase", "CreatorProfile",
     "CreatorCollectionPurchase", "CreatorCollectionPurchaseItem", "CreatorContactPurchase",
     "ContentCategory", "AuthorBundle", "AuthorBundleItem", "AuthorBundlePurchase",
