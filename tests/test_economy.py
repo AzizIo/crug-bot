@@ -25,6 +25,7 @@ from app.services.economy import (
     premium_is_active,
     purchase_videocircle,
     refund_payment,
+    validate_currency_pack_refund,
 )
 
 
@@ -130,6 +131,12 @@ class FakeSession:
                     return False
             elif condition.operator is operators.le:
                 if actual > value:
+                    return False
+            elif condition.operator is operators.in_op:
+                if actual not in value:
+                    return False
+            elif condition.operator is operators.not_in_op:
+                if actual in value:
                     return False
             elif actual != value:
                 return False
@@ -698,3 +705,70 @@ async def test_bonus_only_cc_spend_does_not_consume_paid_lot_or_create_paid_spen
     assert lot.remaining_cc == 70
     assert lot.remaining_stars_milli == 140_000
     assert not [item for item in session.items if isinstance(item, PaidCoinSpend)]
+
+
+@pytest.mark.parametrize("refund_status", ["refund_pending", "refund_confirmed"])
+@pytest.mark.asyncio
+async def test_pending_stars_coin_refund_freezes_new_cc_debits(refund_status):
+    user = User(id=1, telegram_id=1, balance=100)
+    payment = Payment(
+        id=11,
+        user_id=user.id,
+        telegram_charge_id="pending-refund-charge",
+        stars=50,
+        kind="currency_pack",
+        payload="coins:starter",
+        status=refund_status,
+        refunded_at=None,
+    )
+    session = FakeSession(user, payment)
+
+    with pytest.raises(ValueError, match="возврат Stars ожидает сверки"):
+        await change_balance(
+            session,
+            user,
+            -1,
+            "feed_view",
+            "Просмотр кружка #1",
+        )
+
+    assert user.balance == 100
+    assert not any(
+        isinstance(item, Transaction) and item.amount == -1
+        for item in session.items
+    )
+
+
+@pytest.mark.asyncio
+async def test_spent_coin_pack_is_rejected_by_refund_preflight_before_provider_call():
+    user = User(id=1, telegram_id=1, balance=499)
+    payment = Payment(
+        id=77,
+        user_id=user.id,
+        telegram_charge_id="partially-spent-charge",
+        stars=100,
+        kind="currency_pack",
+        payload="coins:custom:500",
+        status="completed",
+        refunded_at=None,
+    )
+    lot = PaidCoinLot(
+        id=91,
+        user_id=user.id,
+        payment_id=payment.id,
+        total_cc=500,
+        remaining_cc=499,
+        total_stars_milli=100_000,
+        remaining_stars_milli=99_800,
+    )
+    session = FakeSession(user, payment, lot)
+
+    with pytest.raises(ValueError, match="частично потрачен"):
+        await validate_currency_pack_refund(session, user, payment)
+
+    assert user.balance == 499
+    assert lot.remaining_cc == 499
+    assert not any(
+        isinstance(item, Transaction)
+        for item in session.items
+    )
