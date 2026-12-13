@@ -70,7 +70,11 @@ from app.services.economy import (
     refund_payment,
 )
 from app.services.users import get_or_create_user
-from app.services.content_notifications import register_published_circle
+from app.services.content_notifications import (
+    CAMPAIGN_THRESHOLDS,
+    finalize_published_circle_batch,
+    register_published_circle,
+)
 from app.services.sponsors import invalidate_sponsor_cache
 from app.services.advertising_task_notifications import queue_advertising_task_notification
 from app.services.admin_author import (
@@ -105,6 +109,36 @@ NEW_CIRCLES_BROADCAST_TEXT = (
     "Загляни в ленту, смотри свежие публикации и оценивай кружки. "
     "Новые видео уже ждут тебя 👀"
 )
+
+
+async def _finalize_admin_circle_import() -> tuple[int | None, int]:
+    async with AsyncSessionLocal() as session:
+        campaign_id, circle_count = await finalize_published_circle_batch(
+            session,
+            source="admin_import",
+        )
+        await session.commit()
+        return campaign_id, circle_count
+
+
+def _admin_circle_import_completion_text(
+    campaign_id: int | None,
+    circle_count: int,
+) -> str:
+    if campaign_id is not None:
+        return (
+            "✅ Загрузка завершена.\n\n"
+            f"📢 Подготовлена <b>одна рассылка</b> на пачку из {circle_count} кружков.\n"
+            "Каждый пользователь получит только <b>1 бесплатный просмотр</b>."
+        )
+    if circle_count:
+        remaining = max(0, CAMPAIGN_THRESHOLDS["admin_import"] - circle_count)
+        return (
+            "✅ Загрузка завершена.\n\n"
+            f"В очереди накоплено: <b>{circle_count}</b> кружков.\n"
+            f"Для одной рассылки нужно ещё <b>{remaining}</b>."
+        )
+    return "✅ Загрузка завершена. Новых кружков для рассылки пока нет."
 
 
 MAX_ADMIN_CALLBACK_INTEGER = 2_147_483_647
@@ -966,9 +1000,10 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         await _show_sponsor_remove_confirmation(callback, data.rsplit(":", 1)[1])
         return
     if data == "admin:bulk_done":
+        campaign_id, circle_count = await _finalize_admin_circle_import()
         await state.clear()
         await callback.message.edit_text(
-            "Загрузка кружков завершена.",
+            _admin_circle_import_completion_text(campaign_id, circle_count),
             reply_markup=_admin_keyboard(),
         )
         await callback.answer()
