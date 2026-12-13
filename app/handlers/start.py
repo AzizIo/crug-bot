@@ -603,7 +603,7 @@ async def list_ad_tasks(callback: types.CallbackQuery):
         )])
         rows.append([types.InlineKeyboardButton(
             text=f"✅ Проверить · {task.title[:40]}",
-            callback_data=f"ads:check:{task.code}",
+            callback_data=f"ads:checkid:{task.id}",
         )])
     rows.extend([
         [types.InlineKeyboardButton(text="🚫 Отключить задания", callback_data="ads:disable")],
@@ -627,12 +627,39 @@ async def list_ad_tasks(callback: types.CallbackQuery):
 @router.callback_query(F.data.startswith("ads:check:"))
 async def check_ad_task(callback: types.CallbackQuery):
     code = callback.data.rsplit(":", 1)[1]
+    await _check_ad_task(callback, code=code)
+
+
+@router.callback_query(F.data.startswith("ads:checkid:"))
+async def check_ad_task_by_id(callback: types.CallbackQuery):
+    raw_id = callback.data.rsplit(":", 1)[1]
+    if not raw_id.isascii() or not raw_id.isdecimal():
+        await callback.answer("Некорректное задание", show_alert=True)
+        return
+    task_id = int(raw_id)
+    if not 0 < task_id <= 2_147_483_647:
+        await callback.answer("Некорректное задание", show_alert=True)
+        return
+    await _check_ad_task(callback, task_id=task_id)
+
+
+async def _check_ad_task(
+    callback: types.CallbackQuery,
+    *,
+    code: str | None = None,
+    task_id: int | None = None,
+) -> None:
+    task_filter = (
+        AdvertisingTask.id == task_id
+        if task_id is not None
+        else AdvertisingTask.code == code
+    )
     async with AsyncSessionLocal() as session:
         from app.models.user import User
 
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         task = await session.scalar(select(AdvertisingTask).where(
-            AdvertisingTask.code == code,
+            task_filter,
             AdvertisingTask.is_active.is_(True),
         ))
         if not user:
@@ -645,6 +672,7 @@ async def check_ad_task(callback: types.CallbackQuery):
             await callback.answer("Задание недоступно для проверки", show_alert=True)
             return
         channel_id = task.channel_id
+        task_code = task.code
 
     try:
         member = await callback.bot.get_chat_member(
@@ -677,7 +705,7 @@ async def check_ad_task(callback: types.CallbackQuery):
             task, created = await complete_advertising_task(
                 session,
                 user,
-                code,
+                task_code,
                 membership_verified=True,
             )
             await session.commit()
