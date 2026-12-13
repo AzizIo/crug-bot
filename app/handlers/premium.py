@@ -602,10 +602,6 @@ async def refund_telegram_payment(bot, session, user: User, charge_id: str) -> b
     user = next((item for item in locked_users if item.id == user.id), None)
     if user is None:
         raise ValueError("Пользователь не найден")
-    locked_users = await lock_user_balances(session, (user.id,))
-    user = next((item for item in locked_users if item.id == user.id), None)
-    if user is None:
-        raise ValueError("Пользователь не найден")
     payment = await session.scalar(
         select(Payment)
         .where(Payment.telegram_charge_id == charge_id)
@@ -642,6 +638,11 @@ async def refund_telegram_payment(bot, session, user: User, charge_id: str) -> b
         telegram_payment_charge_id=charge_id,
     )
 
+    # Reacquire locks in the same user -> payment order after the network call.
+    locked_users = await lock_user_balances(session, (user.id,))
+    user = next((item for item in locked_users if item.id == user.id), None)
+    if user is None:
+        raise ValueError("Пользователь не найден")
     payment = await session.scalar(
         select(Payment)
         .where(Payment.telegram_charge_id == charge_id)
