@@ -26,7 +26,17 @@ async def get_or_create_user(
     session: AsyncSession,
     telegram_user: TelegramUser,
     referrer_id: int | None = None,
-) -> User:
+    *,
+    return_created: bool = False,
+) -> User | tuple[User, bool]:
+    """Get/create a user and optionally report whether this call won registration.
+
+    The created flag is false for existing users and for concurrent /start calls
+    that lose the unique telegram_id race.
+    """
+    def result(user: User, created: bool) -> User | tuple[User, bool]:
+        return (user, created) if return_created else user
+
     user = await session.scalar(select(User).where(User.telegram_id == telegram_user.id))
     if user:
         changed = False
@@ -47,7 +57,7 @@ async def get_or_create_user(
             changed = True
         if changed:
             await session.flush()
-        return user
+        return result(user, False)
 
     referrer = None
     if referrer_id and referrer_id != telegram_user.id:
@@ -83,7 +93,7 @@ async def get_or_create_user(
             await session.flush()
         # The competing request already owns welcome/referral bonuses.
         # Never grant them a second time from this losing registration path.
-        return existing
+        return result(existing, False)
 
     from app.services.economy import change_balance
 
@@ -108,7 +118,7 @@ async def get_or_create_user(
                 "Бонус за регистрацию по приглашению",
                 idempotency_key=f"referral-welcome:{user.id}",
             )
-    return user
+    return result(user, True)
 
 
 async def reward_referrer_for_first_publication(
