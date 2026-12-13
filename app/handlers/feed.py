@@ -3,6 +3,7 @@ import os
 from html import escape
 import random
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 from aiogram import F, Router, types
 from aiogram.enums import ButtonStyle
@@ -881,21 +882,40 @@ async def _send_circle_card(
     charge_label: str = "🪙 Просмотр",
     charge_note: str | None = None,
 ) -> None:
-    video_note = await message.answer_video_note(
-        video_note=circle.file_id,
-        protect_content=True,
-        reply_markup=feed_keyboard(
+    try:
+        video_note = await message.answer_video_note(
+            video_note=circle.file_id,
+            protect_content=True,
+            reply_markup=feed_keyboard(
+                circle.id,
+                index,
+                mode,
+                likes=circle.likes,
+                dislikes=circle.dislikes,
+                rating=rating,
+                author_id=author_id,
+                contact_author_id=contact_author_id,
+                admin_author_contact=admin_author_contact,
+            ),
+        )
+    except TelegramAPIError:
+        # The debit and unique-view record are already committed. Keep that
+        # access and offer a retry button instead of charging the viewer again.
+        logger.exception(
+            "Could not deliver feed circle after access was recorded circle=%s",
             circle.id,
-            index,
-            mode,
-            likes=circle.likes,
-            dislikes=circle.dislikes,
-            rating=rating,
-            author_id=author_id,
-            contact_author_id=contact_author_id,
-            admin_author_contact=admin_author_contact,
-        ),
-    )
+        )
+        await _send_feed_preview(
+            message,
+            circle,
+            index=index,
+            mode=mode,
+            state=state,
+            has_access=True,
+            balance=balance_after if balance_after is not None else 0,
+            charge_note="Доступ уже сохранён. Повторное открытие не спишет CC.",
+        )
+        return
     details_message_id = None
     if balance_after is not None:
         amount_text = f"−{format_number(charge_amount)} CC" if charge_amount else "без списания CC"
@@ -1101,6 +1121,12 @@ async def open_free_view_grant(callback: types.CallbackQuery, state: FSMContext)
         )
         circle_id = circle.id
         circle_file_id = circle.file_id
+        circle_preview = SimpleNamespace(
+            id=circle.id,
+            title=circle.title,
+            description=circle.description,
+            category_id=circle.category_id,
+        )
         markup = feed_keyboard(
             circle_id,
             0,
@@ -1129,9 +1155,38 @@ async def open_free_view_grant(callback: types.CallbackQuery, state: FSMContext)
             grant_id,
             circle_id,
         )
+        # The free grant and unique view are already committed. The retry
+        # preview reuses that access and never calls the paid charging path.
+        try:
+            await _send_feed_preview(
+                callback.message,
+                circle_preview,
+                index=0,
+                mode="new",
+                state=state,
+                has_access=True,
+                balance=balance_after,
+                charge_note="Бесплатный доступ уже закреплён. Повторное открытие не спишет CC.",
+            )
+            await state.update_data(
+                feed_sequence=[circle_id],
+                feed_cursor=0,
+                feed_index=0,
+                feed_mode="new",
+            )
+        except TelegramAPIError:
+            logger.exception(
+                "Could not send retry preview for redeemed free view grant=%s circle=%s",
+                grant_id,
+                circle_id,
+            )
+            await callback.answer(
+                "Бесплатный доступ закреплён, но Telegram пока не доставляет сообщения. Повторите позже.",
+                show_alert=True,
+            )
+            return
         await callback.answer(
-            "Бесплатный просмотр зарезервирован, но Telegram не смог доставить кружок. Обратитесь в поддержку.",
-            show_alert=True,
+            "Видео не доставлено. Откройте кружок с экрана повтора — бесплатно."
         )
         return
 
