@@ -957,3 +957,122 @@ async def test_new_circles_test_broadcast_opens_preview_for_all_users(monkeypatc
     assert state.data["button_callback"] == "feed:new"
     preview.assert_awaited_once_with(callback.message, state)
     callback.answer.assert_awaited_once_with()
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("123", 123),
+        (" 123 ", 123),
+        ("#123", 123),
+        ("# 123", None),
+        ("0", None),
+        ("-1", None),
+        ("1.5", None),
+        ("abc", None),
+        ("2147483648", None),
+        ("9" * 20, None),
+    ],
+)
+def test_parse_admin_circle_id(value, expected):
+    assert admin._parse_admin_circle_id(value) == expected
+
+
+def test_admin_content_menu_includes_circle_id_search():
+    callbacks = [
+        button.callback_data
+        for row in admin._admin_group_keyboard("content").inline_keyboard
+        for button in row
+    ]
+    assert "admin:circle_search" in callbacks
+
+
+@pytest.mark.asyncio
+async def test_admin_circle_search_sends_video_note_for_matching_id(monkeypatch):
+    circle = SimpleNamespace(
+        id=123,
+        file_id="stored-video-note-file-id",
+        status="approved",
+    )
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return circle
+
+    bot = SimpleNamespace()
+    message = SimpleNamespace(
+        from_user=SimpleNamespace(id=42),
+        text="#123",
+        chat=SimpleNamespace(id=42),
+        bot=bot,
+        answer=AsyncMock(),
+    )
+    state = FakeState({})
+    preview = AsyncMock(return_value=(SimpleNamespace(message_id=55), None))
+    monkeypatch.setattr(admin, "AsyncSessionLocal", Session)
+    monkeypatch.setattr(admin, "_send_video_preview", preview)
+    monkeypatch.setenv("ADMIN_IDS", "42")
+
+    await admin.receive_admin_circle_search(message, state)
+
+    preview.assert_awaited_once_with(bot, 42, "stored-video-note-file-id")
+    assert any("Найден кружок" in call.args[0] for call in message.answer.await_args_list)
+    assert any("#123" in call.args[0] and "approved" in call.args[0] for call in message.answer.await_args_list)
+    assert state.data == {}
+
+
+@pytest.mark.asyncio
+async def test_admin_circle_search_reports_missing_circle(monkeypatch):
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return None
+
+    message = SimpleNamespace(
+        from_user=SimpleNamespace(id=42),
+        text="9876",
+        chat=SimpleNamespace(id=42),
+        bot=SimpleNamespace(),
+        answer=AsyncMock(),
+    )
+    state = FakeState({})
+    preview = AsyncMock()
+    monkeypatch.setattr(admin, "AsyncSessionLocal", Session)
+    monkeypatch.setattr(admin, "_send_video_preview", preview)
+    monkeypatch.setenv("ADMIN_IDS", "42")
+
+    await admin.receive_admin_circle_search(message, state)
+
+    message.answer.assert_awaited_once()
+    assert "Кружок #9876 не найден" in message.answer.await_args.args[0]
+    preview.assert_not_awaited()
+    assert state.data == {}
+
+
+@pytest.mark.asyncio
+async def test_admin_circle_search_rejects_non_admin(monkeypatch):
+    message = SimpleNamespace(
+        from_user=SimpleNamespace(id=99),
+        text="123",
+        chat=SimpleNamespace(id=99),
+        bot=SimpleNamespace(),
+        answer=AsyncMock(),
+    )
+    state = FakeState({})
+    monkeypatch.setenv("ADMIN_IDS", "42")
+
+    await admin.receive_admin_circle_search(message, state)
+
+    message.answer.assert_awaited_once_with("⛔ Доступ запрещён.")
+    assert state.data == {}
