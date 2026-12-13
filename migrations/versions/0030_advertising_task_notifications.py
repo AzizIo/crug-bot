@@ -1,13 +1,13 @@
 """Queue one-time broadcasts for newly created advertising tasks.
 
-Revision ID: 0030_advertising_task_notifications
+Revision ID: 0030_ad_task_notify
 Revises: 0029_sponsor_rewards
 """
 from alembic import op
 import sqlalchemy as sa
 
 
-revision = "0030_advertising_task_notifications"
+revision = "0030_ad_task_notify"
 down_revision = "0029_sponsor_rewards"
 branch_labels = None
 depends_on = None
