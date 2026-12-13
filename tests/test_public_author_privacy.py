@@ -37,12 +37,14 @@ async def test_own_profile_explains_paid_40_percent_creator_share(monkeypatch):
 
 
 def test_creator_onboarding_explains_approval_bonus_and_paid_revenue_share():
-    from app.handlers.profiles import CREATOR_INTRO_TEXT
+    from app.handlers.profiles import CREATOR_INTRO_TEXT, LEGACY_CREATOR_PAYOUT_COPY
 
     assert "разовый бонус 6 cc" in CREATOR_INTRO_TEXT.lower()
-    assert "40% по умолчанию" in CREATOR_INTRO_TEXT.lower()
-    assert "бонусные и промо-cc не создают выводимый доход" in CREATOR_INTRO_TEXT.lower()
-    assert "старый баланс vc сохраняется отдельно" in CREATOR_INTRO_TEXT.lower()
+    assert "40%" in CREATOR_INTRO_TEXT
+    assert "бонусные и промо-cc не учитываются" in CREATOR_INTRO_TEXT.lower()
+    assert "40% по умолчанию" in LEGACY_CREATOR_PAYOUT_COPY
+    assert "бонусные и промо-CC не создают выводимый доход" in LEGACY_CREATOR_PAYOUT_COPY
+    assert "Старый баланс VC сохраняется отдельно." in LEGACY_CREATOR_PAYOUT_COPY
 
 
 def test_old_withdrawable_balance_does_not_expose_a_payout_button():
