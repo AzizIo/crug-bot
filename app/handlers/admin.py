@@ -798,6 +798,7 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         await handle_preview_callback(callback, state)
         return
     if data.startswith("admin:group:"):
+        await state.clear()
         group = data.rsplit(":", 1)[-1]
         if group not in {"moderation", "users", "growth", "content"}:
             await callback.answer("Неизвестный раздел", show_alert=True)
