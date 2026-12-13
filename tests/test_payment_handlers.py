@@ -428,3 +428,56 @@ async def test_successful_legacy_invoice_uses_original_fixed_price(monkeypatch):
         100,
         expected_stars=100,
     )
+
+
+@pytest.mark.asyncio
+async def test_partially_spent_coin_pack_is_rejected_before_telegram_refund(monkeypatch):
+    user = User(id=1, telegram_id=123, balance=499)
+    payment = SimpleNamespace(
+        id=77,
+        user_id=user.id,
+        telegram_charge_id="partially-spent-charge",
+        stars=100,
+        kind="currency_pack",
+        payload="coins:custom:500",
+        status="completed",
+        refunded_at=None,
+    )
+
+    class Session:
+        def __init__(self):
+            self.scalar_calls = 0
+            self.commits = 0
+
+        async def scalar(self, _statement):
+            self.scalar_calls += 1
+            return payment
+
+        async def commit(self):
+            self.commits += 1
+
+    session = Session()
+    locks = AsyncMock(return_value=[user])
+    preflight = AsyncMock(
+        side_effect=ValueError(
+            "Пакет уже частично потрачен. Автоматический возврат остановлен "
+            "для ручной финансовой сверки."
+        )
+    )
+    monkeypatch.setattr(premium, "lock_user_balances", locks)
+    monkeypatch.setattr(premium, "validate_currency_pack_refund", preflight)
+    bot = SimpleNamespace(refund_star_payment=AsyncMock())
+
+    with pytest.raises(ValueError, match="частично потрачен"):
+        await premium.refund_telegram_payment(
+            bot,
+            session,
+            user,
+            payment.telegram_charge_id,
+        )
+
+    locks.assert_awaited_once_with(session, (user.id,))
+    preflight.assert_awaited_once_with(session, user, payment)
+    bot.refund_star_payment.assert_not_awaited()
+    assert session.commits == 0
+    assert payment.status == "completed"
