@@ -19,6 +19,7 @@ from app.services.content_notifications import (
     CAMPAIGN_THRESHOLDS,
     new_content_notification_keyboard,
     new_content_notification_text,
+    finalize_published_circle_batch,
     register_published_circle,
 )
 
@@ -60,7 +61,7 @@ class CampaignSession:
 
 @pytest.mark.parametrize(
     ("source", "expected"),
-    [("community", 10), ("admin_import", 20)],
+    [("community", 10), ("admin_import", 10)],
 )
 def test_new_content_campaign_thresholds(source, expected):
     assert CAMPAIGN_THRESHOLDS[source] == expected
@@ -127,17 +128,39 @@ async def test_ten_publications_create_exactly_one_idempotent_campaign():
 
 
 @pytest.mark.asyncio
-async def test_admin_import_campaign_uses_twenty_circle_threshold():
+async def test_admin_import_waits_for_bulk_upload_completion():
     counter = SimpleNamespace(source="admin_import", pending_count=0)
-    pending = [SimpleNamespace(id=index, campaign_id=None) for index in range(1, 20)]
-    session = CampaignSession(
-        scalar_values=[counter, None, 200, 0],
-        pending_events=pending,
-    )
+    session = CampaignSession(scalar_values=[counter, None, 100])
 
     campaign_id = await register_published_circle(
         session,
         20,
+        source="admin_import",
+    )
+
+    assert campaign_id is None
+    assert counter.pending_count == 100
+    assert len(session.added) == 1
+    assert not any(
+        isinstance(item, ContentNotificationCampaign)
+        for item in session.added
+    )
+
+
+@pytest.mark.asyncio
+async def test_admin_import_finalizes_all_one_hundred_circles_as_one_campaign():
+    counter = SimpleNamespace(source="admin_import", pending_count=100)
+    pending = [
+        SimpleNamespace(id=index, campaign_id=None)
+        for index in range(1, 101)
+    ]
+    session = CampaignSession(
+        scalar_values=[counter, 200],
+        pending_events=pending,
+    )
+
+    campaign_id, circle_count = await finalize_published_circle_batch(
+        session,
         source="admin_import",
     )
 
@@ -146,9 +169,36 @@ async def test_admin_import_campaign_uses_twenty_circle_threshold():
         if isinstance(item, ContentNotificationCampaign)
     )
     assert campaign_id == 901
-    assert campaign.circle_count == 20
+    assert circle_count == 100
+    assert campaign.circle_count == 100
     assert campaign.source == "admin_import"
-    assert campaign.idempotency_key == "admin_import:1:900"
+    assert campaign.recipient_max_user_id == 200
+    assert campaign.idempotency_key == "admin_import:1:100"
+    assert all(item.campaign_id == campaign_id for item in pending)
+    assert counter.pending_count == 0
+
+
+@pytest.mark.asyncio
+async def test_admin_import_keeps_subthreshold_circles_for_the_next_batch():
+    counter = SimpleNamespace(source="admin_import", pending_count=9)
+    pending = [
+        SimpleNamespace(id=index, campaign_id=None)
+        for index in range(1, 10)
+    ]
+    session = CampaignSession(
+        scalar_values=[counter],
+        pending_events=pending,
+    )
+
+    campaign_id, circle_count = await finalize_published_circle_batch(
+        session,
+        source="admin_import",
+    )
+
+    assert campaign_id is None
+    assert circle_count == 9
+    assert counter.pending_count == 9
+    assert session.added == []
 
 
 @pytest.mark.asyncio
