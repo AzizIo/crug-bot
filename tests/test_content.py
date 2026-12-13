@@ -1546,6 +1546,8 @@ async def test_free_view_delivery_failure_offers_retry_without_paid_charge(monke
 
 @pytest.mark.asyncio
 async def test_redeemed_free_view_grant_recovers_same_circle_after_delivery_or_process_crash(monkeypatch):
+    from datetime import datetime, timezone
+
     from app.handlers import feed as feed_handlers
 
     user = SimpleNamespace(
