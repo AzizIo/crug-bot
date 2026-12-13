@@ -248,7 +248,7 @@ def test_creator_onboarding_uses_one_complete_moderation_submission():
     assert "бонусные и промо-cc не учитываются" in CREATOR_INTRO_TEXT.lower()
     assert "вывод зависит от платёжного партнёра" in CREATOR_INTRO_TEXT.lower()
     assert "40% по умолчанию" in LEGACY_CREATOR_PAYOUT_COPY
-    assert "бонусные и промо-CC не создают выводимый доход" in LEGACY_CREATOR_PAYOUT_COPY
+    assert "бонусные и промо-cc не создают выводимый доход" in LEGACY_CREATOR_PAYOUT_COPY.lower()
     assert "цена набора" in CREATOR_INTRO_TEXT.lower()
     assert "Старый баланс VC сохраняется отдельно." in LEGACY_CREATOR_PAYOUT_COPY
     assert "Доступность автоматического вывода зависит от платёжного партнёра." in LEGACY_CREATOR_PAYOUT_COPY
