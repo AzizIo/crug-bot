@@ -1542,3 +1542,99 @@ async def test_free_view_delivery_failure_offers_retry_without_paid_charge(monke
     assert session.committed is True
     assert state.data["feed_sequence"] == [circle.id]
     callback.answer.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_redeemed_free_view_grant_recovers_same_circle_after_delivery_or_process_crash(monkeypatch):
+    from datetime import datetime, timezone
+
+    from app.handlers import feed as feed_handlers
+
+    user = SimpleNamespace(
+        id=1,
+        telegram_id=123,
+        balance=0,
+        is_blocked=False,
+    )
+    circle = SimpleNamespace(
+        id=31,
+        author_id=2,
+        file_id="already-redeemed-video-note",
+        title="Previously reserved free circle",
+        description="",
+        category_id=None,
+    )
+    grant = SimpleNamespace(
+        id=77,
+        user_id=user.id,
+        sent_at=object(),
+        delivery_failed=False,
+        redeemed_at=datetime.now(timezone.utc),
+        videocircle_id=circle.id,
+    )
+
+    class Session:
+        def __init__(self):
+            self.scalar_values = [user, grant, circle]
+            self.execute_count = 0
+            self.rolled_back = False
+            self.committed = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return self.scalar_values.pop(0)
+
+        async def execute(self, _statement):
+            self.execute_count += 1
+            return None
+
+        async def rollback(self):
+            self.rolled_back = True
+
+        async def commit(self):
+            self.committed = True
+
+    session = Session()
+    monkeypatch.setattr(feed_handlers, "AsyncSessionLocal", lambda: session)
+    lock_users = AsyncMock(
+        side_effect=AssertionError("recovery must not select/lock a new random author")
+    )
+    monkeypatch.setattr(feed_handlers, "lock_user_balances", lock_users)
+    paid_charge = AsyncMock(
+        side_effect=AssertionError("a redeemed free grant must never charge CC")
+    )
+    monkeypatch.setattr(feed_handlers, "charge_feed_view", paid_charge)
+    record_view = AsyncMock(
+        side_effect=AssertionError("recovery must not create another unique view")
+    )
+    monkeypatch.setattr(feed_handlers, "_record_unique_view", record_view)
+    preview = AsyncMock()
+    monkeypatch.setattr(feed_handlers, "_send_feed_preview", preview)
+
+    callback = SimpleNamespace(
+        data=f"feed:free:{grant.id}",
+        from_user=SimpleNamespace(id=user.telegram_id),
+        message=FakeMessage(),
+        answer=AsyncMock(),
+    )
+    state = FakeState()
+
+    await feed_handlers.open_free_view_grant(callback, state)
+
+    lock_users.assert_not_awaited()
+    paid_charge.assert_not_awaited()
+    record_view.assert_not_awaited()
+    preview.assert_awaited_once()
+    assert preview.await_args.args[1].id == circle.id
+    assert preview.await_args.kwargs["has_access"] is True
+    assert preview.await_args.kwargs["balance"] == 0
+    assert "не спишет CC" in preview.await_args.kwargs["charge_note"]
+    assert session.rolled_back is True
+    assert session.committed is False
+    assert state.data["feed_sequence"] == [circle.id]
+    callback.answer.assert_awaited_once()
