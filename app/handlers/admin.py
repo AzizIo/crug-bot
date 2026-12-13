@@ -72,6 +72,7 @@ from app.services.economy import (
 from app.services.users import get_or_create_user
 from app.services.content_notifications import register_published_circle
 from app.services.sponsors import invalidate_sponsor_cache
+from app.services.advertising_task_notifications import queue_advertising_task_notification
 from app.services.admin_author import (
     get_admin_circle_author_username,
     normalize_admin_circle_author_username,
@@ -3112,9 +3113,13 @@ async def receive_advertising_task_reward(message: Message, state: FSMContext) -
                 reply_markup=_admin_keyboard(),
             )
             return
+        await queue_advertising_task_notification(session, inserted_id)
         await session.commit()
     await state.clear()
-    await message.answer("Рекламное задание создано.", reply_markup=_admin_keyboard())
+    await message.answer(
+        "Рекламное задание создано. Рассылка пользователям, у которых рекламные задания включены, поставлена в очередь.",
+        reply_markup=_admin_keyboard(),
+    )
 
 
 async def _show_profile_complaint(callback: CallbackQuery, complaint_id_text: str) -> None:
