@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 CAMPAIGN_THRESHOLDS = {
     "community": 10,
-    "admin_import": 20,
+    "admin_import": 10,
 }
 CAMPAIGN_CLAIM_TTL = timedelta(minutes=5)
 CAMPAIGN_RECIPIENT_BATCH_SIZE = 200
@@ -39,11 +39,12 @@ async def register_published_circle(
     *,
     source: str,
 ) -> int | None:
-    """Add an actually published circle to a thresholded notification campaign.
+    """Record a published circle and queue notifications at the source threshold.
 
-    The caller invokes this in the same DB transaction as publication. A unique
-    event per circle and a locked per-source counter make moderation retries
-    and concurrent publishers idempotent.
+    Community publications are grouped in threshold-sized campaigns as they
+    arrive. Trusted admin imports are deliberately only recorded here: the
+    admin's explicit "finish upload" action finalizes the whole import batch,
+    so a batch of 100 circles creates one campaign rather than ten.
     """
     threshold = CAMPAIGN_THRESHOLDS.get(source)
     if threshold is None:
@@ -68,6 +69,20 @@ async def register_published_circle(
     event = ContentNotificationEvent(videocircle_id=circle_id, source=source)
     session.add(event)
     await session.flush()
+
+    if source == "admin_import":
+        # The admin importer commits each incoming video separately. Do not
+        # create a campaign on every threshold crossing; wait until the admin
+        # explicitly finishes this upload batch.
+        pending_count = await session.scalar(
+            select(func.count()).select_from(ContentNotificationEvent).where(
+                ContentNotificationEvent.source == source,
+                ContentNotificationEvent.campaign_id.is_(None),
+            )
+        )
+        counter.pending_count = int(pending_count or 0)
+        await session.flush()
+        return None
 
     pending = list((await session.scalars(
         select(ContentNotificationEvent)
@@ -105,6 +120,62 @@ async def register_published_circle(
     ) or 0)
     await session.flush()
     return campaign.id
+
+
+async def finalize_published_circle_batch(
+    session,
+    *,
+    source: str,
+) -> tuple[int | None, int]:
+    """Turn all pending published circles for a completed batch into one campaign.
+
+    Returns the created campaign ID (or None below threshold) and the number
+    of pending circles included/retained. The source counter serializes this
+    operation with concurrent publishers and repeated finish-button clicks.
+    """
+    threshold = CAMPAIGN_THRESHOLDS.get(source)
+    if threshold is None:
+        raise ValueError("Unsupported content notification source")
+
+    counter = await session.scalar(
+        select(ContentNotificationCounter)
+        .where(ContentNotificationCounter.source == source)
+        .with_for_update()
+    )
+    if counter is None:
+        raise RuntimeError(f"Missing content notification counter: {source}")
+
+    pending = list((await session.scalars(
+        select(ContentNotificationEvent)
+        .where(
+            ContentNotificationEvent.source == source,
+            ContentNotificationEvent.campaign_id.is_(None),
+        )
+        .order_by(ContentNotificationEvent.id.asc())
+        .with_for_update()
+    )).all())
+    pending_count = len(pending)
+    counter.pending_count = pending_count
+    if pending_count < threshold:
+        await session.flush()
+        return None, pending_count
+
+    max_user_id = int(await session.scalar(select(func.max(User.id))) or 0)
+    first_id, last_id = pending[0].id, pending[-1].id
+    campaign = ContentNotificationCampaign(
+        source=source,
+        circle_count=pending_count,
+        idempotency_key=f"{source}:{first_id}:{last_id}",
+        recipient_max_user_id=max_user_id,
+    )
+    session.add(campaign)
+    await session.flush()
+
+    for item in pending:
+        item.campaign_id = campaign.id
+    counter.pending_count = 0
+    await session.flush()
+    return campaign.id, pending_count
 
 
 def new_content_notification_keyboard(grant_id: int) -> InlineKeyboardMarkup:

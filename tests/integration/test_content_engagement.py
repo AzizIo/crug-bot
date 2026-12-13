@@ -12,6 +12,7 @@ from app.models.content_engagement import (
 from app.services.content_categories import get_circle_category, vote_circle_category
 from app.services.content_notifications import (
     dispatch_one_content_campaign,
+    finalize_published_circle_batch,
     register_published_circle,
 )
 
@@ -92,6 +93,102 @@ async def test_ten_approved_circles_create_campaign_and_deliver_one_grant_per_us
     assert campaign.completed_at is not None
     assert campaign.delivered_count == expected_count
     assert event_count == 10
+    assert len(grants) == expected_count
+    assert all(grant.sent_at is not None for grant in grants)
+    assert {grant.user_id for grant in grants} == expected_recipient_ids
+
+    async with pg_db.sessions.begin() as session:
+        await session.execute(
+            delete(FreeViewGrant).where(FreeViewGrant.campaign_id == campaign_id)
+        )
+        await session.execute(
+            delete(ContentNotificationCampaign).where(
+                ContentNotificationCampaign.id == campaign_id
+            )
+        )
+
+
+@pytest.mark.asyncio
+async def test_one_hundred_admin_imported_circles_create_one_campaign_and_one_free_grant_per_user(
+    pg_db,
+    monkeypatch,
+):
+    author_id = await pg_db.create_user()
+    recipient_ids = [await pg_db.create_user(), await pg_db.create_user()]
+    circle_ids = [await pg_db.create_circle(author_id) for _ in range(100)]
+
+    # The importer commits each Telegram video separately, but none of those
+    # per-circle commits may create a threshold campaign on its own.
+    for circle_id in circle_ids:
+        async with pg_db.sessions.begin() as session:
+            campaign_id = await register_published_circle(
+                session,
+                circle_id,
+                source="admin_import",
+            )
+        assert campaign_id is None
+
+    async with pg_db.sessions() as session:
+        expected_recipient_ids = set((await session.scalars(
+            select(User.id).where(
+                User.is_blocked.is_(False),
+                User.disable_new_circle_notifications.is_(False),
+            )
+        )).all())
+
+    async with pg_db.sessions.begin() as session:
+        campaign_id, circle_count = await finalize_published_circle_batch(
+            session,
+            source="admin_import",
+        )
+
+    assert campaign_id is not None
+    assert circle_count == 100
+
+    class Bot:
+        def __init__(self):
+            self.sent = []
+
+        async def send_message(self, chat_id, text, reply_markup=None):
+            self.sent.append((chat_id, text, reply_markup))
+
+    from app.services import content_notifications
+
+    monkeypatch.setattr(content_notifications, "AsyncSessionLocal", pg_db.sessions)
+    bot = Bot()
+    stats = await dispatch_one_content_campaign(bot)
+
+    expected_count = len(expected_recipient_ids)
+    assert stats == {
+        "delivered": expected_count,
+        "failed": 0,
+        "processed": expected_count,
+    }
+    assert len(bot.sent) == expected_count
+    assert all("1 бесплатный просмотр" in item[1] for item in bot.sent)
+
+    async with pg_db.sessions() as session:
+        campaign = await session.get(ContentNotificationCampaign, campaign_id)
+        event_count = await session.scalar(
+            select(func.count()).select_from(ContentNotificationEvent).where(
+                ContentNotificationEvent.campaign_id == campaign_id
+            )
+        )
+        grants = list((await session.scalars(
+            select(FreeViewGrant).where(
+                FreeViewGrant.campaign_id == campaign_id
+            )
+        )).all())
+        total_admin_campaigns = await session.scalar(
+            select(func.count()).select_from(ContentNotificationCampaign).where(
+                ContentNotificationCampaign.source == "admin_import"
+            )
+        )
+
+    assert total_admin_campaigns == 1
+    assert campaign.circle_count == 100
+    assert campaign.completed_at is not None
+    assert event_count == 100
     assert len(grants) == expected_count
     assert all(grant.sent_at is not None for grant in grants)
     assert {grant.user_id for grant in grants} == expected_recipient_ids
