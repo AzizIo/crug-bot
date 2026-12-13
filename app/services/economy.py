@@ -981,6 +981,8 @@ async def confirm_pending_refund(
         payment,
         now,
     )
+    if payment.kind == "currency_pack":
+        await validate_currency_pack_refund(session, user, payment)
     payment.status = "refund_confirmed"
     return await _apply_locked_payment_refund(
         session,
