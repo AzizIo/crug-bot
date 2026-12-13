@@ -24,6 +24,10 @@ class AdminCircleAuthor(StatesGroup):
     waiting_for_username = State()
 
 
+class AdminCircleSearch(StatesGroup):
+    waiting_for_id = State()
+
+
 class AdminCampaign(StatesGroup):
     waiting_for_content = State()
     waiting_for_button_url = State()
