@@ -565,7 +565,7 @@ async def test_postgres_report_matches_persisted_rows_and_paginates_stably(monke
         await engine.dispose()
 
 
-def test_history_renders_legacy_vc_transactions_as_vc():
+def test_history_renders_legacy_vc_transactions_as_archived_records():
     from app.handlers.creator_finance import _format_history
 
     entry = EarningsHistoryEntry(
@@ -583,8 +583,9 @@ def test_history_renders_legacy_vc_transactions_as_vc():
 
     rendered = _format_history(page)
 
-    assert "-80 VC" in rendered
-    assert "-80 CC" not in rendered
+    assert "Архивная запись · Архивный резерв заявки" in rendered
+    assert "80 VC" not in rendered
+    assert "80 CC" not in rendered
 
 
 @pytest.mark.asyncio
