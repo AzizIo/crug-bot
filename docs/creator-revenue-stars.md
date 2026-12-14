@@ -1,4 +1,4 @@
-# Author earnings and automatic Telegram Stars payouts
+# Author earnings and manual/automatic Telegram Stars payouts
 
 ## Commercial split
 
@@ -43,10 +43,12 @@ Migration `0027_creator_paid_star_ledger` adds:
   key and provider order reference;
 - `creator_stars_withdrawal_items`: exact earning rows reserved by a payout.
 
-The user balance remains the familiar combined CC number. The new tables only
-record its paid provenance. A purchase can only create creator revenue for the
-portion of the debit covered by one or more paid lots. If a transaction was
-funded only by bonuses, the creator's share is zero.
+The user balance remains the familiar combined CC number. CC is the internal
+currency for paid views and in-bot purchases; it is not withdrawable. The
+creator's separate withdrawable balance is tracked in Stars. A purchase can
+only create creator revenue for the portion of the debit covered by one or
+more paid lots. If a transaction was funded only by bonuses, the creator's
+share is zero.
 
 A Stars-pack refund can reverse its paid lot automatically only if none of
 those paid CC have been spent. If part of the lot has been consumed, or a legacy
@@ -62,15 +64,16 @@ user's or another purchase's protected paid balance.
 - Only available, unreserved Stars-backed earnings are included; new earnings
   have no maturity delay.
 - A single active request per creator is allowed.
-- Amounts are reserved against exact earning rows before the provider call.
-- Calls run outside the DB transaction and use one stable idempotency key.
-- The scheduler polls the saved provider order every 60 seconds.
-- Provider-confirmed `completed` settles the reservation; a confirmed provider
-  refund releases it.
-- Unknown/non-retryable/ambiguous results move to `manual_review`. Funds stay
-  reserved. An admin must inspect the supplier dashboard and use
-  `/creator_payouts` to mark the order paid or refunded. No duplicate transfer
-  is created.
+- Amounts are reserved against exact earning rows before any payout.
+- Current mode is manual: a request enters `manual_review`, the bot notifies
+  every configured admin, and the admin sends Stars directly through Telegram.
+- The admin uses `/creator_payouts` or the notification button to confirm the
+  Stars were actually sent. Only that confirmation settles the reserved
+  earnings. Cancelling a request releases the reservation back to the creator.
+- One active request per creator prevents duplicate requests while a manual
+  transfer is pending.
+- The TgSuperstars API adapter remains available as a future mode. It is not
+  contacted while `CREATOR_PAYOUT_MODE=manual`.
 
 The `creator:finance:open` profile button and `/creator_finance` show the
 separate Stars balances and paginated financial history.
@@ -107,16 +110,21 @@ The checked-in `.env.example` deliberately sets:
 - `CREATOR_SHARE_PERCENT=40`
 - `CREATOR_EARNINGS_ENABLED=true`
 - `CREATOR_EARNINGS_HOLD_DAYS=0` (legacy setting; ignored)
-- `CREATOR_PAYOUTS_ENABLED=false`
+- `CREATOR_PAYOUT_MODE=manual`
+- `CREATOR_PAYOUTS_ENABLED=false` (this switch is only for automatic API transfers)
 - `CREATOR_PAYOUT_MIN_STARS=200`
 - `PAYOUT_PROVIDER=tgsuperstars`
 
-This permits Stars-backed earning entries to accrue, but **automatic payouts
-remain disabled**. The API key and webhook secret must be kept in the production
-secret manager and must never be committed to Git. Supplying credentials alone
-does not enable payouts: the explicit `CREATOR_PAYOUTS_ENABLED` switch must
-also be enabled after separate owner approval, partner-account verification
-and a controlled test.
+This permits Stars-backed earning entries to accrue and enables manual payout
+requests. The operator sends Stars from their own Telegram account and confirms
+each transfer in the bot. No provider API call or partner account is needed in
+this mode. API credentials must be kept in the production secret manager and
+must never be committed to Git.
+
+After a TgSuperstars partner account is created and funded, automatic payouts
+can be enabled deliberately by setting `CREATOR_PAYOUT_MODE=tgsuperstars`,
+`CREATOR_PAYOUTS_ENABLED=true`, and the verified API credentials. Do not
+change to that mode until the account and supplier balance have been checked.
 
 Required safe baseline:
 
@@ -124,6 +132,7 @@ Required safe baseline:
 CREATOR_SHARE_PERCENT=40
 CREATOR_EARNINGS_ENABLED=true
 CREATOR_EARNINGS_HOLD_DAYS=0
+CREATOR_PAYOUT_MODE=manual
 CREATOR_PAYOUTS_ENABLED=false
 CREATOR_PAYOUT_MIN_STARS=200
 PAYOUT_PROVIDER=tgsuperstars
@@ -142,7 +151,7 @@ routine deployment.
 After deployment:
 
 1. Confirm the Alembic revision is the current repository head.
-2. Confirm `CREATOR_PAYOUTS_ENABLED=false` without printing secret values.
+2. Confirm `CREATOR_PAYOUT_MODE=manual` and `CREATOR_PAYOUTS_ENABLED=false` without printing secret values.
 3. Verify that one completed Stars top-up creates one paid CC lot and an
    equivalent first-purchase bonus does not increase that lot.
 4. Verify bonus-only spends produce no creator ledger rows, while a paid-CC
