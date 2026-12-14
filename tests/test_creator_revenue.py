@@ -165,7 +165,7 @@ async def test_creator_stars_withdrawal_rejects_199_999_milli_stars(monkeypatch)
     from app.services import creator_revenue
 
     monkeypatch.setenv("CREATOR_PAYOUT_MIN_STARS", "50")  # old server value is promoted
-    monkeypatch.setattr(creator_revenue, "payouts_enabled", lambda: True)
+    monkeypatch.setattr(creator_revenue, "creator_withdrawals_enabled", lambda: True)
     user = SimpleNamespace(
         id=2,
         telegram_id=123,
@@ -203,7 +203,7 @@ async def test_creator_stars_withdrawal_reserves_exactly_200_stars(monkeypatch):
     from app.services import creator_revenue
 
     monkeypatch.setenv("CREATOR_PAYOUT_MIN_STARS", "50")
-    monkeypatch.setattr(creator_revenue, "payouts_enabled", lambda: True)
+    monkeypatch.setattr(creator_revenue, "creator_withdrawals_enabled", lambda: True)
     user = SimpleNamespace(
         id=2,
         telegram_id=123,
@@ -306,7 +306,7 @@ async def test_creator_withdrawal_skips_fully_settled_history_before_query_limit
     from app.models.creator_revenue import CreatorStarsWithdrawalItem
     from app.services import creator_revenue
 
-    monkeypatch.setattr(creator_revenue, "payouts_enabled", lambda: True)
+    monkeypatch.setattr(creator_revenue, "creator_withdrawals_enabled", lambda: True)
     user = SimpleNamespace(
         id=2,
         telegram_id=123,
@@ -389,7 +389,7 @@ async def test_creator_withdrawal_keyset_paginates_past_more_than_five_thousand_
     from app.models.creator_revenue import CreatorStarsWithdrawalItem
     from app.services import creator_revenue
 
-    monkeypatch.setattr(creator_revenue, "payouts_enabled", lambda: True)
+    monkeypatch.setattr(creator_revenue, "creator_withdrawals_enabled", lambda: True)
     user = SimpleNamespace(
         id=2,
         telegram_id=123,
