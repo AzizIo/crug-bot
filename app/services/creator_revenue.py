@@ -228,6 +228,8 @@ async def get_creator_stars_withdrawal_history(
 async def create_creator_stars_withdrawal(
     session: AsyncSession,
     telegram_id: int,
+    *,
+    telegram_username: str | None = None,
 ) -> CreatorStarsWithdrawal:
     """Reserve immediately available Stars earnings and create one idempotent provider request."""
     if not creator_withdrawals_enabled():
@@ -256,7 +258,8 @@ async def create_creator_stars_withdrawal(
     ):
         raise ValueError("Для вывода нужно иметь одобренную анкету автора.")
 
-    username = normalize_telegram_username(user.username or "")
+    username_source = user.username if telegram_username is None else telegram_username
+    username = normalize_telegram_username(username_source or "")
     active = await session.scalar(
         select(CreatorStarsWithdrawal.id).where(
             CreatorStarsWithdrawal.user_id == user.id,
