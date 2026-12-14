@@ -375,6 +375,7 @@ def test_tgsuperstars_provider_can_poll_without_webhook_secret(monkeypatch):
 def test_tgsuperstars_is_registered_when_both_switches_and_api_key_are_set(monkeypatch):
     _clear_tgsuperstars_env(monkeypatch)
     monkeypatch.setenv("CREATOR_EARNINGS_ENABLED", "true")
+    monkeypatch.setenv("CREATOR_PAYOUT_MODE", "tgsuperstars")
     monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "true")
     monkeypatch.setenv("PAYOUT_PROVIDER", "tgsuperstars")
     monkeypatch.setenv("PAYOUT_API_BASE_URL", TGSUPERSTARS_API_BASE_URL)
