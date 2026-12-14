@@ -85,36 +85,6 @@ async def start_withdrawal(callback: types.CallbackQuery, state: FSMContext) -> 
     await callback.answer("Открываю новый баланс автора в Stars.")
     if callback.message is not None and hasattr(callback.message, "chat") and hasattr(callback.message, "answer"):
         await _redirect_legacy_withdrawal_to_stars(callback.message)
-    return
-    async with AsyncSessionLocal() as session:
-        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
-        if not user:
-            await callback.answer("Сначала откройте /start", show_alert=True)
-            return
-        balance = user.withdrawable_balance
-        pending_count = await session.scalar(
-            select(func.count()).select_from(CreatorWithdrawal).where(
-                CreatorWithdrawal.user_id == user.id,
-                CreatorWithdrawal.status == "pending",
-            )
-        )
-    await callback.message.answer(
-        "<b>💸 ВЫВОД ЗАРАБОТКА</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
-        f"💰 <b>Доступно:</b> {balance} VC\n"
-        f"📋 <b>Активных заявок:</b> {pending_count or 0}\n\n"
-        "━━━━━━━━━━━━━━━━━━\n"
-        "📤 <b>КАК ПОЛУЧИТЬ ВЫПЛАТУ</b>\n"
-        "1. Выберите способ получения.\n"
-        "2. Укажите сумму и реквизиты.\n"
-        "3. Дождитесь проверки администратором.\n\n"
-        "🔒 После отправки заявки сумма будет зарезервирована и не сможет "
-        "использоваться в другой заявке.\n\n"
-        "ℹ️ Stars и TON выплачиваются вручную вне бота. "
-        "Автоматический перевод Stars через Bot API не поддерживается.",
-        reply_markup=_user_keyboard(),
-    )
-    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("creator:withdrawal:method:"))
@@ -123,118 +93,16 @@ async def choose_withdrawal_method(callback: types.CallbackQuery, state: FSMCont
     await callback.answer("Старый вывод VC заменён на вывод заработка в Stars.")
     if callback.message is not None and hasattr(callback.message, "chat") and hasattr(callback.message, "answer"):
         await _redirect_legacy_withdrawal_to_stars(callback.message)
-    return
-    method = (callback.data or "").rsplit(":", 1)[-1]
-    if method not in METHOD_LABELS:
-        await callback.answer("Способ выплаты не поддерживается", show_alert=True)
-        return
-    async with AsyncSessionLocal() as session:
-        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
-        if not user:
-            await callback.answer("Сначала откройте /start", show_alert=True)
-            return
-        balance = user.withdrawable_balance
-    if balance <= 0:
-        await callback.answer("Пока нет доступного заработка для вывода", show_alert=True)
-        return
-    await state.clear()
-    await state.update_data(withdrawal_method=method)
-    await state.set_state(CreatorWithdrawalFlow.amount)
-    await callback.message.answer(
-        f"<b>💸 ВЫВОД ЧЕРЕЗ {METHOD_LABELS[method].upper()}</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
-        f"💰 Доступно: <b>{balance} VC</b>\n\n"
-        "Введите целое количество VC, которое хотите вывести."
-    )
-    await callback.answer()
 
 
 @router.message(CreatorWithdrawalFlow.amount, F.text)
 async def receive_withdrawal_amount(message: types.Message, state: FSMContext) -> None:
     await _redirect_legacy_withdrawal_to_stars(message, state)
-    return
-    raw = (message.text or "").strip()
-    amount = parse_bounded_int(raw, minimum=1, maximum=2**63 - 1)
-    if amount is None:
-        await message.answer("Введите положительное целое число VC в допустимом диапазоне.")
-        return
-    data = await state.get_data()
-    method = data.get("withdrawal_method")
-    if method not in METHOD_LABELS:
-        await state.clear()
-        await message.answer("Сценарий вывода устарел. Откройте профиль и начните заново.")
-        return
-    async with AsyncSessionLocal() as session:
-        user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
-        if not user:
-            await state.clear()
-            await message.answer("Сначала откройте /start")
-            return
-        balance = user.withdrawable_balance
-    if amount > balance:
-        await message.answer(f"Недостаточно средств. Доступно: {balance} VC.")
-        return
-    await state.update_data(withdrawal_amount=amount)
-    await state.set_state(CreatorWithdrawalFlow.details)
-    if method == "stars":
-        prompt = "Отправьте ваш Telegram @username или числовой Telegram ID для выплаты Stars через внешнего поставщика."
-    else:
-        prompt = "Отправьте TON-адрес кошелька. Проверьте его внимательно — выплата будет направлена на него."
-    await message.answer(
-        f"<b>📥 РЕКВИЗИТЫ ДЛЯ {METHOD_LABELS[method].upper()}</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
-        f"{prompt}"
-    )
 
 
 @router.message(CreatorWithdrawalFlow.details, F.text)
 async def receive_withdrawal_details(message: types.Message, state: FSMContext) -> None:
     await _redirect_legacy_withdrawal_to_stars(message, state)
-    return
-    details = (message.text or "").strip()
-    if not details or len(details) > 256:
-        await message.answer("Реквизиты должны содержать от 1 до 256 символов.")
-        return
-    data = await state.get_data()
-    method = data.get("withdrawal_method")
-    amount = data.get("withdrawal_amount")
-    if method not in METHOD_LABELS or not isinstance(amount, int) or amount <= 0:
-        await state.clear()
-        await message.answer("Сценарий вывода устарел. Откройте профиль и начните заново.")
-        return
-    async with AsyncSessionLocal() as session:
-        user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
-        if not user:
-            await state.clear()
-            await message.answer("Сначала откройте /start")
-            return
-        try:
-            request = await create_withdrawal_request(session, user, amount, method, details)
-            request_id = request.id
-            await session.commit()
-        except ValueError as exc:
-            await session.rollback()
-            await message.answer(str(exc))
-            return
-    await state.clear()
-    await message.answer(
-        f"✅ Заявка <b>#{request_id}</b> отправлена.\n"
-        f"Сумма: <b>{amount} VC</b>\n"
-        f"Способ: <b>{METHOD_LABELS[method]}</b>\n"
-        "Средства зарезервированы и больше не доступны для повторного вывода. "
-        "После проверки администратор подтвердит выплату или вернёт VC при отказе."
-    )
-    await notify_admins(
-        message.bot,
-        "<b>💸 Новая заявка на вывод</b>\n"
-        f"Заявка: <b>#{request_id}</b>\n"
-        f"Автор: <code>{message.from_user.id}</code> · {escape(message.from_user.full_name or '')}\n"
-        f"Сумма: <b>{amount} VC</b>\n"
-        f"Способ: <b>{METHOD_LABELS[method]}</b>\n"
-        f"Реквизиты: <code>{escape(details)}</code>",
-        button_text="Открыть заявки на вывод",
-        callback_data="admin:withdrawals",
-    )
 
 
 @router.callback_query(F.data == "creator:withdrawal:history")
