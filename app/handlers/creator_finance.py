@@ -400,7 +400,9 @@ async def request_creator_payout(callback: CallbackQuery) -> None:
     try:
         async with AsyncSessionLocal() as session:
             request = await create_creator_stars_withdrawal(
-                session, callback.from_user.id
+                session,
+                callback.from_user.id,
+                telegram_username=callback.from_user.username or "",
             )
             request_id = request.id
             amount = request.amount_stars
