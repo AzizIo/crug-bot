@@ -232,11 +232,6 @@ async def public_profile_text(profile: CreatorProfile, user: User, own: bool = F
             parts.append(
                 "💡 Учёт доли автора подготовлен, но начисления в этом окружении пока выключены. Подробности — в разделе «Финансы автора»."
             )
-        if getattr(user, "withdrawable_balance", 0) > 0:
-            parts.append(
-                f"💼 Старый баланс VC сохранён: <b>{user.withdrawable_balance} VC</b>. "
-                "Старый баланс VC хранится отдельно и не конвертируется в Stars."
-            )
         if profile.moderation_status == "pending":
             parts.append("⏳ Изменения профиля отправлены на модерацию.")
         elif profile.moderation_status in {"draft", "rejected"}:
