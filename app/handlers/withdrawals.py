@@ -377,7 +377,7 @@ async def admin_withdrawal_paid(callback: types.CallbackQuery) -> None:
         await callback.answer("Нет доступа", show_alert=True)
         return
     if not payouts_enabled():
-        await callback.answer("Выплаты авторам временно отключены.", show_alert=True)
+        await callback.answer("Старая заявка VC не относится к новому Stars-балансу.", show_alert=True)
         return
     value_text = (callback.data or "").rsplit(":", 1)[-1]
     request_id = parse_bounded_int(value_text, minimum=1)
