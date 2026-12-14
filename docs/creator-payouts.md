@@ -5,9 +5,10 @@ adapter and safe deployment checklist are documented in
 [creator-revenue-stars.md](creator-revenue-stars.md).
 
 The current payout mode is manual. A creator requests a Stars withdrawal
-from the finance screen; the bot reserves the amount, notifies the admins, and
-the operator sends Stars directly through Telegram. The operator then confirms
-the actual transfer in the bot. A cancelled request releases the reserved Stars
+from the finance screen; the bot reserves the amount and notifies the admins.
+The operator buys Stars for the recipient with Telegram's `Gift Stars` option
+and then confirms the completed delivery in the bot. Stars in the operator's
+personal balance cannot be transferred directly to another user. A cancelled request releases the reserved Stars
 back to the creator. No API account or API key is required for manual payouts.
 
 The TgSuperstars adapter is kept for future use. It delivers Telegram Stars to
