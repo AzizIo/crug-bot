@@ -7,14 +7,16 @@ from app.handlers import admin, categories_admin, premium, profiles, withdrawals
 
 
 @pytest.mark.asyncio
-async def test_withdrawal_rejects_huge_amount_before_reading_fsm(monkeypatch):
-    monkeypatch.setattr(withdrawals, "payouts_enabled", lambda: True)
-    message = SimpleNamespace(text="9" * 4096, answer=AsyncMock())
+async def test_legacy_withdrawal_amount_step_redirects_to_stars_finance():
+    message = SimpleNamespace(text="9" * 4096, from_user=SimpleNamespace(id=123))
     state = SimpleNamespace(get_data=AsyncMock(), clear=AsyncMock())
+    redirect = AsyncMock()
+    from unittest.mock import patch
 
-    await withdrawals.receive_withdrawal_amount(message, state)
+    with patch.object(withdrawals, "_redirect_legacy_withdrawal_to_stars", redirect):
+        await withdrawals.receive_withdrawal_amount(message, state)
 
-    message.answer.assert_awaited_once()
+    redirect.assert_awaited_once_with(message, state)
     state.get_data.assert_not_awaited()
 
 

@@ -16,6 +16,7 @@ from aiogram.types import (
 from sqlalchemy import select
 
 from app.db import AsyncSessionLocal
+from app.services.admin_notifications import notify_admins
 from app.models import (
     CreatorEarningEntry,
     CreatorStarsWithdrawal,
@@ -42,7 +43,8 @@ from app.services.payouts import (
     MIN_CREATOR_PAYOUT_STARS,
     PayoutConfigurationError,
     get_minimum_creator_payout_stars,
-    payouts_enabled,
+    creator_withdrawals_enabled,
+    manual_payouts_enabled,
 )
 from app.utils.telegram_ids import parse_telegram_id_list
 
@@ -50,14 +52,15 @@ logger = logging.getLogger(__name__)
 router = Router(name="creator_finance")
 PAGE_SIZE = 10
 PAGE_CALLBACK_PREFIX = "creator:finance:page:"
+MANUAL_PAYOUT_PENDING_NOTE = "manual_payout_pending"
 
 
 _TRANSACTION_TYPE_LABELS = {
     "circle_approval_reward": "Бонус за одобрение кружка (CC)",
-    "withdrawable_circle_feed_reward": "Старый бонус за одобрение кружка (VC)",
-    "withdrawable_bundle_sale": "Старое начисление с продажи набора (VC)",
-    "creator_withdrawal_reserved": "Резерв старой заявки на вывод (VC)",
-    "creator_withdrawal_refund": "Возврат по старой заявке на вывод (VC)",
+    "withdrawable_circle_feed_reward": "Архивный бонус за одобрение кружка",
+    "withdrawable_bundle_sale": "Архивное начисление с продажи набора",
+    "creator_withdrawal_reserved": "Архивный резерв заявки",
+    "creator_withdrawal_refund": "Возврат по архивной заявке",
     "author_bundle_purchase": "Покупка набора",
     "contact_purchase": "Открытие контакта",
 }
@@ -72,6 +75,12 @@ _WITHDRAWAL_STATUS_LABELS = {
 
 def _format_stars(milli_stars: int) -> str:
     return f"{milli_stars / 1000:.3f}".rstrip("0").rstrip(".")
+
+
+def _withdrawal_status_label(item: CreatorStarsWithdrawal) -> str:
+    if item.status == "manual_review" and item.review_note == MANUAL_PAYOUT_PENDING_NOTE:
+        return "ожидает ручной выплаты"
+    return _WITHDRAWAL_STATUS_LABELS.get(item.status, item.status)
 
 
 def _minimum_payout_stars() -> int:
@@ -101,7 +110,15 @@ def _format_history(page: EarningsHistoryPage) -> str:
             label = _TRANSACTION_TYPE_LABELS.get(
                 entry.status, entry.status.replace("_", " ")
             )
-            details = f"{entry.amount:+d} {escape(entry.currency)} · {escape(label)}"
+            if entry.status in {
+                "withdrawable_circle_feed_reward",
+                "withdrawable_bundle_sale",
+                "creator_withdrawal_reserved",
+                "creator_withdrawal_refund",
+            }:
+                details = f"Архивная запись · {escape(label)}"
+            else:
+                details = f"{entry.amount:+d} {escape(entry.currency)} · {escape(label)}"
             if description:
                 details += f" — {description}"
         elif entry.kind in {"bundle_sale", "contact_sale"}:
@@ -132,7 +149,7 @@ def _format_history(page: EarningsHistoryPage) -> str:
             label = _WITHDRAWAL_STATUS_LABELS.get(
                 entry.status, entry.status.replace("_", " ")
             )
-            details = f"{entry.amount} VC · статус: {escape(label)}"
+            details = f"Архивная заявка · статус: {escape(label)}"
         else:
             details = f"{entry.amount} {escape(entry.currency)} · {escape(entry.status)}"
         lines.append(f"• {date_text} — {details}")
@@ -160,6 +177,7 @@ def render_finance_screen(
     balance: CreatorStarsBalance,
     *,
     transfers_enabled: bool,
+    manual_mode: bool = False,
     withdrawals: tuple[CreatorStarsWithdrawal, ...] = (),
 ) -> str:
     lines = [
@@ -172,10 +190,11 @@ def render_finance_screen(
         f"✅ Уже выплачено: {_format_stars(balance.settled_milli_stars)} Stars",
         "",
         "━━━━━━━━━━━━━━━━━━",
-        "📊 <b>ПРАВИЛА НАЧИСЛЕНИЯ</b>",
-        "🤝 Доля автора — <b>40%</b>, доля платформы — <b>60%</b>.",
-        "Начисление рассчитывается только с CC, купленных за Telegram Stars. "
+        "📊 <b>ДВЕ РАЗНЫЕ ВАЛЮТЫ</b>",
+        "🪙 <b>CC</b> — внутренняя валюта для просмотра кружков и покупок в боте. Её нельзя вывести.",
+        "💎 <b>Stars</b> — отдельный доход автора. Начисляется только с оплаченной части покупок, совершённых за купленные CC.",
         "Бонусные, реферальные, промо- и старые CC не создают выводимый доход.",
+        "🤝 Доля автора — <b>40%</b>, доля платформы — <b>60%</b>.",
         "⚡ Новое начисление становится доступным сразу после успешного платного действия.",
         f"💸 Минимальный вывод — <b>{_minimum_payout_stars()} Stars</b>.",
         "",
@@ -193,24 +212,25 @@ def render_finance_screen(
         f"{report.contact_openings.platform_commission_cc} CC.",
         "Оборот CC — сумма покупок, а не заработок автора; доля и комиссия показаны отдельно.",
         f"💰 Обычный баланс: {report.regular_balance_cc} CC.",
-        f"📦 Старый баланс: {report.legacy_vc_balance} VC (не конвертируется в Stars).",
         "",
         "━━━━━━━━━━━━━━━━━━",
         "📤 <b>ПОСЛЕДНИЕ ЗАЯВКИ НА ВЫВОД</b>",
         *(
             [
                 f"#{item.id} · {item.amount_stars} Stars · "
-                f"{_WITHDRAWAL_STATUS_LABELS.get(item.status, item.status)}"
+                f"{_withdrawal_status_label(item)}"
                 for item in withdrawals
             ] or ["Заявок пока нет."]
         ),
         "",
         (
-            "🚀 Автовыплаты подключены. После создания заявки бот отправит Stars "
-            "и будет сверять статус заказа у провайдера."
-            if transfers_enabled
-            else "⚠️ Начисления можно вести, но автоматический вывод пока неактивен: "
-            "не настроен или не пополнен партнёрский аккаунт провайдера."
+            "✍️ Выплаты сейчас ручные: после заявки администратор отправит Stars и отметит перевод в боте."
+            if manual_mode
+            else (
+                "🚀 Автовыплаты через TgSuperstars подключены."
+                if transfers_enabled
+                else "Начисления Stars учитываются отдельно от CC. Для вывода нужна активная настройка способа выплаты."
+            )
         ),
         "",
         _format_history(page),
@@ -275,7 +295,8 @@ async def _send_finance(message: Message, telegram_id: int) -> None:
         await message.answer("Профиль пользователя не найден. Финансовая статистика недоступна.")
         return
     report, history, balance, withdrawals = result
-    transfers = payouts_enabled()
+    manual_mode = manual_payouts_enabled()
+    transfers = creator_withdrawals_enabled()
     has_active_withdrawal = any(
         item.status in {"pending", "processing", "manual_review"}
         for item in withdrawals
@@ -284,6 +305,7 @@ async def _send_finance(message: Message, telegram_id: int) -> None:
         render_finance_screen(
             report, history, balance,
             transfers_enabled=transfers,
+            manual_mode=manual_mode,
             withdrawals=withdrawals,
         ),
         reply_markup=_finance_keyboard(
@@ -338,11 +360,13 @@ async def show_creator_finance_page(callback: CallbackQuery) -> None:
         item.status in {"pending", "processing", "manual_review"}
         for item in withdrawals
     )
-    transfers = payouts_enabled()
+    manual_mode = manual_payouts_enabled()
+    transfers = creator_withdrawals_enabled()
     await callback.message.answer(
         render_finance_screen(
             report, history, balance,
             transfers_enabled=transfers,
+            manual_mode=manual_mode,
             withdrawals=withdrawals,
         ),
         reply_markup=_finance_keyboard(
@@ -360,20 +384,61 @@ async def request_creator_payout(callback: CallbackQuery) -> None:
     if callback.message is None or callback.message.chat.type != ChatType.PRIVATE:
         await callback.answer("Вывод доступен только в личном чате.", show_alert=True)
         return
-    if not payouts_enabled():
+    manual_mode = manual_payouts_enabled()
+    if manual_mode and not parse_telegram_id_list(os.getenv("ADMIN_IDS", "")):
         await callback.answer(
-            "Автовыплаты пока не настроены или баланс партнёра исчерпан.",
+            "Ручной вывод пока не настроен: администратор не указан.",
+            show_alert=True,
+        )
+        return
+    if not creator_withdrawals_enabled():
+        await callback.answer(
+            "Вывод Stars пока не настроен. Обратитесь к администратору.",
             show_alert=True,
         )
         return
     try:
         async with AsyncSessionLocal() as session:
             request = await create_creator_stars_withdrawal(
-                session, callback.from_user.id
+                session,
+                callback.from_user.id,
+                telegram_username=callback.from_user.username or "",
             )
             request_id = request.id
             amount = request.amount_stars
+            destination = request.destination_username
+            if manual_mode:
+                request.status = "manual_review"
+                request.review_note = MANUAL_PAYOUT_PENDING_NOTE
             await session.commit()
+
+        if manual_mode:
+            username = escape((callback.from_user.username or destination.lstrip("@"))[:64])
+            full_name = escape((callback.from_user.full_name or "Автор")[:128])
+            try:
+                await notify_admins(
+                    callback.bot,
+                    (
+                        "<b>💸 Новая заявка на ручную выплату Stars</b>\n"
+                        f"Заявка: <b>#{request_id}</b>\n"
+                        f"Получатель: <b>{full_name}</b> · @{username}\n"
+                        f"Telegram ID: <code>{callback.from_user.id}</code>\n"
+                        f"Сумма: <b>{amount} Stars</b>\n\n"
+                        "Важно: Stars из личного баланса напрямую не переводятся. Открой «Подарить Stars» и купи Stars для получателя. Подтверди заявку только после того, как Stars поступили на его аккаунт."
+                    ),
+                    button_text="✅ Я уже отправил Stars",
+                    callback_data=f"admin:creator_payout:paid:{request_id}",
+                )
+            except Exception:
+                logger.exception("Could not notify admins about manual Stars payout %s", request_id)
+            await callback.answer("Заявка передана администратору.")
+            await callback.message.answer(
+                f"✅ Заявка <b>#{request_id}</b> на <b>{amount} Stars</b> принята.\n"
+                f"Получатель: @{escape(destination.lstrip('@'))}.\n\n"
+                "Выплата проводится вручную. Администратор отправит Stars и обновит статус заявки."
+            )
+            return
+
         await callback.answer("Заявка создана. Отправляем Stars…")
         try:
             await reconcile_creator_stars_withdrawal(request_id)
@@ -427,31 +492,40 @@ async def list_creator_payout_reviews(message: Message) -> None:
             .limit(20)
         )).all())
     if not rows:
-        await message.answer("Заявок на ручную сверку нет.")
+        await message.answer("Заявок на выплату Stars нет.")
         return
     await message.answer(
-        "<b>⚠️ Выплаты требуют ручной сверки</b>\n"
-        "Перед выбором проверьте фактический статус заказа в TgSuperstars. "
-        "Не подтверждайте статус только по сообщению пользователя."
+        "<b>📤 Заявки на выплату Stars</b>\n"
+        "Для ручной выплаты используй «Подарить Stars» и купи Stars для получателя. "
+        "Личный баланс Stars нельзя переводить напрямую. "
+        "Отмечай выплату только после фактического зачисления. "
+        "Отмена заявки возвращает резерв в доступный баланс автора."
     )
     for request in rows:
+        manual_request = request.review_note == MANUAL_PAYOUT_PENDING_NOTE
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text="✅ Подтверждена у провайдера",
+                    text="✅ Я отправил Stars" if manual_request else "✅ Подтверждена у провайдера",
                     callback_data=f"admin:creator_payout:paid:{request.id}",
                 ),
                 InlineKeyboardButton(
-                    text="↩️ Провайдер вернул средства",
+                    text="↩️ Отменить заявку" if manual_request else "↩️ Провайдер вернул средства",
                     callback_data=f"admin:creator_payout:refunded:{request.id}",
                 ),
             ]
         ])
+        description = (
+            "Ручная выплата: купи Stars через «Подарить Stars» для этого получателя, затем подтверди."
+            if manual_request
+            else (
+                f"Заказ TgSuperstars: {escape(request.provider_order_id or 'не получен')}\n"
+                f"Ошибка: {escape(request.last_error_code or 'не указана')}"
+            )
+        )
         await message.answer(
-            f"Выплата #{request.id} · {request.amount_stars} Stars · "
-            f"{escape(request.destination_username)}\n"
-            f"Заказ: {escape(request.provider_order_id or 'не получен')}\n"
-            f"Ошибка: {escape(request.last_error_code or 'не указана')}",
+            f"Выплата #{request.id} · <b>{request.amount_stars} Stars</b> · "
+            f"{escape(request.destination_username)}\n{description}",
             reply_markup=keyboard,
         )
 
@@ -491,22 +565,33 @@ async def resolve_creator_payout_review(callback: CallbackQuery) -> None:
                 paid=parts[2] == "paid",
             )
             request.reviewed_by_telegram_id = callback.from_user.id
-            request.review_note = (
-                "Provider dashboard manually confirmed paid"
-                if parts[2] == "paid"
-                else "Provider dashboard manually confirmed refunded"
-            )
+            manual_request = request.review_note == MANUAL_PAYOUT_PENDING_NOTE
+            if manual_request:
+                request.review_note = (
+                    "manual_stars_sent_by_admin"
+                    if parts[2] == "paid"
+                    else "manual_payout_cancelled_by_admin"
+                )
+            else:
+                request.review_note = (
+                    "Provider dashboard manually confirmed paid"
+                    if parts[2] == "paid"
+                    else "Provider dashboard manually confirmed refunded"
+                )
             await session.commit()
         await callback.answer("Статус выплаты обновлён.")
         if callback.message:
             await callback.message.edit_reply_markup(reply_markup=None)
         if user_telegram_id:
             try:
-                notice = (
-                    f"✅ Выплата {request_amount} Stars подтверждена."
-                    if parts[2] == "paid"
-                    else "↩️ Провайдер вернул средства. Сумма снова доступна к выводу."
-                )
+                if parts[2] == "paid" and manual_request:
+                    notice = f"✅ Администратор подтвердил ручную выплату {request_amount} Stars."
+                elif parts[2] == "refunded" and manual_request:
+                    notice = "↩️ Заявка отменена. Сумма снова доступна к выводу."
+                elif parts[2] == "paid":
+                    notice = f"✅ Выплата {request_amount} Stars подтверждена провайдером."
+                else:
+                    notice = "↩️ Провайдер вернул средства. Сумма снова доступна к выводу."
                 await callback.bot.send_message(user_telegram_id, notice)
             except Exception:
                 logger.exception("Could not notify creator about payout review %s", request_id)

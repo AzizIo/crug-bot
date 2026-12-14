@@ -130,9 +130,11 @@ async def test_owned_bundle_screen_does_not_promise_disabled_creator_payouts(mon
     await bundles._show_owned_bundle(message, telegram_id=123)
 
     text = message.answer.await_args.args[0]
-    assert "выплаты авторам за наборы сейчас отключены" in text
-    assert "Ваша доля с каждой продажи" not in text
-    assert "не зачисляются на ваш баланс" in text
+    assert "автору начисляется 40%" in text.lower()
+    assert "отдельном балансе stars" in text.lower()
+    assert "вывод stars — вручную после заявки" in text.lower()
+    assert "выплаты авторам за наборы сейчас отключены" not in text.lower()
+    assert "просмотр кружка стоит 2 cc" in text.lower()
 
 
 

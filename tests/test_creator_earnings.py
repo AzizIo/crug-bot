@@ -269,7 +269,8 @@ async def test_finance_screen_shows_stars_balance_and_hides_transfer_below_minim
     monkeypatch.setattr(creator_finance, "get_creator_earnings_history", AsyncMock(return_value=history))
     monkeypatch.setattr(creator_finance, "get_creator_stars_balance", AsyncMock(return_value=balance))
     monkeypatch.setattr(creator_finance, "get_creator_stars_withdrawal_history", AsyncMock(return_value=()))
-    monkeypatch.setattr(creator_finance, "payouts_enabled", lambda: False)
+    monkeypatch.setattr(creator_finance, "creator_withdrawals_enabled", lambda: False)
+    monkeypatch.setattr(creator_finance, "manual_payouts_enabled", lambda: False)
 
     message = SimpleNamespace(
         from_user=SimpleNamespace(id=123),
@@ -298,7 +299,9 @@ async def test_finance_screen_shows_stars_balance_and_hides_transfer_below_minim
         transfers_enabled=True,
         has_active_withdrawal=True,
     ) is None
-    assert "автоматический вывод пока неактивен" in shown_text
+    assert "CC</b> — внутренняя валюта" in shown_text
+    assert "Stars</b> — отдельный доход автора" in shown_text
+    assert "автоматический вывод пока неактивен" not in shown_text
     assert message.answer.await_args.kwargs["reply_markup"] is None
 
 
@@ -562,7 +565,7 @@ async def test_postgres_report_matches_persisted_rows_and_paginates_stably(monke
         await engine.dispose()
 
 
-def test_history_renders_legacy_vc_transactions_as_vc():
+def test_history_renders_legacy_vc_transactions_as_archived_records():
     from app.handlers.creator_finance import _format_history
 
     entry = EarningsHistoryEntry(
@@ -580,8 +583,9 @@ def test_history_renders_legacy_vc_transactions_as_vc():
 
     rendered = _format_history(page)
 
-    assert "-80 VC" in rendered
-    assert "-80 CC" not in rendered
+    assert "Архивная запись · Архивный резерв заявки" in rendered
+    assert "80 VC" not in rendered
+    assert "80 CC" not in rendered
 
 
 @pytest.mark.asyncio
@@ -737,8 +741,10 @@ def test_history_renderer_uses_readable_labels_for_legacy_finance_types():
     rendered = _format_history(page)
 
     assert "withdrawable_circle_feed_reward" not in rendered
-    assert "Старый бонус за одобрение кружка (VC)" in rendered
-    assert "статус: ожидает обработки" in rendered
+    assert "Архивный бонус за одобрение кружка" in rendered
+    assert "5 VC" not in rendered
+    assert "80 VC" not in rendered
+    assert "Архивная заявка · статус: ожидает обработки" in rendered
     assert "status: pending" not in rendered
 
 

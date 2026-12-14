@@ -930,3 +930,29 @@ async def test_public_author_profile_falls_back_to_text_when_photo_file_id_is_in
         "<b>ПРОФИЛЬ АВТОРА</b>",
         reply_markup=keyboard,
     )
+
+@pytest.mark.asyncio
+async def test_profile_shows_only_cc_and_stars_not_legacy_vc_or_disabled_payout_warning(monkeypatch):
+    from app.handlers import profiles
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return 0
+
+    monkeypatch.setenv("CREATOR_EARNINGS_ENABLED", "true")
+    monkeypatch.setenv("CREATOR_SHARE_PERCENT", "40")
+    monkeypatch.setattr(profiles, "AsyncSessionLocal", Session)
+    profile = SimpleNamespace(nickname="Автор", description="", moderation_status="draft")
+    user = SimpleNamespace(id=1, withdrawable_balance=250)
+
+    shown = await profiles.public_profile_text(profile, user, own=True)
+
+    assert "Stars" in shown
+    assert "250 VC" not in shown
+    assert "Выплаты временно отключены" not in shown

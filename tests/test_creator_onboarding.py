@@ -49,9 +49,8 @@ def test_creator_intro_uses_short_payout_copy_and_preserves_legacy_text():
     assert "Бонусные и промо-CC не учитываются." in profiles.CREATOR_INTRO_TEXT
     assert len(profiles.CREATOR_PAYOUT_COPY) < len(profiles.LEGACY_CREATOR_PAYOUT_COPY)
     assert "Старый баланс VC сохраняется отдельно." in profiles.LEGACY_CREATOR_PAYOUT_COPY
-    assert "Доступность автоматического вывода зависит от платёжного партнёра." in (
-        profiles.LEGACY_CREATOR_PAYOUT_COPY
-    )
+    assert "вывод доступен от <b>200 stars</b>" in profiles.CREATOR_PAYOUT_COPY.lower()
+    assert "переводятся вручную после заявки" in profiles.CREATOR_PAYOUT_COPY.lower()
 
 
 @pytest.mark.asyncio

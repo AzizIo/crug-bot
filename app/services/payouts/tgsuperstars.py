@@ -146,7 +146,9 @@ class TgSuperstarsProvider:
         # A supplied mock transport is only used by deterministic tests. Real
         # network calls require both explicit feature switches to be enabled.
         if self._transport is None and not (
-            self._config.enabled and self._config.earnings_enabled
+            self._config.mode == "tgsuperstars"
+            and self._config.enabled
+            and self._config.earnings_enabled
         ):
             raise PayoutProviderError(
                 "Creator earnings and payouts are disabled",

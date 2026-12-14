@@ -12,7 +12,13 @@ from .config import (
     get_payout_config,
     get_minimum_creator_payout_stars,
 )
-from .registry import get_payout_provider, payouts_enabled, register_provider
+from .registry import (
+    creator_withdrawals_enabled,
+    get_payout_provider,
+    manual_payouts_enabled,
+    payouts_enabled,
+    register_provider,
+)
 from .providers import PayoutProvider, PayoutResult, PayoutProviderError
 from .disabled import DisabledPayoutProvider
 
@@ -30,5 +36,7 @@ __all__ = [
     "get_minimum_creator_payout_stars",
     "get_payout_provider",
     "payouts_enabled",
+    "manual_payouts_enabled",
+    "creator_withdrawals_enabled",
     "register_provider",
 ]

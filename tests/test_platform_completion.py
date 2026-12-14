@@ -246,7 +246,8 @@ def test_creator_onboarding_uses_one_complete_moderation_submission():
     assert "разовый бонус 6 cc" in CREATOR_INTRO_TEXT.lower()
     assert "40%" in CREATOR_INTRO_TEXT
     assert "бонусные и промо-cc не учитываются" in CREATOR_INTRO_TEXT.lower()
-    assert "вывод зависит от платёжного партнёра" in CREATOR_INTRO_TEXT.lower()
+    assert "вывод доступен от <b>200 stars</b>" in CREATOR_INTRO_TEXT.lower()
+    assert "переводятся вручную после заявки" in CREATOR_INTRO_TEXT.lower()
     assert "40% по умолчанию" in LEGACY_CREATOR_PAYOUT_COPY
     assert "бонусные и промо-cc не создают выводимый доход" in LEGACY_CREATOR_PAYOUT_COPY.lower()
     assert "цена набора" in CREATOR_INTRO_TEXT.lower()

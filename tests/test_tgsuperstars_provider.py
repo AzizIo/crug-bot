@@ -28,6 +28,7 @@ def _clear_tgsuperstars_env(monkeypatch):
     for key in (
         "CREATOR_EARNINGS_ENABLED",
         "CREATOR_PAYOUTS_ENABLED",
+        "CREATOR_PAYOUT_MODE",
         "CREATOR_PAYOUT_MIN_STARS",
         "PAYOUT_PROVIDER",
         "PAYOUT_API_BASE_URL",
@@ -40,6 +41,7 @@ def _clear_tgsuperstars_env(monkeypatch):
 
 def _provider_config(monkeypatch):
     _clear_tgsuperstars_env(monkeypatch)
+    monkeypatch.setenv("CREATOR_PAYOUT_MODE", "tgsuperstars")
     monkeypatch.setenv("PAYOUT_PROVIDER", "tgsuperstars")
     monkeypatch.setenv("PAYOUT_API_BASE_URL", TGSUPERSTARS_API_BASE_URL)
     monkeypatch.setenv("PAYOUT_API_KEY", "pk_test_not_real")
@@ -167,6 +169,26 @@ async def test_tgsuperstars_refuses_real_network_calls_while_features_are_disabl
             currency="XTR",
             destination="@creator_name",
             idempotency_key="withdrawal-live-disabled",
+        )
+
+
+@pytest.mark.asyncio
+async def test_direct_tgsuperstars_adapter_cannot_send_in_manual_mode(monkeypatch):
+    config = _provider_config(monkeypatch)
+    manual_config = replace(
+        config,
+        mode="manual",
+        enabled=True,
+        earnings_enabled=True,
+    )
+    provider = TgSuperstarsProvider(manual_config)
+
+    with pytest.raises(PayoutProviderError, match="disabled"):
+        await provider.create_transfer(
+            amount_minor=200,
+            currency="XTR",
+            destination="@creator_name",
+            idempotency_key="manual-mode-must-not-call-api",
         )
 
 
@@ -333,6 +355,7 @@ def test_tgsuperstars_webhook_verifies_v1_and_v2_signatures_and_replay_window(mo
 def test_provider_adapter_cannot_be_activated_by_environment_alone(monkeypatch):
     _clear_tgsuperstars_env(monkeypatch)
     monkeypatch.setenv("CREATOR_EARNINGS_ENABLED", "false")
+    monkeypatch.setenv("CREATOR_PAYOUT_MODE", "tgsuperstars")
     monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "true")
     monkeypatch.setenv("PAYOUT_PROVIDER", "tgsuperstars")
     monkeypatch.setenv("PAYOUT_API_BASE_URL", TGSUPERSTARS_API_BASE_URL)
@@ -373,6 +396,7 @@ def test_tgsuperstars_provider_can_poll_without_webhook_secret(monkeypatch):
 def test_tgsuperstars_is_registered_when_both_switches_and_api_key_are_set(monkeypatch):
     _clear_tgsuperstars_env(monkeypatch)
     monkeypatch.setenv("CREATOR_EARNINGS_ENABLED", "true")
+    monkeypatch.setenv("CREATOR_PAYOUT_MODE", "tgsuperstars")
     monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "true")
     monkeypatch.setenv("PAYOUT_PROVIDER", "tgsuperstars")
     monkeypatch.setenv("PAYOUT_API_BASE_URL", TGSUPERSTARS_API_BASE_URL)

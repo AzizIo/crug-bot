@@ -99,6 +99,8 @@ def test_example_environment_keeps_automatic_creator_payouts_disabled():
         settings[key.strip()] = value.strip().lower()
 
     assert settings.get("CREATOR_PAYOUTS_ENABLED") in {"false", "0", "no", "off"}
+    assert settings.get("CREATOR_PAYOUT_MODE") == "manual"
+    assert settings.get("CREATOR_EARNINGS_ENABLED") in {"true", "1", "yes", "on"}
     assert settings.get("CREATOR_PAYOUT_MIN_STARS") == "200"
 
 
@@ -146,6 +148,10 @@ def test_finance_screen_shows_actual_stored_cc_distribution():
     assert "Доля автора по сохранённым полям: 40 CC" in screen
     assert "комиссия платформы: 60 CC" in screen
     assert "Оборот CC — сумма покупок, а не заработок автора" in screen
+    assert "CC</b> — внутренняя валюта" in screen
+    assert "Stars</b> — отдельный доход автора" in screen
+    assert "25 VC" not in screen
+    assert "Старый баланс" not in screen
 
 
 def test_creator_payout_documentation_matches_current_safe_policy():
@@ -160,7 +166,9 @@ def test_creator_payout_documentation_matches_current_safe_policy():
     assert "CREATOR_PAYOUTS_ENABLED=false" in env_example
     assert "CREATOR_PAYOUT_MIN_STARS=200" in env_example
     assert "minimum: 50 Stars" not in detailed.lower()
-    assert "CREATOR_PAYOUTS_ENABLED=true" not in detailed
+    assert "CREATOR_PAYOUTS_ENABLED=true" in detailed
+    assert "CREATOR_PAYOUT_MODE=tgsuperstars" in detailed
+    assert "until the account and supplier balance have been checked." in detailed
     assert "CREATOR_EARNINGS_HOLD_DAYS=21" not in detailed
     assert "checked-in example enables the feature flags" not in summary
 
