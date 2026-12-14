@@ -85,7 +85,7 @@ def get_payout_config() -> PayoutConfig:
         raise PayoutConfigurationError(
             "PAYOUT_HTTP_TIMEOUT_SECONDS must be between 1 and 60"
         )
-    if base_url:
+    if mode == "tgsuperstars" and base_url:
         parsed = urlparse(base_url)
         if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
             raise PayoutConfigurationError(
