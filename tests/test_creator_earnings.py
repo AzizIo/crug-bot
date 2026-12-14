@@ -269,7 +269,8 @@ async def test_finance_screen_shows_stars_balance_and_hides_transfer_below_minim
     monkeypatch.setattr(creator_finance, "get_creator_earnings_history", AsyncMock(return_value=history))
     monkeypatch.setattr(creator_finance, "get_creator_stars_balance", AsyncMock(return_value=balance))
     monkeypatch.setattr(creator_finance, "get_creator_stars_withdrawal_history", AsyncMock(return_value=()))
-    monkeypatch.setattr(creator_finance, "payouts_enabled", lambda: False)
+    monkeypatch.setattr(creator_finance, "creator_withdrawals_enabled", lambda: False)
+    monkeypatch.setattr(creator_finance, "manual_payouts_enabled", lambda: False)
 
     message = SimpleNamespace(
         from_user=SimpleNamespace(id=123),
@@ -298,7 +299,9 @@ async def test_finance_screen_shows_stars_balance_and_hides_transfer_below_minim
         transfers_enabled=True,
         has_active_withdrawal=True,
     ) is None
-    assert "автоматический вывод пока неактивен" in shown_text
+    assert "CC</b> — внутренняя валюта" in shown_text
+    assert "Stars</b> — отдельный доход автора" in shown_text
+    assert "автоматический вывод пока неактивен" not in shown_text
     assert message.answer.await_args.kwargs["reply_markup"] is None
 
 
