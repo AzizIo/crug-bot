@@ -41,6 +41,7 @@ def _clear_tgsuperstars_env(monkeypatch):
 
 def _provider_config(monkeypatch):
     _clear_tgsuperstars_env(monkeypatch)
+    monkeypatch.setenv("CREATOR_PAYOUT_MODE", "tgsuperstars")
     monkeypatch.setenv("PAYOUT_PROVIDER", "tgsuperstars")
     monkeypatch.setenv("PAYOUT_API_BASE_URL", TGSUPERSTARS_API_BASE_URL)
     monkeypatch.setenv("PAYOUT_API_KEY", "pk_test_not_real")
@@ -168,6 +169,26 @@ async def test_tgsuperstars_refuses_real_network_calls_while_features_are_disabl
             currency="XTR",
             destination="@creator_name",
             idempotency_key="withdrawal-live-disabled",
+        )
+
+
+@pytest.mark.asyncio
+async def test_direct_tgsuperstars_adapter_cannot_send_in_manual_mode(monkeypatch):
+    config = _provider_config(monkeypatch)
+    manual_config = replace(
+        config,
+        mode="manual",
+        enabled=True,
+        earnings_enabled=True,
+    )
+    provider = TgSuperstarsProvider(manual_config)
+
+    with pytest.raises(PayoutProviderError, match="disabled"):
+        await provider.create_transfer(
+            amount_minor=200,
+            currency="XTR",
+            destination="@creator_name",
+            idempotency_key="manual-mode-must-not-call-api",
         )
 
 
