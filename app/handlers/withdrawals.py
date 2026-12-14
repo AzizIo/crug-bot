@@ -54,12 +54,18 @@ def _admin_queue_keyboard(requests: list[CreatorWithdrawal], offset: int, total:
     return types.InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-async def _redirect_legacy_withdrawal_to_stars(message, state: FSMContext | None = None) -> None:
+async def _redirect_legacy_withdrawal_to_stars(
+    message,
+    *,
+    telegram_id: int | None = None,
+    state: FSMContext | None = None,
+) -> None:
     if state is not None:
         await state.clear()
     from app.handlers.creator_finance import _send_finance
 
-    await _send_finance(message, message.from_user.id)
+    owner_telegram_id = telegram_id or message.from_user.id
+    await _send_finance(message, owner_telegram_id)
 
 
 def _request_keyboard(request_id: int) -> types.InlineKeyboardMarkup:
@@ -84,7 +90,10 @@ async def start_withdrawal(callback: types.CallbackQuery, state: FSMContext) -> 
     await state.clear()
     await callback.answer("Открываю новый баланс автора в Stars.")
     if callback.message is not None and hasattr(callback.message, "chat") and hasattr(callback.message, "answer"):
-        await _redirect_legacy_withdrawal_to_stars(callback.message)
+        await _redirect_legacy_withdrawal_to_stars(
+            callback.message,
+            telegram_id=callback.from_user.id,
+        )
 
 
 @router.callback_query(F.data.startswith("creator:withdrawal:method:"))
