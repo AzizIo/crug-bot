@@ -150,6 +150,8 @@ def test_finance_screen_shows_actual_stored_cc_distribution():
     assert "Оборот CC — сумма покупок, а не заработок автора" in screen
     assert "CC</b> — внутренняя валюта" in screen
     assert "Stars</b> — отдельный доход автора" in screen
+    assert "25 VC" not in screen
+    assert "Старый баланс" not in screen
 
 
 def test_creator_payout_documentation_matches_current_safe_policy():
