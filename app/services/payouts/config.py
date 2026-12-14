@@ -51,6 +51,7 @@ class PayoutConfig:
     webhook_secret: str | None
     timeout_seconds: int
     minimum_stars: int
+    mode: str = "manual"
 
     @property
     def credentials_configured(self) -> bool:
@@ -64,6 +65,11 @@ class PayoutConfig:
 def get_payout_config() -> PayoutConfig:
     enabled = _read_bool("CREATOR_PAYOUTS_ENABLED", False)
     earnings_enabled = _read_bool("CREATOR_EARNINGS_ENABLED", False)
+    mode = (os.getenv("CREATOR_PAYOUT_MODE") or "manual").strip().lower()
+    if mode not in {"manual", "tgsuperstars"}:
+        raise PayoutConfigurationError(
+            "CREATOR_PAYOUT_MODE must be 'manual' or 'tgsuperstars'"
+        )
     provider = (os.getenv("PAYOUT_PROVIDER") or "disabled").strip().lower()
     minimum_stars = get_minimum_creator_payout_stars()
     base_url = (os.getenv("PAYOUT_API_BASE_URL") or "").strip() or None
@@ -85,11 +91,11 @@ def get_payout_config() -> PayoutConfig:
             raise PayoutConfigurationError(
                 "PAYOUT_API_BASE_URL must be an HTTPS URL without embedded credentials"
             )
-    if enabled and provider in {"", "none", "disabled"}:
+    if mode == "tgsuperstars" and enabled and provider in {"", "none", "disabled"}:
         raise PayoutConfigurationError(
             "CREATOR_PAYOUTS_ENABLED cannot be true while PAYOUT_PROVIDER is disabled"
         )
-    if enabled and not all((base_url, api_key)):
+    if mode == "tgsuperstars" and enabled and not all((base_url, api_key)):
         raise PayoutConfigurationError(
             "Enabled payouts require PAYOUT_API_BASE_URL and PAYOUT_API_KEY"
         )
@@ -102,6 +108,7 @@ def get_payout_config() -> PayoutConfig:
         webhook_secret=webhook_secret,
         timeout_seconds=timeout,
         minimum_stars=minimum_stars,
+        mode=mode,
     )
 
 
