@@ -201,7 +201,7 @@ async def test_creator_withdrawal_entry_point_is_closed_while_disabled(monkeypat
     callback = SimpleNamespace(
         answer=AsyncMock(),
         from_user=SimpleNamespace(id=123),
-        message=SimpleNamespace(answer=AsyncMock()),
+        message=SimpleNamespace(chat=SimpleNamespace(type="private"), answer=AsyncMock()),
     )
     redirect = AsyncMock()
     monkeypatch.setattr(withdrawals, "_redirect_legacy_withdrawal_to_stars", redirect)
