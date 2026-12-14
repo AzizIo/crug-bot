@@ -477,31 +477,39 @@ async def list_creator_payout_reviews(message: Message) -> None:
             .limit(20)
         )).all())
     if not rows:
-        await message.answer("Заявок на ручную сверку нет.")
+        await message.answer("Заявок на выплату Stars нет.")
         return
     await message.answer(
-        "<b>⚠️ Выплаты требуют ручной сверки</b>\n"
-        "Перед выбором проверьте фактический статус заказа в TgSuperstars. "
-        "Не подтверждайте статус только по сообщению пользователя."
+        "<b>📤 Заявки на выплату Stars</b>\n"
+        "Для ручных заявок сначала отправь Stars через Telegram. "
+        "Отмечай выплату только после фактического перевода. "
+        "Отмена заявки возвращает резерв в доступный баланс автора."
     )
     for request in rows:
+        manual_request = request.review_note == MANUAL_PAYOUT_PENDING_NOTE
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text="✅ Подтверждена у провайдера",
+                    text="✅ Я отправил Stars" if manual_request else "✅ Подтверждена у провайдера",
                     callback_data=f"admin:creator_payout:paid:{request.id}",
                 ),
                 InlineKeyboardButton(
-                    text="↩️ Провайдер вернул средства",
+                    text="↩️ Отменить заявку" if manual_request else "↩️ Провайдер вернул средства",
                     callback_data=f"admin:creator_payout:refunded:{request.id}",
                 ),
             ]
         ])
+        description = (
+            "Ручной перевод: отправь Stars получателю, затем подтверди кнопкой."
+            if manual_request
+            else (
+                f"Заказ TgSuperstars: {escape(request.provider_order_id or 'не получен')}\n"
+                f"Ошибка: {escape(request.last_error_code or 'не указана')}"
+            )
+        )
         await message.answer(
-            f"Выплата #{request.id} · {request.amount_stars} Stars · "
-            f"{escape(request.destination_username)}\n"
-            f"Заказ: {escape(request.provider_order_id or 'не получен')}\n"
-            f"Ошибка: {escape(request.last_error_code or 'не указана')}",
+            f"Выплата #{request.id} · <b>{request.amount_stars} Stars</b> · "
+            f"{escape(request.destination_username)}\n{description}",
             reply_markup=keyboard,
         )
 
@@ -541,22 +549,33 @@ async def resolve_creator_payout_review(callback: CallbackQuery) -> None:
                 paid=parts[2] == "paid",
             )
             request.reviewed_by_telegram_id = callback.from_user.id
-            request.review_note = (
-                "Provider dashboard manually confirmed paid"
-                if parts[2] == "paid"
-                else "Provider dashboard manually confirmed refunded"
-            )
+            manual_request = request.review_note == MANUAL_PAYOUT_PENDING_NOTE
+            if manual_request:
+                request.review_note = (
+                    "manual_stars_sent_by_admin"
+                    if parts[2] == "paid"
+                    else "manual_payout_cancelled_by_admin"
+                )
+            else:
+                request.review_note = (
+                    "Provider dashboard manually confirmed paid"
+                    if parts[2] == "paid"
+                    else "Provider dashboard manually confirmed refunded"
+                )
             await session.commit()
         await callback.answer("Статус выплаты обновлён.")
         if callback.message:
             await callback.message.edit_reply_markup(reply_markup=None)
         if user_telegram_id:
             try:
-                notice = (
-                    f"✅ Выплата {request_amount} Stars подтверждена."
-                    if parts[2] == "paid"
-                    else "↩️ Провайдер вернул средства. Сумма снова доступна к выводу."
-                )
+                if parts[2] == "paid" and manual_request:
+                    notice = f"✅ Администратор подтвердил ручную выплату {request_amount} Stars."
+                elif parts[2] == "refunded" and manual_request:
+                    notice = "↩️ Заявка отменена. Сумма снова доступна к выводу."
+                elif parts[2] == "paid":
+                    notice = f"✅ Выплата {request_amount} Stars подтверждена провайдером."
+                else:
+                    notice = "↩️ Провайдер вернул средства. Сумма снова доступна к выводу."
                 await callback.bot.send_message(user_telegram_id, notice)
             except Exception:
                 logger.exception("Could not notify creator about payout review %s", request_id)
