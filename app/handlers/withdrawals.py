@@ -54,6 +54,14 @@ def _admin_queue_keyboard(requests: list[CreatorWithdrawal], offset: int, total:
     return types.InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+async def _redirect_legacy_withdrawal_to_stars(message, state: FSMContext | None = None) -> None:
+    if state is not None:
+        await state.clear()
+    from app.handlers.creator_finance import _send_finance
+
+    await _send_finance(message, message.from_user.id)
+
+
 def _request_keyboard(request_id: int) -> types.InlineKeyboardMarkup:
     rows = []
     if payouts_enabled():
@@ -74,9 +82,9 @@ def _request_keyboard(request_id: int) -> types.InlineKeyboardMarkup:
 @router.callback_query(F.data == "creator:withdrawal:start")
 async def start_withdrawal(callback: types.CallbackQuery, state: FSMContext) -> None:
     await state.clear()
-    if not payouts_enabled():
-        await callback.answer("Выплаты авторам временно отключены.", show_alert=True)
-        return
+    await callback.answer("Открываю новый баланс автора в Stars.")
+    if isinstance(callback.message, types.Message):
+        await _redirect_legacy_withdrawal_to_stars(callback.message)
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         if not user:
@@ -110,10 +118,10 @@ async def start_withdrawal(callback: types.CallbackQuery, state: FSMContext) -> 
 
 @router.callback_query(F.data.startswith("creator:withdrawal:method:"))
 async def choose_withdrawal_method(callback: types.CallbackQuery, state: FSMContext) -> None:
-    if not payouts_enabled():
-        await state.clear()
-        await callback.answer("Выплаты авторам временно отключены.", show_alert=True)
-        return
+    await state.clear()
+    await callback.answer("Старый вывод VC заменён на вывод заработка в Stars.")
+    if isinstance(callback.message, types.Message):
+        await _redirect_legacy_withdrawal_to_stars(callback.message)
     method = (callback.data or "").rsplit(":", 1)[-1]
     if method not in METHOD_LABELS:
         await callback.answer("Способ выплаты не поддерживается", show_alert=True)
@@ -141,10 +149,8 @@ async def choose_withdrawal_method(callback: types.CallbackQuery, state: FSMCont
 
 @router.message(CreatorWithdrawalFlow.amount, F.text)
 async def receive_withdrawal_amount(message: types.Message, state: FSMContext) -> None:
-    if not payouts_enabled():
-        await state.clear()
-        await message.answer("Выплаты авторам временно отключены.")
-        return
+    await _redirect_legacy_withdrawal_to_stars(message, state)
+    return
     raw = (message.text or "").strip()
     amount = parse_bounded_int(raw, minimum=1, maximum=2**63 - 1)
     if amount is None:
@@ -181,10 +187,8 @@ async def receive_withdrawal_amount(message: types.Message, state: FSMContext) -
 
 @router.message(CreatorWithdrawalFlow.details, F.text)
 async def receive_withdrawal_details(message: types.Message, state: FSMContext) -> None:
-    if not payouts_enabled():
-        await state.clear()
-        await message.answer("Выплаты авторам временно отключены.")
-        return
+    await _redirect_legacy_withdrawal_to_stars(message, state)
+    return
     details = (message.text or "").strip()
     if not details or len(details) > 256:
         await message.answer("Реквизиты должны содержать от 1 до 256 символов.")
@@ -349,7 +353,7 @@ async def admin_withdrawal_paid_confirm(callback: types.CallbackQuery) -> None:
         await callback.answer("Нет доступа", show_alert=True)
         return
     if not payouts_enabled():
-        await callback.answer("Выплаты авторам временно отключены.", show_alert=True)
+        await callback.answer("Старая заявка VC не относится к новому Stars-балансу.", show_alert=True)
         return
     value_text = (callback.data or "").rsplit(":", 1)[-1]
     request_id = parse_bounded_int(value_text, minimum=1)
