@@ -803,7 +803,10 @@ async def show_my_circle(callback: types.CallbackQuery):
             await callback.answer("Кружок не найден", show_alert=True)
             return
     await callback.answer()
-    await callback.message.answer_video_note(circle.file_id)
+    await callback.message.answer_video_note(
+        circle.file_id,
+        protect_content=True,
+    )
     status_labels = {
         "approved": "опубликован",
         "pending": "ожидает модерации",
