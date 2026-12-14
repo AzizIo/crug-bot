@@ -21,6 +21,20 @@ def register_provider(name: str, factory: ProviderFactory) -> None:
     _PROVIDER_FACTORIES[normalized] = factory
 
 
+def manual_payouts_enabled() -> bool:
+    """Manual Stars payouts need no provider account or API credentials."""
+    try:
+        config = get_payout_config()
+    except PayoutConfigurationError:
+        return False
+    return config.mode == "manual" and config.earnings_enabled
+
+
+def creator_withdrawals_enabled() -> bool:
+    """Creators can request a manual payout or a configured automatic one."""
+    return manual_payouts_enabled() or payouts_enabled()
+
+
 def payouts_enabled() -> bool:
     try:
         config = get_payout_config()
@@ -30,7 +44,8 @@ def payouts_enabled() -> bool:
         return False
     factory = _PROVIDER_FACTORIES.get(config.provider)
     if not (
-        config.enabled
+        config.mode == "tgsuperstars"
+        and config.enabled
         and config.earnings_enabled
         and factory is not None
         and config.credentials_configured
@@ -47,7 +62,7 @@ def payouts_enabled() -> bool:
 
 def get_payout_provider() -> PayoutProvider:
     config = get_payout_config()
-    if not config.enabled or not config.earnings_enabled:
+    if config.mode != "tgsuperstars" or not config.enabled or not config.earnings_enabled:
         return DisabledPayoutProvider()
     factory = _PROVIDER_FACTORIES.get(config.provider)
     if factory is None:
