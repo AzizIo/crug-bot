@@ -56,7 +56,11 @@ async def test_creator_manual_withdrawal_creates_reserved_request_and_notifies_a
 
     await creator_finance.request_creator_payout(callback)
 
-    create_request.assert_awaited_once()
+    create_request.assert_awaited_once_with(
+        session,
+        callback.from_user.id,
+        telegram_username="creator_name",
+    )
     session.commit.assert_awaited_once()
     assert request.status == "manual_review"
     assert request.review_note == creator_finance.MANUAL_PAYOUT_PENDING_NOTE
