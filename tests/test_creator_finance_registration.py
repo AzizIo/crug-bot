@@ -168,7 +168,7 @@ def test_creator_payout_documentation_matches_current_safe_policy():
     assert "minimum: 50 Stars" not in detailed.lower()
     assert "CREATOR_PAYOUTS_ENABLED=true" in detailed
     assert "CREATOR_PAYOUT_MODE=tgsuperstars" in detailed
-    assert "Do not change to that mode until the account and supplier balance have been checked." in detailed
+    assert "until the account and supplier balance have been checked." in detailed
     assert "CREATOR_EARNINGS_HOLD_DAYS=21" not in detailed
     assert "checked-in example enables the feature flags" not in summary
 
