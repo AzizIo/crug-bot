@@ -143,6 +143,7 @@ def test_enabled_payouts_fail_closed_without_provider_credentials(monkeypatch):
 
 def test_payout_provider_requires_https_and_no_embedded_credentials(monkeypatch):
     _clear_payout_env(monkeypatch)
+    monkeypatch.setenv("CREATOR_PAYOUT_MODE", "tgsuperstars")
     monkeypatch.setenv("PAYOUT_API_BASE_URL", "http://payments.example")
     with pytest.raises(PayoutConfigurationError, match="HTTPS"):
         get_payout_config()
