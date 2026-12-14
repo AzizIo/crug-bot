@@ -719,7 +719,10 @@ async def open_purchased_item(callback: types.CallbackQuery) -> None:
                 show_alert=True,
             )
             return
-    await callback.message.answer_video_note(item.file_id)
+    await callback.message.answer_video_note(
+        item.file_id,
+        protect_content=True,
+    )
     label = escape(item.title or f"Кружок из коллекции #{purchase_id}")
     if item.description:
         label += f"\n{escape(item.description)}"
