@@ -56,9 +56,9 @@ def _admin_queue_keyboard(requests: list[CreatorWithdrawal], offset: int, total:
 
 async def _redirect_legacy_withdrawal_to_stars(
     message,
+    state: FSMContext | None = None,
     *,
     telegram_id: int | None = None,
-    state: FSMContext | None = None,
 ) -> None:
     if state is not None:
         await state.clear()
