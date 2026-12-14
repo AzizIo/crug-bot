@@ -19,6 +19,7 @@ class SessionContext:
 
 @pytest.mark.asyncio
 async def test_creator_manual_withdrawal_creates_reserved_request_and_notifies_admin(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "9001")
     request = SimpleNamespace(
         id=91,
         amount_stars=250,
@@ -69,6 +70,33 @@ async def test_creator_manual_withdrawal_creates_reserved_request_and_notifies_a
     reconcile.assert_not_awaited()
     callback.answer.assert_awaited_once_with("Заявка передана администратору.")
     assert "проводится вручную" in message.answer.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_manual_withdrawal_requires_an_admin_before_reserving_creator_balance(monkeypatch):
+    monkeypatch.setenv("ADMIN_IDS", "")
+    monkeypatch.setattr(creator_finance, "manual_payouts_enabled", lambda: True)
+    monkeypatch.setattr(
+        creator_finance,
+        "AsyncSessionLocal",
+        lambda: pytest.fail("No reservation should be created without an admin"),
+    )
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=123),
+        message=SimpleNamespace(
+            chat=SimpleNamespace(type="private"),
+            answer=AsyncMock(),
+        ),
+        answer=AsyncMock(),
+    )
+
+    await creator_finance.request_creator_payout(callback)
+
+    callback.answer.assert_awaited_once_with(
+        "Ручной вывод пока не настроен: администратор не указан.",
+        show_alert=True,
+    )
+    callback.message.answer.assert_not_awaited()
 
 
 @pytest.mark.asyncio
