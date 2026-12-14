@@ -293,7 +293,11 @@ async def test_video_preview_sends_saved_file_id_as_video_note_first():
 
     assert message.message_id == 9
     assert error is None
-    bot.send_video_note.assert_awaited_once_with(chat_id=900, video_note="tg-file-id")
+    bot.send_video_note.assert_awaited_once_with(
+        chat_id=900,
+        video_note="tg-file-id",
+        protect_content=True,
+    )
     bot.send_video.assert_not_awaited()
 
 
@@ -311,7 +315,11 @@ async def test_video_preview_falls_back_to_regular_video_on_bad_request():
 
     assert message.message_id == 10
     assert error is None
-    bot.send_video.assert_awaited_once_with(chat_id=900, video="tg-file-id")
+    bot.send_video.assert_awaited_once_with(
+        chat_id=900,
+        video="tg-file-id",
+        protect_content=True,
+    )
 
 
 @pytest.mark.asyncio
@@ -342,6 +350,7 @@ async def test_opening_publication_sends_video_and_edits_existing_admin_card(mon
     callback.bot.send_video_note.assert_awaited_once_with(
         chat_id=900,
         video_note="stored-file",
+        protect_content=True,
     )
     callback.message.edit_text.assert_awaited_once()
     card_text = callback.message.edit_text.await_args.args[0]
