@@ -81,7 +81,10 @@ async def test_open_purchased_item_requires_original_circle_to_remain_approved(
         assert "users.is_blocked IS true" in sql
 
     if expected_available:
-        callback.message.answer_video_note.assert_awaited_once_with("telegram-file-id")
+        callback.message.answer_video_note.assert_awaited_once_with(
+            "telegram-file-id",
+            protect_content=True,
+        )
         callback.message.answer.assert_awaited_once()
         callback.answer.assert_awaited_once_with()
     else:
