@@ -235,7 +235,7 @@ async def public_profile_text(profile: CreatorProfile, user: User, own: bool = F
         if getattr(user, "withdrawable_balance", 0) > 0:
             parts.append(
                 f"💼 Старый баланс VC сохранён: <b>{user.withdrawable_balance} VC</b>. "
-                "Выплаты временно отключены."
+                "Старый баланс VC хранится отдельно и не конвертируется в Stars."
             )
         if profile.moderation_status == "pending":
             parts.append("⏳ Изменения профиля отправлены на модерацию.")
@@ -1177,7 +1177,8 @@ LEGACY_CREATOR_PAYOUT_COPY = (
 )
 CREATOR_PAYOUT_COPY = (
     "Автору начисляется <b>40%</b> с платных просмотров, наборов и открытий контакта. "
-    "Бонусные и промо-CC не учитываются. Вывод зависит от платёжного партнёра."
+    "Бонусные и промо-CC не учитываются. Вывод доступен от <b>200 Stars</b>; "
+    "сейчас Stars переводятся вручную после заявки."
 )
 
 
