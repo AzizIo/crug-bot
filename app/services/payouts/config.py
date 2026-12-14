@@ -75,16 +75,18 @@ def get_payout_config() -> PayoutConfig:
     base_url = (os.getenv("PAYOUT_API_BASE_URL") or "").strip() or None
     api_key = (os.getenv("PAYOUT_API_KEY") or "").strip() or None
     webhook_secret = (os.getenv("PAYOUT_WEBHOOK_SECRET") or "").strip() or None
-    try:
-        timeout = int(os.getenv("PAYOUT_HTTP_TIMEOUT_SECONDS", "15"))
-    except ValueError as exc:
-        raise PayoutConfigurationError(
-            "PAYOUT_HTTP_TIMEOUT_SECONDS must be an integer"
-        ) from exc
-    if not 1 <= timeout <= 60:
-        raise PayoutConfigurationError(
-            "PAYOUT_HTTP_TIMEOUT_SECONDS must be between 1 and 60"
-        )
+    timeout = 15
+    if mode == "tgsuperstars":
+        try:
+            timeout = int(os.getenv("PAYOUT_HTTP_TIMEOUT_SECONDS", "15"))
+        except ValueError as exc:
+            raise PayoutConfigurationError(
+                "PAYOUT_HTTP_TIMEOUT_SECONDS must be an integer"
+            ) from exc
+        if not 1 <= timeout <= 60:
+            raise PayoutConfigurationError(
+                "PAYOUT_HTTP_TIMEOUT_SECONDS must be between 1 and 60"
+            )
     if mode == "tgsuperstars" and base_url:
         parsed = urlparse(base_url)
         if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
