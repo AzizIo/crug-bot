@@ -109,7 +109,10 @@ async def receive_video(message: types.Message, state: FSMContext) -> None:
         f"🎁 <b>Награда после одобрения: +{CREATOR_APPROVAL_REWARD_CC} CC</b>.",
         reply_markup=_confirm_keyboard(),
     )
-    await message.answer_video_note(message.video_note.file_id)
+    await message.answer_video_note(
+        message.video_note.file_id,
+        protect_content=True,
+    )
 
 
 @router.callback_query(F.data == "publish:confirm")

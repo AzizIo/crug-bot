@@ -2657,6 +2657,7 @@ async def _show_admin_delete_confirmation(
         return
     await callback.message.answer_video_note(
         video_note=circle.file_id,
+        protect_content=True,
         reply_markup=_admin_delete_confirm_keyboard(circle.id),
     )
     await callback.answer()
@@ -3404,6 +3405,7 @@ async def _show_pending_circle(callback: CallbackQuery, circle_id_text: str) -> 
 
     video = await callback.message.answer_video_note(
         video_note=circle.file_id,
+        protect_content=True,
         reply_markup=_moderation_keyboard(circle.id),
     )
     await callback.message.answer(
@@ -3448,6 +3450,7 @@ async def _show_reported_circle(callback: CallbackQuery, circle_id_text: str) ->
         return
     video = await callback.message.answer_video_note(
         video_note=circle.file_id,
+        protect_content=True,
         reply_markup=_complaint_keyboard(circle.id),
     )
     report_lines = []

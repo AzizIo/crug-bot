@@ -716,7 +716,7 @@ def test_receive_video_previews_reward_without_asking_for_category():
     assert "Предпросмотр кружка" in preview
     assert "Категорию" not in preview
     assert "Выберите категорию" not in preview
-    assert message.video_notes == [{"video_note": "telegram-file-id"}]
+    assert message.video_notes == [{"video_note": "telegram-file-id", "protect_content": True}]
 
 
 def test_confirmation_creates_pending_circle_without_category_even_with_legacy_fsm_data(monkeypatch):

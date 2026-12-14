@@ -58,3 +58,12 @@ def test_alembic_config_preserves_password_with_url_special_characters(monkeypat
 
     parsed = make_url(config.get_main_option("sqlalchemy.url"))
     assert parsed.password == "a:@/p%ss word"
+
+
+def test_missing_database_configuration_has_no_default_credentials(monkeypatch):
+    monkeypatch.delenv("POSTGRES_DB", raising=False)
+    monkeypatch.delenv("POSTGRES_USER", raising=False)
+    monkeypatch.delenv("POSTGRES_PASSWORD", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+
+    assert get_database_url() is None
