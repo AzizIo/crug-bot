@@ -85,6 +85,7 @@ async def start_withdrawal(callback: types.CallbackQuery, state: FSMContext) -> 
     await callback.answer("Открываю новый баланс автора в Stars.")
     if callback.message is not None and hasattr(callback.message, "chat") and hasattr(callback.message, "answer"):
         await _redirect_legacy_withdrawal_to_stars(callback.message)
+    return
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         if not user:
@@ -122,6 +123,7 @@ async def choose_withdrawal_method(callback: types.CallbackQuery, state: FSMCont
     await callback.answer("Старый вывод VC заменён на вывод заработка в Stars.")
     if callback.message is not None and hasattr(callback.message, "chat") and hasattr(callback.message, "answer"):
         await _redirect_legacy_withdrawal_to_stars(callback.message)
+    return
     method = (callback.data or "").rsplit(":", 1)[-1]
     if method not in METHOD_LABELS:
         await callback.answer("Способ выплаты не поддерживается", show_alert=True)
