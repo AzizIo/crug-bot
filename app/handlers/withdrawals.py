@@ -83,7 +83,7 @@ def _request_keyboard(request_id: int) -> types.InlineKeyboardMarkup:
 async def start_withdrawal(callback: types.CallbackQuery, state: FSMContext) -> None:
     await state.clear()
     await callback.answer("Открываю новый баланс автора в Stars.")
-    if isinstance(callback.message, types.Message):
+    if callback.message is not None and hasattr(callback.message, "chat") and hasattr(callback.message, "answer"):
         await _redirect_legacy_withdrawal_to_stars(callback.message)
     async with AsyncSessionLocal() as session:
         user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
@@ -120,7 +120,7 @@ async def start_withdrawal(callback: types.CallbackQuery, state: FSMContext) -> 
 async def choose_withdrawal_method(callback: types.CallbackQuery, state: FSMContext) -> None:
     await state.clear()
     await callback.answer("Старый вывод VC заменён на вывод заработка в Stars.")
-    if isinstance(callback.message, types.Message):
+    if callback.message is not None and hasattr(callback.message, "chat") and hasattr(callback.message, "answer"):
         await _redirect_legacy_withdrawal_to_stars(callback.message)
     method = (callback.data or "").rsplit(":", 1)[-1]
     if method not in METHOD_LABELS:
