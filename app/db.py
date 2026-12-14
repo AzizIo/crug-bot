@@ -8,9 +8,13 @@ from app.database_config import get_database_url
 
 load_dotenv()
 
-DATABASE_URL = os.getenv("DATABASE_URL") or "postgresql+asyncpg://bot_user:bot_pass@db:5432/bot_db"
+DATABASE_URL = get_database_url()
+if DATABASE_URL is None:
+    raise RuntimeError(
+        "Database configuration is missing. Set POSTGRES_DB, POSTGRES_USER, "
+        "POSTGRES_PASSWORD or DATABASE_URL; insecure defaults are disabled."
+    )
 
-DATABASE_URL = get_database_url() or DATABASE_URL
 engine = create_async_engine(DATABASE_URL, echo=os.getenv("SQL_ECHO", "false").lower() == "true")
 AsyncSessionLocal = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
 
