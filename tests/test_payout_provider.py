@@ -9,6 +9,8 @@ from app.services.payouts import (
     get_payout_config,
     get_payout_provider,
     payouts_enabled,
+    manual_payouts_enabled,
+    creator_withdrawals_enabled,
 )
 from app.services.withdrawals import create_withdrawal_request
 
@@ -17,6 +19,7 @@ def _clear_payout_env(monkeypatch):
     for key in (
         "CREATOR_EARNINGS_ENABLED",
         "CREATOR_PAYOUTS_ENABLED",
+        "CREATOR_PAYOUT_MODE",
         "CREATOR_PAYOUT_MIN_STARS",
         "PAYOUT_PROVIDER",
         "PAYOUT_API_BASE_URL",
@@ -39,6 +42,7 @@ def test_payouts_are_disabled_by_default(monkeypatch):
 
 def test_unknown_provider_cannot_enable_payouts_even_with_credentials(monkeypatch):
     _clear_payout_env(monkeypatch)
+    monkeypatch.setenv("CREATOR_PAYOUT_MODE", "tgsuperstars")
     monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "true")
     monkeypatch.setenv("CREATOR_EARNINGS_ENABLED", "true")
     monkeypatch.setenv("PAYOUT_PROVIDER", "future-provider")
