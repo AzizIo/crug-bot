@@ -210,7 +210,7 @@ async def test_creator_withdrawal_entry_point_is_closed_while_disabled(monkeypat
 
     state.clear.assert_awaited_once()
     callback.answer.assert_awaited_once_with("Открываю новый баланс автора в Stars.")
-    redirect.assert_awaited_once_with(callback.message)
+    redirect.assert_awaited_once_with(callback.message, telegram_id=callback.from_user.id)
     callback.message.answer.assert_not_awaited()
 
 
