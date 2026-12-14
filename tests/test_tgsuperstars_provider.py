@@ -28,6 +28,7 @@ def _clear_tgsuperstars_env(monkeypatch):
     for key in (
         "CREATOR_EARNINGS_ENABLED",
         "CREATOR_PAYOUTS_ENABLED",
+        "CREATOR_PAYOUT_MODE",
         "CREATOR_PAYOUT_MIN_STARS",
         "PAYOUT_PROVIDER",
         "PAYOUT_API_BASE_URL",
@@ -333,6 +334,7 @@ def test_tgsuperstars_webhook_verifies_v1_and_v2_signatures_and_replay_window(mo
 def test_provider_adapter_cannot_be_activated_by_environment_alone(monkeypatch):
     _clear_tgsuperstars_env(monkeypatch)
     monkeypatch.setenv("CREATOR_EARNINGS_ENABLED", "false")
+    monkeypatch.setenv("CREATOR_PAYOUT_MODE", "tgsuperstars")
     monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "true")
     monkeypatch.setenv("PAYOUT_PROVIDER", "tgsuperstars")
     monkeypatch.setenv("PAYOUT_API_BASE_URL", TGSUPERSTARS_API_BASE_URL)
