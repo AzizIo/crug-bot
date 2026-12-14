@@ -105,6 +105,7 @@ def test_disabled_mode_returns_noop_provider(monkeypatch):
 
 def test_unregistered_provider_cannot_be_instantiated(monkeypatch):
     _clear_payout_env(monkeypatch)
+    monkeypatch.setenv("CREATOR_PAYOUT_MODE", "tgsuperstars")
     monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "true")
     monkeypatch.setenv("CREATOR_EARNINGS_ENABLED", "true")
     monkeypatch.setenv("PAYOUT_PROVIDER", "future-provider")
@@ -118,6 +119,7 @@ def test_unregistered_provider_cannot_be_instantiated(monkeypatch):
 
 def test_enabled_payouts_fail_closed_without_provider_credentials(monkeypatch):
     _clear_payout_env(monkeypatch)
+    monkeypatch.setenv("CREATOR_PAYOUT_MODE", "tgsuperstars")
     monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "true")
     monkeypatch.setenv("PAYOUT_PROVIDER", "future-provider")
 
@@ -138,6 +140,7 @@ def test_payout_provider_requires_https_and_no_embedded_credentials(monkeypatch)
 
 def test_enabled_payout_config_requires_all_secrets_and_bounded_timeout(monkeypatch):
     _clear_payout_env(monkeypatch)
+    monkeypatch.setenv("CREATOR_PAYOUT_MODE", "tgsuperstars")
     monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "true")
     monkeypatch.setenv("CREATOR_EARNINGS_ENABLED", "true")
     monkeypatch.setenv("PAYOUT_PROVIDER", "future-provider")
