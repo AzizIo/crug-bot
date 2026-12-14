@@ -446,10 +446,18 @@ async def _send_video_preview(bot, chat_id: int, file_id: str | None):
     if not file_id:
         return None, "У публикации нет сохранённого file_id."
     try:
-        return await bot.send_video_note(chat_id=chat_id, video_note=file_id), None
+        return await bot.send_video_note(
+            chat_id=chat_id,
+            video_note=file_id,
+            protect_content=True,
+        ), None
     except TelegramBadRequest:
         try:
-            return await bot.send_video(chat_id=chat_id, video=file_id), None
+            return await bot.send_video(
+                chat_id=chat_id,
+                video=file_id,
+                protect_content=True,
+            ), None
         except TelegramBadRequest:
             logger.warning("Telegram rejected video preview file_id in chat %s", chat_id)
             return None, "Telegram не принял сохранённый file_id для предпросмотра."
