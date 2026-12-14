@@ -63,6 +63,8 @@ async def test_creator_manual_withdrawal_creates_reserved_request_and_notifies_a
     assert notify.await_args.kwargs["button_text"] == "✅ Я уже отправил Stars"
     assert notify.await_args.kwargs["callback_data"] == "admin:creator_payout:paid:91"
     assert "250 Stars" in notify.await_args.args[1]
+    assert "Подарить Stars" in notify.await_args.args[1]
+    assert "из личного баланса напрямую не переводятся" in notify.await_args.args[1]
     assert "creator_name" in notify.await_args.args[1]
     reconcile.assert_not_awaited()
     callback.answer.assert_awaited_once_with("Заявка передана администратору.")
