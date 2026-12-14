@@ -67,6 +67,16 @@ def test_manual_stars_payouts_are_available_without_api_credentials(monkeypatch)
     assert isinstance(get_payout_provider(), DisabledPayoutProvider)
 
 
+def test_manual_mode_ignores_dormant_api_timeout(monkeypatch):
+    _clear_payout_env(monkeypatch)
+    monkeypatch.setenv("CREATOR_PAYOUT_MODE", "manual")
+    monkeypatch.setenv("CREATOR_EARNINGS_ENABLED", "true")
+    monkeypatch.setenv("PAYOUT_HTTP_TIMEOUT_SECONDS", "not-configured-yet")
+
+    assert manual_payouts_enabled() is True
+    assert creator_withdrawals_enabled() is True
+
+
 def test_manual_mode_ignores_dormant_provider_url_and_secrets(monkeypatch):
     _clear_payout_env(monkeypatch)
     monkeypatch.setenv("CREATOR_PAYOUT_MODE", "manual")
