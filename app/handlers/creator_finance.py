@@ -57,10 +57,10 @@ MANUAL_PAYOUT_PENDING_NOTE = "manual_payout_pending"
 
 _TRANSACTION_TYPE_LABELS = {
     "circle_approval_reward": "Бонус за одобрение кружка (CC)",
-    "withdrawable_circle_feed_reward": "Старый бонус за одобрение кружка (VC)",
-    "withdrawable_bundle_sale": "Старое начисление с продажи набора (VC)",
-    "creator_withdrawal_reserved": "Резерв старой заявки на вывод (VC)",
-    "creator_withdrawal_refund": "Возврат по старой заявке на вывод (VC)",
+    "withdrawable_circle_feed_reward": "Архивное начисление автора",
+    "withdrawable_bundle_sale": "Архивное начисление с продажи набора",
+    "creator_withdrawal_reserved": "Архивный резерв заявки",
+    "creator_withdrawal_refund": "Возврат по архивной заявке",
     "author_bundle_purchase": "Покупка набора",
     "contact_purchase": "Открытие контакта",
 }
@@ -141,7 +141,7 @@ def _format_history(page: EarningsHistoryPage) -> str:
             label = _WITHDRAWAL_STATUS_LABELS.get(
                 entry.status, entry.status.replace("_", " ")
             )
-            details = f"{entry.amount} VC · статус: {escape(label)}"
+            details = f"Архивная заявка · статус: {escape(label)}"
         else:
             details = f"{entry.amount} {escape(entry.currency)} · {escape(entry.status)}"
         lines.append(f"• {date_text} — {details}")
@@ -204,7 +204,6 @@ def render_finance_screen(
         f"{report.contact_openings.platform_commission_cc} CC.",
         "Оборот CC — сумма покупок, а не заработок автора; доля и комиссия показаны отдельно.",
         f"💰 Обычный баланс: {report.regular_balance_cc} CC.",
-        f"📦 Старый баланс: {report.legacy_vc_balance} VC (не конвертируется в Stars).",
         "",
         "━━━━━━━━━━━━━━━━━━",
         "📤 <b>ПОСЛЕДНИЕ ЗАЯВКИ НА ВЫВОД</b>",
