@@ -57,7 +57,7 @@ MANUAL_PAYOUT_PENDING_NOTE = "manual_payout_pending"
 
 _TRANSACTION_TYPE_LABELS = {
     "circle_approval_reward": "Бонус за одобрение кружка (CC)",
-    "withdrawable_circle_feed_reward": "Архивное начисление автора",
+    "withdrawable_circle_feed_reward": "Архивный бонус за одобрение кружка",
     "withdrawable_bundle_sale": "Архивное начисление с продажи набора",
     "creator_withdrawal_reserved": "Архивный резерв заявки",
     "creator_withdrawal_refund": "Возврат по архивной заявке",
@@ -110,7 +110,15 @@ def _format_history(page: EarningsHistoryPage) -> str:
             label = _TRANSACTION_TYPE_LABELS.get(
                 entry.status, entry.status.replace("_", " ")
             )
-            details = f"{entry.amount:+d} {escape(entry.currency)} · {escape(label)}"
+            if entry.status in {
+                "withdrawable_circle_feed_reward",
+                "withdrawable_bundle_sale",
+                "creator_withdrawal_reserved",
+                "creator_withdrawal_refund",
+            }:
+                details = f"Архивная запись · {escape(label)}"
+            else:
+                details = f"{entry.amount:+d} {escape(entry.currency)} · {escape(label)}"
             if description:
                 details += f" — {description}"
         elif entry.kind in {"bundle_sale", "contact_sale"}:
