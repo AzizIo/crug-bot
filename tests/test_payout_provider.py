@@ -55,6 +55,40 @@ def test_unknown_provider_cannot_enable_payouts_even_with_credentials(monkeypatc
     assert payouts_enabled() is False
 
 
+def test_manual_stars_payouts_are_available_without_api_credentials(monkeypatch):
+    _clear_payout_env(monkeypatch)
+    monkeypatch.setenv("CREATOR_PAYOUT_MODE", "manual")
+    monkeypatch.setenv("CREATOR_EARNINGS_ENABLED", "true")
+    monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "false")
+
+    assert manual_payouts_enabled() is True
+    assert creator_withdrawals_enabled() is True
+    assert payouts_enabled() is False
+    assert isinstance(get_payout_provider(), DisabledPayoutProvider)
+
+
+def test_manual_mode_ignores_saved_api_credentials_and_never_activates_api(monkeypatch):
+    _clear_payout_env(monkeypatch)
+    monkeypatch.setenv("CREATOR_PAYOUT_MODE", "manual")
+    monkeypatch.setenv("CREATOR_EARNINGS_ENABLED", "true")
+    monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "true")
+    monkeypatch.setenv("PAYOUT_PROVIDER", "tgsuperstars")
+    monkeypatch.setenv("PAYOUT_API_BASE_URL", "https://pay.tgsuperstars.com/api/partner/v1")
+    monkeypatch.setenv("PAYOUT_API_KEY", "not-a-real-key")
+
+    assert manual_payouts_enabled() is True
+    assert payouts_enabled() is False
+    assert isinstance(get_payout_provider(), DisabledPayoutProvider)
+
+
+def test_unknown_payout_mode_fails_closed(monkeypatch):
+    _clear_payout_env(monkeypatch)
+    monkeypatch.setenv("CREATOR_PAYOUT_MODE", "automatic-maybe")
+
+    with pytest.raises(PayoutConfigurationError, match="CREATOR_PAYOUT_MODE"):
+        get_payout_config()
+
+
 def test_invalid_payout_boolean_fails_closed(monkeypatch):
     _clear_payout_env(monkeypatch)
     monkeypatch.setenv("CREATOR_PAYOUTS_ENABLED", "sometimes")
