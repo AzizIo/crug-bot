@@ -377,6 +377,12 @@ async def request_creator_payout(callback: CallbackQuery) -> None:
         await callback.answer("Вывод доступен только в личном чате.", show_alert=True)
         return
     manual_mode = manual_payouts_enabled()
+    if manual_mode and not parse_telegram_id_list(os.getenv("ADMIN_IDS", "")):
+        await callback.answer(
+            "Ручной вывод пока не настроен: администратор не указан.",
+            show_alert=True,
+        )
+        return
     if not creator_withdrawals_enabled():
         await callback.answer(
             "Вывод Stars пока не настроен. Обратитесь к администратору.",
@@ -408,7 +414,7 @@ async def request_creator_payout(callback: CallbackQuery) -> None:
                         f"Получатель: <b>{full_name}</b> · @{username}\n"
                         f"Telegram ID: <code>{callback.from_user.id}</code>\n"
                         f"Сумма: <b>{amount} Stars</b>\n\n"
-                        "Отправь Stars вручную через Telegram. Нажми подтверждение только после фактического перевода."
+                        "Важно: Stars из личного баланса напрямую не переводятся. Открой «Подарить Stars» и купи Stars для получателя. Подтверди заявку только после того, как Stars поступили на его аккаунт."
                     ),
                     button_text="✅ Я уже отправил Stars",
                     callback_data=f"admin:creator_payout:paid:{request_id}",
@@ -480,8 +486,9 @@ async def list_creator_payout_reviews(message: Message) -> None:
         return
     await message.answer(
         "<b>📤 Заявки на выплату Stars</b>\n"
-        "Для ручных заявок сначала отправь Stars через Telegram. "
-        "Отмечай выплату только после фактического перевода. "
+        "Для ручной выплаты используй «Подарить Stars» и купи Stars для получателя. "
+        "Личный баланс Stars нельзя переводить напрямую. "
+        "Отмечай выплату только после фактического зачисления. "
         "Отмена заявки возвращает резерв в доступный баланс автора."
     )
     for request in rows:
@@ -499,7 +506,7 @@ async def list_creator_payout_reviews(message: Message) -> None:
             ]
         ])
         description = (
-            "Ручной перевод: отправь Stars получателю, затем подтверди кнопкой."
+            "Ручная выплата: купи Stars через «Подарить Stars» для этого получателя, затем подтверди."
             if manual_request
             else (
                 f"Заказ TgSuperstars: {escape(request.provider_order_id or 'не получен')}\n"
