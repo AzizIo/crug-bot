@@ -740,8 +740,10 @@ def test_history_renderer_uses_readable_labels_for_legacy_finance_types():
     rendered = _format_history(page)
 
     assert "withdrawable_circle_feed_reward" not in rendered
-    assert "Старый бонус за одобрение кружка (VC)" in rendered
-    assert "статус: ожидает обработки" in rendered
+    assert "Архивный бонус за одобрение кружка" in rendered
+    assert "5 VC" not in rendered
+    assert "80 VC" not in rendered
+    assert "Архивная заявка · статус: ожидает обработки" in rendered
     assert "status: pending" not in rendered
 
 
