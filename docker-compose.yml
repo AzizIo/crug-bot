@@ -51,9 +51,9 @@ services:
     image: redis:7
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
-    command: ["sh", "-c", "exec redis-server --protected-mode yes --requirepass \"${REDIS_PASSWORD}\""]
+    command: ["sh", "-c", "exec redis-server --protected-mode yes --requirepass \"$${REDIS_PASSWORD}\""]
     healthcheck:
-      test: ["CMD-SHELL", "REDISCLI_AUTH=\"${REDIS_PASSWORD}\" redis-cli ping | grep -q PONG"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$${REDIS_PASSWORD}\" redis-cli ping | grep -q PONG"]
       interval: 3s
       timeout: 5s
       retries: 20
