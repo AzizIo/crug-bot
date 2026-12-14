@@ -52,6 +52,8 @@ def test_creator_intro_uses_short_payout_copy_and_preserves_legacy_text():
     assert "Доступность автоматического вывода зависит от платёжного партнёра." in (
         profiles.LEGACY_CREATOR_PAYOUT_COPY
     )
+    assert "Порог вывода — <b>200 Stars</b>" in profiles.CREATOR_PAYOUT_COPY
+    assert "зависит от платёжного партнёра" not in profiles.CREATOR_PAYOUT_COPY
 
 
 @pytest.mark.asyncio
