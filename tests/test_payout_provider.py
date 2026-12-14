@@ -203,14 +203,14 @@ async def test_creator_withdrawal_entry_point_is_closed_while_disabled(monkeypat
         from_user=SimpleNamespace(id=123),
         message=SimpleNamespace(answer=AsyncMock()),
     )
+    redirect = AsyncMock()
+    monkeypatch.setattr(withdrawals, "_redirect_legacy_withdrawal_to_stars", redirect)
 
     await withdrawals.start_withdrawal(callback, state)
 
     state.clear.assert_awaited_once()
-    callback.answer.assert_awaited_once_with(
-        "Выплаты авторам временно отключены.",
-        show_alert=True,
-    )
+    callback.answer.assert_awaited_once_with("Открываю новый баланс автора в Stars.")
+    redirect.assert_awaited_once_with(callback.message)
     callback.message.answer.assert_not_awaited()
 
 
