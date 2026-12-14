@@ -66,7 +66,11 @@ user's or another purchase's protected paid balance.
 - A single active request per creator is allowed.
 - Amounts are reserved against exact earning rows before any payout.
 - Current mode is manual: a request enters `manual_review`, the bot notifies
-  every configured admin, and the admin sends Stars directly through Telegram.
+  every configured admin, and the admin purchases Stars for the recipient via
+  Telegram's `Gift Stars` option.
+- Stars in the admin's personal balance cannot be transferred directly to
+  another user. The admin must use the gift-purchase flow and confirm only
+  after the recipient's account has received the Stars.
 - The admin uses `/creator_payouts` or the notification button to confirm the
   Stars were actually sent. Only that confirmation settles the reserved
   earnings. Cancelling a request releases the reservation back to the creator.
@@ -116,8 +120,10 @@ The checked-in `.env.example` deliberately sets:
 - `PAYOUT_PROVIDER=tgsuperstars`
 
 This permits Stars-backed earning entries to accrue and enables manual payout
-requests. The operator sends Stars from their own Telegram account and confirms
-each transfer in the bot. No provider API call or partner account is needed in
+requests. The operator purchases Stars as a gift for the creator using
+Telegram's `Gift Stars` flow, then confirms the completed delivery in the bot.
+Stars already held in the operator's personal balance cannot be transferred
+directly to another user. No provider API call or partner account is needed in
 this mode. API credentials must be kept in the production secret manager and
 must never be committed to Git.
 
