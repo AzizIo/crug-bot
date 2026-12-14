@@ -107,35 +107,9 @@ async def receive_withdrawal_details(message: types.Message, state: FSMContext) 
 
 @router.callback_query(F.data == "creator:withdrawal:history")
 async def withdrawal_history(callback: types.CallbackQuery) -> None:
-    async with AsyncSessionLocal() as session:
-        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
-        if not user:
-            await callback.answer("Сначала откройте /start", show_alert=True)
-            return
-        items = list((await session.scalars(
-            select(CreatorWithdrawal)
-            .where(CreatorWithdrawal.user_id == user.id)
-            .order_by(CreatorWithdrawal.created_at.desc(), CreatorWithdrawal.id.desc())
-            .limit(10)
-        )).all())
-    labels = {"pending": "⏳ Ожидает выплаты", "paid": "✅ Выплачено", "rejected": "❌ Отклонено · VC возвращены"}
-    if not items:
-        body = "Заявок пока нет."
-    else:
-        body = "\n\n".join(
-            f"#{item.id} · <b>{item.amount_vc} VC</b>\n"
-            f"{METHOD_LABELS[item.method]} · {labels[item.status]}\n"
-            f"Дата: {item.created_at:%d.%m.%Y %H:%M}"
-            for item in items
-        )
-    await callback.message.answer(
-        "<b>📋 ИСТОРИЯ ВЫПЛАТ</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n\n" + body,
-        reply_markup=types.InlineKeyboardMarkup(inline_keyboard=[[
-            types.InlineKeyboardButton(text="◀️ К выводу", callback_data="creator:withdrawal:start")
-        ]]),
-    )
-    await callback.answer()
+    await callback.answer("Открываю историю выплат в Stars.")
+    if callback.message is not None and hasattr(callback.message, "chat") and hasattr(callback.message, "answer"):
+        await _redirect_legacy_withdrawal_to_stars(callback.message)
 
 
 async def _show_admin_withdrawal_queue(callback: types.CallbackQuery, offset: int = 0) -> None:
