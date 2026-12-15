@@ -243,7 +243,11 @@ class TgSuperstarsProvider:
                     client,
                     "POST",
                     "validate/recipient",
-                    json_body={"type": "stars", "username": username},
+                    json_body={
+                        "type": "stars",
+                        "username": username,
+                        "quantity": quantity,
+                    },
                 )
             response = await self._request(
                 client,
