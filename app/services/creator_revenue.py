@@ -443,8 +443,14 @@ async def reconcile_creator_stars_withdrawal(withdrawal_id: int) -> None:
             request.last_error_code = (exc.code or "provider_error")[:64]
             if exc.code in {
                 "partner_inactive",
+                "partner_program_unavailable",
+                "ip_not_allowed",
+                "unauthorized",
                 "insufficient_balance",
                 "bad_quantity",
+                "recipient_required",
+                "recipient_not_found",
+                "recipient_paid_messages",
                 "invalid_recipient",
                 "invalid_username",
             }:
