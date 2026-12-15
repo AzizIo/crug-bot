@@ -44,6 +44,28 @@ PAYOUT_EARNING_BATCH_SIZE = 1000
 ACTIVE_WITHDRAWAL_STATUSES = ("pending", "processing", "manual_review")
 
 
+# These documented TgSuperstars API errors are returned before an order is
+# created or the partner balance is debited. Releasing the creator reservation
+# is safe for these errors; ambiguous outcomes must remain in manual review.
+_PRE_ORDER_REJECTION_CODES = frozenset({
+    "partner_inactive",
+    "partner_program_unavailable",
+    "ip_not_allowed",
+    "unauthorized",
+    "insufficient_balance",
+    "bad_quantity",
+    "recipient_required",
+    "recipient_not_found",
+    "recipient_paid_messages",
+    "invalid_recipient",
+    "invalid_username",
+})
+
+
+def provider_error_confirms_no_order_created(code: str | None) -> bool:
+    return code in _PRE_ORDER_REJECTION_CODES
+
+
 @dataclass(frozen=True, slots=True)
 class CreatorShareAccrual:
     paid_cc_spent: int = 0
@@ -441,21 +463,8 @@ async def reconcile_creator_stars_withdrawal(withdrawal_id: int) -> None:
             if request is None or request.status not in {"pending", "processing", "manual_review"}:
                 return
             request.last_error_code = (exc.code or "provider_error")[:64]
-            if exc.code in {
-                "partner_inactive",
-                "partner_program_unavailable",
-                "ip_not_allowed",
-                "unauthorized",
-                "insufficient_balance",
-                "bad_quantity",
-                "recipient_required",
-                "recipient_not_found",
-                "recipient_paid_messages",
-                "invalid_recipient",
-                "invalid_username",
-            }:
-                # These documented rejections happen before an order/debit.
-                # It is safe to release the creator's reservation.
+            if provider_error_confirms_no_order_created(exc.code):
+                # The provider confirms that no order/debit was created.
                 await _finish_withdrawal(session, request, paid=False)
                 request.last_error_code = (exc.code or "provider_rejected")[:64]
             elif not exc.retryable:
