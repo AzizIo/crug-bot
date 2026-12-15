@@ -116,6 +116,7 @@ async def test_tgsuperstars_creates_stars_order_after_recipient_validation(monke
             assert json.loads(request.content) == {
                 "type": "stars",
                 "username": "@creator_name",
+                "quantity": 200,
             }
             return httpx.Response(200, json={"valid": True, "username": "@creator_name"})
         assert request.url.path.endswith("/orders")
