@@ -132,6 +132,27 @@ can be enabled deliberately by setting `CREATOR_PAYOUT_MODE=tgsuperstars`,
 `CREATOR_PAYOUTS_ENABLED=true`, and the verified API credentials. Do not
 change to that mode until the account and supplier balance have been checked.
 
+For a one-step, preflighted activation on the VPS, run:
+
+```bash
+python3 scripts/activate_tgsuperstars.py
+```
+
+The script asks for the API key with hidden input, then calls only the read-only
+`GET /me` and `GET /products` endpoints. It checks that the partner account is
+active and that the prepaid balance covers the current estimated cost of the
+configured minimum payout (at least 200 Stars). It never creates a paid test
+order. Only after those checks pass does it back up `.env`, write the provider
+settings, set the API mode switches and recreate only the `bot` service. If
+the service cannot be started, the previous `.env` is restored. The key is
+stored only in the VPS `.env` file, whose permissions are set to `0600`.
+
+The current integration polls `GET /orders/{order_id}` from the bot's payout
+scheduler (once per minute). A TgSuperstars webhook URL and
+`PAYOUT_WEBHOOK_SECRET` are not required for this polling mode. The creator
+payout minimum remains 200 Stars even though the provider itself accepts
+smaller Stars orders.
+
 Required safe baseline:
 
 ```dotenv
